@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "note": "Repository discovery only; listing does not authorize deployment. Verify project service, paths, build user, CI, rollback and data boundaries before enabling deployment. Root-equivalent secret stays in this private repository.",
+  "repositories": [
+    {
+      "repository": "tarek-saad-dev/logofy-api",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/who-am-i",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/i-am-tarek",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/Hawai-backend",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/Hawai",
+      "visibility": "private",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/hawai-frontend",
+      "visibility": "private",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/Habit-tracker",
+      "visibility": "private",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/portfolio-video-editing-server",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/Portfolio-video-editing",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/admin-portofolios",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/lms-codengo-v2",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/portfolio-graphic-server",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/portofolio-graphic-frontend",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/links",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/casher",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/cut-salon-rtl-booking",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/zalina-luxury-landing",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/zalina",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/creative-marketing",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/whatsapp-bot",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/drvowa-autoresponse",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/drvo-erp",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/opal-hotel",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    },
+    {
+      "repository": "tarek-saad-dev/drvo-infrastructure",
+      "visibility": "private",
+      "default_branch": "main",
+      "production_mapping": "unverified"
+    }
+  ]
+}

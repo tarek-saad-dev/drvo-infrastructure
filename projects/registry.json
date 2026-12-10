@@ -7,98 +7,224 @@
       "visibility": "public",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "JavaScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": true,
+        "evidence": "https://github.com/tarek-saad-dev/logofy-api",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/who-am-i",
       "visibility": "public",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "JavaScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": false,
+        "evidence": "https://github.com/tarek-saad-dev/who-am-i",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/i-am-tarek",
       "visibility": "public",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "JavaScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": false,
+        "evidence": "https://github.com/tarek-saad-dev/i-am-tarek",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/Hawai-backend",
       "visibility": "public",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "JavaScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": true,
+        "evidence": "https://github.com/tarek-saad-dev/Hawai-backend",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/Hawai",
       "visibility": "private",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "JavaScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": true,
+        "evidence": "https://github.com/tarek-saad-dev/Hawai",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/hawai-frontend",
       "visibility": "private",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "TypeScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": false,
+        "evidence": "https://github.com/tarek-saad-dev/hawai-frontend",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/Habit-tracker",
       "visibility": "private",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": null,
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": false,
+        "evidence": "https://github.com/tarek-saad-dev/Habit-tracker",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/portfolio-video-editing-server",
       "visibility": "public",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "JavaScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": true,
+        "evidence": "https://github.com/tarek-saad-dev/portfolio-video-editing-server",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/Portfolio-video-editing",
       "visibility": "public",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "JavaScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": false,
+        "evidence": "https://github.com/tarek-saad-dev/Portfolio-video-editing",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/admin-portofolios",
       "visibility": "public",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "TypeScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": false,
+        "evidence": "https://github.com/tarek-saad-dev/admin-portofolios",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/lms-codengo-v2",
       "visibility": "public",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "TypeScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": false,
+        "evidence": "https://github.com/tarek-saad-dev/lms-codengo-v2",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/portfolio-graphic-server",
       "visibility": "public",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "JavaScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": true,
+        "evidence": "https://github.com/tarek-saad-dev/portfolio-graphic-server",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/portofolio-graphic-frontend",
       "visibility": "public",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "JavaScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": false,
+        "evidence": "https://github.com/tarek-saad-dev/portofolio-graphic-frontend",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/links",
       "visibility": "public",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "TypeScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": false,
+        "evidence": "https://github.com/tarek-saad-dev/links",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/casher",
@@ -368,7 +494,16 @@
       "visibility": "public",
       "default_branch": "main",
       "production_mapping": "unverified",
-      "production": null
+      "production": null,
+      "hosting_discovery": {
+        "status": "unverified",
+        "language": "TypeScript",
+        "github_homepage_configured": false,
+        "github_pages_enabled": false,
+        "vercel_config_present": false,
+        "evidence": "https://github.com/tarek-saad-dev/creative-marketing",
+        "limitations": "Repository metadata and top-level files inspected; no active hosting, database or service verified. Vercel configuration does not prove deployment."
+      }
     },
     {
       "repository": "tarek-saad-dev/whatsapp-bot",
@@ -648,6 +783,31 @@
         "mapping_note": "Central management repository, no application service or application database",
         "database": null
       }
+    },
+    {
+      "repository": "tarek-saad-dev/DRVO-Agent-Control",
+      "visibility": "private",
+      "default_branch": "main",
+      "production_mapping": "local_only_by_project_policy",
+      "production": null,
+      "local_runtime": {
+        "platform": "Windows",
+        "components": [
+          "Chrome MV3 extension",
+          "local Node backend",
+          "SQL Server Express"
+        ],
+        "database": {
+          "engine": "sqlserver",
+          "name": null,
+          "credentials_reference": "local protected configuration; no VPS or central SQL secret reuse",
+          "connection_verified": false
+        },
+        "migration_to_vps": "future phase; explicit approval required",
+        "source_evidence": "https://github.com/tarek-saad-dev/DRVO-Agent-Control/blob/a68cde3a4c2e1daeed9e9d38f0a7ad465b754d6e/AGENTS.md",
+        "manifest_evidence": "https://github.com/tarek-saad-dev/DRVO-Agent-Control/blob/a68cde3a4c2e1daeed9e9d38f0a7ad465b754d6e/manifest.json",
+        "note": "Architecture documented in repository, not live Windows runtime verification."
+      }
     }
   ],
   "infrastructure": {
@@ -749,6 +909,16 @@
       "merged": 2,
       "held": 6,
       "note": "Central mapping and tested database access available now to authorized operators, independent of pointer PRs. Six existing production deployment workflows trigger on main updates including AGENTS.md. Keep documentation-only rollout separate from production deploy; no automatic mass merge."
+    },
+    "repository_inventory": {
+      "total": 25,
+      "source": "GitHub accessible owner repository list and repository metadata/root contents",
+      "mapped_vps_projects": 8,
+      "central_management": 1,
+      "documented_local_only": 1,
+      "hosting_unverified": 15,
+      "vercel_config_present": 5,
+      "note": "No further inference of hosting from repository name or framework. Unknown mappings are blocked for production operations."
     }
   }
 }

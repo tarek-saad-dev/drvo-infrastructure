@@ -1,0 +1,218 @@
+name: DRVO scoped plan reader pilot
+on:
+  pull_request:
+    paths: ['.github/workflows/scoped-plan-reader.yml']
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Provision the scoped reader once, or run the fixed plan count"
+        type: choice
+        options: [plan-count, provision]
+        default: plan-count
+        required: true
+      approval:
+        description: "Provision only: type APPROVE DRVOWA PLAN CODE SELECT"
+        type: string
+        required: false
+permissions: {}
+concurrency:
+  group: drvo-production-admin
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate embedded shell and Python without production access
+        shell: bash
+        run: |
+          python3 - <<'CHECK'
+          import subprocess
+          from pathlib import Path
+          s=Path('.github/workflows/scoped-plan-reader.yml').read_text()
+          block=s.split('      - name: Run fixed scoped query reader operation\n',1)[1]
+          body=block.split('        run: |\n',1)[1]
+          shell='\n'.join(l[10:] if l.startswith(' '*10) else l for l in body.splitlines())+'\n'
+          subprocess.run(['bash','-n'],input=shell,text=True,check=True)
+          py=shell.split("<<'PY'\n",1)[1].split('\nPY\n',1)[0]
+          compile(py,'embedded_reader.py','exec')
+          assert "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'" in s
+          assert 'APPROVE DRVOWA PLAN CODE SELECT' in shell
+          assert 'GRANT SELECT ON OBJECT::[dbo].[TblPlan] ([Code])' in py
+          print('PILOT_SYNTAX_CHECKS_PASSED')
+          CHECK
+  query:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Run fixed scoped query reader operation
+        shell: bash
+        env:
+          OPERATION: ${{ inputs.operation }}
+          APPROVAL: ${{ inputs.approval }}
+          ADMIN_PASSWORD: ${{ inputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD || '' }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          case "$OPERATION" in
+            provision)
+              test "$APPROVAL" = 'APPROVE DRVOWA PLAN CODE SELECT'
+              test -n "$ADMIN_PASSWORD"
+              ;;
+            plan-count) test -z "$ADMIN_PASSWORD" ;;
+            *) exit 64 ;;
+          esac
+          [[ "$ADMIN_PASSWORD" != *$'\n'* && "$ADMIN_PASSWORD" != *$'\r'* ]]
+          set -Eeuo pipefail
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          remote=$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          set +x
+          umask 077
+          IFS= read -r DRVO_ADMIN_PASSWORD
+          export DRVO_ADMIN_PASSWORD
+          timeout 80s python3 - "$DRVO_OPERATION" <<'PY'
+          import os, stat, sys, re, secrets, shutil, subprocess, fcntl
+          from pathlib import Path
+          
+          DB='DRVOWA'
+          LOGIN='drvo_drvowa_plan_reader'
+          ROOT=Path('/etc/drvo-query-reader')
+          ACTIVE=ROOT/'drvowa-plan-reader.password'
+          PENDING=ROOT/'drvowa-plan-reader.pending'
+          MODE=sys.argv[1]
+          
+          def fail(code):
+              print(code, flush=True)
+              raise SystemExit(1)
+          
+          def protected(path, mode, directory=False):
+              st=path.lstat()
+              return (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)) and st.st_uid==0 and st.st_gid==0 and stat.S_IMODE(st.st_mode)==mode
+          
+          def sql(client, login, password, database, query):
+              r=subprocess.run([client,'-S','tcp:127.0.0.1,1433','-U',login,'-d',database,'-C','-b','-l','5','-t','12','-h','-1','-W','-x'],input=query+'\nGO\n',env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','SQLCMDPASSWORD':password},capture_output=True,text=True,timeout=20)
+              if r.returncode!=0: raise RuntimeError('SQL_ERROR')
+              return [x.strip() for x in r.stdout.splitlines() if x.strip()]
+          
+          def verify(client, password):
+              result=sql(client,LOGIN,password,DB,"""
+          SET NOCOUNT ON;
+          SET LOCK_TIMEOUT 3000;
+          IF DB_NAME() <> N'DRVOWA' OR ORIGINAL_LOGIN() <> N'drvo_drvowa_plan_reader'
+              THROW 51000, 'Unexpected database identity', 1;
+          IF COALESCE(IS_SRVROLEMEMBER('sysadmin'),1)<>0
+              OR COALESCE(IS_ROLEMEMBER('db_owner'),1)<>0
+              THROW 51000, 'Unexpected role', 1;
+          IF EXISTS (SELECT 1 FROM sys.databases WHERE database_id>4 AND name<>DB_NAME() AND HAS_DBACCESS(name)=1)
+              THROW 51000, 'Unexpected cross database access', 1;
+          IF EXISTS (SELECT 1 FROM sys.fn_my_permissions(NULL,'DATABASE') WHERE permission_name NOT IN ('CONNECT','VIEW ANY COLUMN ENCRYPTION KEY DEFINITION','VIEW ANY COLUMN MASTER KEY DEFINITION'))
+              THROW 51000, 'Unexpected database permissions', 1;
+          IF COALESCE(HAS_PERMS_BY_NAME('dbo.TblPlan','OBJECT','SELECT','Code','COLUMN'),0)<>1
+              THROW 51000, 'Missing scoped column grant', 1;
+          IF EXISTS (SELECT 1 FROM sys.fn_my_permissions('dbo.TblPlan','OBJECT') WHERE permission_name<>'SELECT')
+              THROW 51000, 'Unexpected table permissions', 1;
+          IF EXISTS (SELECT 1 FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id WHERE o.is_ms_shipped=0 AND o.type IN ('U','V','P','FN','IF','TF') AND o.object_id<>OBJECT_ID('dbo.TblPlan') AND (COALESCE(HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(o.name),'OBJECT','SELECT'),0)=1 OR COALESCE(HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(o.name),'OBJECT','EXECUTE'),0)=1 OR COALESCE(HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(o.name),'OBJECT','UPDATE'),0)=1 OR COALESCE(HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(o.name),'OBJECT','DELETE'),0)=1 OR COALESCE(HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(o.name),'OBJECT','INSERT'),0)=1))
+              THROW 51000, 'Unexpected object permissions', 1;
+          SELECT N'PLAN_COUNT='+CONVERT(nvarchar(20),COUNT_BIG([Code])) FROM dbo.TblPlan;
+          """)
+              if len(result)!=1 or not re.fullmatch(r'PLAN_COUNT=[0-9]+',result[0]): raise RuntimeError('UNEXPECTED_RESULT')
+              return result[0]
+          
+          def main():
+              if MODE not in ('provision','plan-count'): fail('INVALID_OPERATION')
+              admin=os.environ.pop('DRVO_ADMIN_PASSWORD','')
+              client=shutil.which('sqlcmd') or next((p for p in ['/opt/mssql-tools18/bin/sqlcmd','/opt/mssql-tools/bin/sqlcmd'] if os.access(p,os.X_OK)),None)
+              if not client: fail('SQLCMD_UNAVAILABLE')
+              if MODE=='provision':
+                  if not admin: fail('ADMIN_CREDENTIAL_UNAVAILABLE')
+                  try: ROOT.mkdir(mode=0o700)
+                  except FileExistsError: pass
+              if not protected(ROOT,0o700,True): fail('CREDENTIAL_DIRECTORY_REVIEW_REQUIRED')
+              fd=os.open(ROOT/'.lock',os.O_CREAT|os.O_NOFOLLOW|os.O_RDWR,0o600)
+              with os.fdopen(fd,'w') as lock:
+                  if not protected(ROOT/'.lock',0o600): fail('LOCK_REVIEW_REQUIRED')
+                  fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                  if PENDING.exists() or PENDING.is_symlink(): fail('PENDING_PROVISION_REVIEW_REQUIRED')
+                  if MODE=='plan-count':
+                      if not protected(ACTIVE,0o600): fail('READER_NOT_PROVISIONED')
+                      password=ACTIVE.read_text().strip()
+                      if not re.fullmatch(r'Drvo!A9[0-9a-f]{64}',password): fail('CREDENTIAL_FORMAT_REVIEW_REQUIRED')
+                      print(verify(client,password))
+                      print('SCOPED_QUERY_VERIFIED')
+                      return
+                  if ACTIVE.exists() or ACTIVE.is_symlink(): fail('READER_ALREADY_EXISTS_USE_PLAN_COUNT')
+                  # Preflight existing principals and inherited public rights. No schema or data mutation.
+                  check=sql(client,'sa',admin,DB,"""
+          SET NOCOUNT ON;
+          IF DB_NAME()<>N'DRVOWA' OR COL_LENGTH('dbo.TblPlan','Code') IS NULL
+              THROW 51000, 'Expected schema missing', 1;
+          IF SUSER_ID('drvo_drvowa_plan_reader') IS NOT NULL OR DATABASE_PRINCIPAL_ID('drvo_drvowa_plan_reader') IS NOT NULL
+              THROW 51000, 'Existing principal requires review', 1;
+          IF EXISTS (SELECT 1 FROM sys.database_permissions p WHERE p.grantee_principal_id=DATABASE_PRINCIPAL_ID('public') AND p.state IN ('G','W') AND (p.class=3 OR (p.class=1 AND EXISTS (SELECT 1 FROM sys.objects o WHERE o.object_id=p.major_id AND o.is_ms_shipped=0)) OR (p.class=0 AND p.permission_name NOT IN ('CONNECT','VIEW ANY COLUMN ENCRYPTION KEY DEFINITION','VIEW ANY COLUMN MASTER KEY DEFINITION'))))
+              THROW 51000, 'Public database grants require review', 1;
+          IF EXISTS (SELECT 1 FROM sys.server_permissions p WHERE p.grantee_principal_id=(SELECT principal_id FROM sys.server_principals WHERE name=N'public' AND type='R') AND p.state IN ('G','W') AND NOT (p.class=100 AND p.permission_name IN ('CONNECT SQL','VIEW ANY DATABASE') OR p.class=105 AND p.permission_name='CONNECT'))
+              THROW 51000, 'Public server grants require review', 1;
+          SELECT N'PREFLIGHT_OK';
+          """)
+                  if check!=['PREFLIGHT_OK']: fail('PROVISION_PREFLIGHT_REVIEW_REQUIRED')
+                  password='Drvo!A9'+secrets.token_hex(32)
+                  with os.fdopen(os.open(PENDING,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600),'w') as out:
+                      out.write(password+'\n')
+                      out.flush()
+                      os.fsync(out.fileno())
+                  # Only the generated hex credential enters SQL text; no argument, log or Git storage.
+                  statement="""
+          SET NOCOUNT ON;
+          SET XACT_ABORT ON;
+          SET LOCK_TIMEOUT 3000;
+          BEGIN TRANSACTION;
+          IF SUSER_ID('drvo_drvowa_plan_reader') IS NOT NULL OR DATABASE_PRINCIPAL_ID('drvo_drvowa_plan_reader') IS NOT NULL
+              THROW 51000, 'Existing principal requires review', 1;
+          USE [master];
+          CREATE LOGIN [drvo_drvowa_plan_reader] WITH PASSWORD = '"""+password+"""', DEFAULT_DATABASE=[DRVOWA], CHECK_POLICY=ON, CHECK_EXPIRATION=OFF;
+          USE [DRVOWA];
+          CREATE USER [drvo_drvowa_plan_reader] FOR LOGIN [drvo_drvowa_plan_reader];
+          GRANT SELECT ON OBJECT::[dbo].[TblPlan] ([Code]) TO [drvo_drvowa_plan_reader];
+          COMMIT TRANSACTION;
+          SELECT N'PRINCIPAL_CREATED';
+          """
+                  if sql(client,'sa',admin,DB,statement)!=['PRINCIPAL_CREATED']: fail('PROVISION_REVIEW_REQUIRED')
+                  admin=''
+                  result=verify(client,password)
+                  os.rename(PENDING,ACTIVE)
+                  print(result)
+                  print('SCOPED_READER_PROVISIONED_AND_VERIFIED')
+          
+          try:
+              main()
+          except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+              fail('QUERY_READER_REVIEW_REQUIRED_DETAILS_SUPPRESSED')
+          PY
+          unset DRVO_ADMIN_PASSWORD
+          REMOTE
+          )
+          printf '%s\n' "$ADMIN_PASSWORD" | ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=15 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin export DRVO_OPERATION=$OPERATION; $remote"
+          unset ADMIN_PASSWORD

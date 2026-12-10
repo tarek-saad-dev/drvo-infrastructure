@@ -173,7 +173,8 @@
           "result": "success",
           "note": "Other staging workflows skipped."
         },
-        "hold_reason": "Main push previously triggered Deploy Casher to VPS; local agent merge restriction remains binding."
+        "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
+        "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/casher/blob/main/.github/workflows/deploy-vps.yml"
       }
     },
     {
@@ -233,7 +234,8 @@
           ],
           "result": "success"
         },
-        "hold_reason": "Main push previously triggered Deploy Client to VPS; verify deployment impact and local control-plane gates."
+        "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
+        "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/cut-salon-rtl-booking/blob/main/.github/workflows/deploy-vps.yml"
       }
     },
     {
@@ -273,7 +275,8 @@
           "runs": [],
           "result": "not_observed"
         },
-        "hold_reason": "Main push previously triggered Deploy Zalina Luxury Landing; no PR CI run observed."
+        "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
+        "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/zalina-luxury-landing/blob/main/.github/workflows/deploy.yml"
       }
     },
     {
@@ -337,7 +340,8 @@
           "result": "success",
           "note": "Other isolated QA workflows skipped."
         },
-        "hold_reason": "Main push previously triggered Deploy Zalina Production; explicit owner merge approval required by repository."
+        "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
+        "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/zalina/blob/main/.github/workflows/deploy.yml"
       }
     },
     {
@@ -386,7 +390,8 @@
           ],
           "result": "success"
         },
-        "hold_reason": "Main push previously triggered Deploy WhatsApp Bot to VPS."
+        "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
+        "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/whatsapp-bot/blob/main/.github/workflows/deploy-vps.yml"
       }
     },
     {
@@ -443,7 +448,8 @@
           ],
           "result": "success"
         },
-        "hold_reason": "Main push previously triggered Deploy DRVOWA Production."
+        "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
+        "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/drvowa-autoresponse/blob/main/.github/workflows/deploy-production.yml"
       }
     },
     {
@@ -496,7 +502,7 @@
         }
       },
       "agent_reference": {
-        "status": "pr_open_merge_held",
+        "status": "merged",
         "url": "https://github.com/tarek-saad-dev/drvo-erp/pull/177",
         "ci": {
           "runs": [
@@ -505,7 +511,8 @@
           ],
           "result": "success"
         },
-        "hold_reason": "Main push previously triggered DevOps Staging Artifact CI; downstream staging deployment impact not verified."
+        "merge_sha": "5926254895d3af11bafb16e6f96c01fdd4a85e1c",
+        "note": "Documentation only; PR CI passed; staging deployment paths exclude AGENTS.md; migration is manual-only. Postmerge CI not yet confirmed."
       }
     },
     {
@@ -579,8 +586,9 @@
           "result": "success"
         },
         "merge_sha": "053e87748ee4019764a941cd17dd6cdcd917cd5e",
-        "note": "AGENTS.md append only; exact PR-head CI/feature/visual workflows passed. Postmerge CI not yet confirmed.",
-        "postmerge_ci": "https://github.com/tarek-saad-dev/opal-hotel/actions/runs/48668748267"
+        "note": "AGENTS.md append-only merged; exact PR-head CI and visual checks passed; postmerge Frontend CI completed successfully.",
+        "postmerge_ci": "https://github.com/tarek-saad-dev/opal-hotel/actions/runs/48668748267",
+        "postmerge_ci_status": "success"
       }
     },
     {
@@ -680,9 +688,9 @@
     },
     "agent_rollout": {
       "scope": "Eight mapped repositories",
-      "merged": 1,
-      "held": 7,
-      "note": "Central access and mapping already available to authorized operators. A documentation merge can trigger existing deployment workflows. Do not weaken deployment or local merge rules to propagate a pointer."
+      "merged": 2,
+      "held": 6,
+      "note": "Central mapping and tested database access available now to authorized operators, independent of pointer PRs. Six existing production deployment workflows trigger on main updates including AGENTS.md. Keep documentation-only rollout separate from production deploy; no automatic mass merge."
     }
   }
 }

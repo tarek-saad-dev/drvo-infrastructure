@@ -196,7 +196,9 @@ jobs:
           COMMIT TRANSACTION;
           SELECT N'PRINCIPAL_CREATED';
           """
-                  if sql(client,'sa',admin,DB,statement)!=['PRINCIPAL_CREATED']: fail('PROVISION_REVIEW_REQUIRED')
+                  rows=sql(client,'sa',admin,DB,statement)
+                  if rows.count('PRINCIPAL_CREATED')!=1 or any(x!='PRINCIPAL_CREATED' and not re.fullmatch(r"Changed database context to '(?:master|DRVOWA)'\.",x) for x in rows):
+                      fail('PROVISION_REVIEW_REQUIRED')
                   admin=''
                   result=verify(client,password)
                   os.rename(PENDING,ACTIVE)

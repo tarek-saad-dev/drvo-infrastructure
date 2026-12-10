@@ -1,4 +1,4 @@
-name: DRVO Opal MySQL verification
+name: DRVO MySQL verification
 on:
   workflow_dispatch:
   push:
@@ -18,7 +18,7 @@ jobs:
       VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
       VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
     steps:
-      - name: Verify Opal MySQL using existing application credentials
+      - name: Verify configured hotel databases using existing application credentials
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -54,6 +54,38 @@ jobs:
               echo "OPAL_MYSQL_CONNECTION_VERIFIED\nBASE_TABLE_COUNT=".(int)$count."\n";
           } catch (Throwable $e) {
               fwrite(STDERR, "OPAL_MYSQL_VERIFICATION_FAILED (details suppressed)\n");
+              exit(1);
+          }
+          PHP
+          echo '=== ZALINA MYSQL ==='
+          ZROOT=/home/zalina/releases/automatic-qr-checkin-8f63a55
+          test "$(realpath -e "$ZROOT")" = "$ZROOT"
+          test "$(realpath -e "$ZROOT/public")" = "$ZROOT/public"
+          test -f "$ZROOT/.env"
+          grep -Eq '^[[:space:]]*root[[:space:]]+/home/zalina/releases/automatic-qr-checkin-8f63a55/public[[:space:]]*;' /etc/nginx/sites-enabled/api.zalinaarabianvillage.com.conf
+          test "$(id -u zalina)" != 0
+          runuser -u zalina -- test -r "$ZROOT/.env"
+          cd "$ZROOT"
+          timeout 25s runuser -u zalina -- /usr/bin/php8.5 -d display_errors=0 -d log_errors=0 <<'PHP'
+          <?php
+          try {
+              require getcwd().'/vendor/autoload.php';
+              $env = \Dotenv\Dotenv::parse(file_get_contents(getcwd().'/.env'));
+              if (($env['DB_CONNECTION'] ?? '') !== 'mysql' || ($env['DB_DATABASE'] ?? '') !== 'zalina') {
+                  throw new RuntimeException('Unexpected database target');
+              }
+              $host = $env['DB_HOST'] ?? '127.0.0.1';
+              $port = $env['DB_PORT'] ?? '3306';
+              $socket = $env['DB_SOCKET'] ?? '';
+              if (!preg_match('/^[A-Za-z0-9.:-]+$/D', $host) || !preg_match('/^[0-9]{1,5}$/D', $port)) throw new RuntimeException('Invalid endpoint');
+              if ($socket !== '' && !preg_match('~^/[A-Za-z0-9_./-]+$~D', $socket)) throw new RuntimeException('Invalid socket');
+              $dsn = ($socket !== '' ? 'mysql:unix_socket='.$socket : 'mysql:host='.$host.';port='.$port).';dbname=zalina;charset=utf8mb4';
+              $pdo = new PDO($dsn, $env['DB_USERNAME'], $env['DB_PASSWORD'], [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_TIMEOUT=>8,PDO::ATTR_EMULATE_PREPARES=>false]);
+              if ($pdo->query('SELECT DATABASE()')->fetchColumn() !== 'zalina') throw new RuntimeException('Unexpected active database');
+              $count = $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'")->fetchColumn();
+              echo "ZALINA_MYSQL_CONNECTION_VERIFIED\nZALINA_BASE_TABLE_COUNT=".(int)$count."\n";
+          } catch (Throwable $e) {
+              fwrite(STDERR, "ZALINA_MYSQL_VERIFICATION_FAILED (details suppressed)\n");
               exit(1);
           }
           PHP

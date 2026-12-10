@@ -81,6 +81,80 @@ jobs:
                       upstreams=sorted({int(port) for port in re.findall(r'(?m)^\s*proxy_pass\s+https?://(?:127\.0\.0\.1|localhost):([0-9]{1,5})(?:[/;\s]|$)',text) if 0<int(port)<65536})
                       if names and safe_path(str(real)): emit({'vhost_file':str(real),'configured_domains':names,'root_candidates':roots,'local_upstream_ports':upstreams})
                   except (OSError,ValueError): pass
+          # Resolve known local listening sockets to systemd cgroups; never emit process arguments.
+          ports={3000,3002,3100,3300,3310,3400,3418,5501}
+          try:
+              sockets=subprocess.run(['ss','-H','-lntp'],capture_output=True,text=True,timeout=8,check=True).stdout
+              owners={p:set() for p in ports}
+              for line in sockets.splitlines():
+                  cols=line.split(None,5)
+                  if len(cols)<5: continue
+                  try: port=int(cols[3].rsplit(':',1)[-1])
+                  except ValueError: continue
+                  if port not in ports: continue
+                  for pid in re.findall(r'pid=(\d+)',line):
+                      try:
+                          cg=Path('/proc',pid,'cgroup').read_text()
+                          for unit in re.findall(r'/([A-Za-z0-9_.@-]+\.service)(?:/|$)',cg,re.M):
+                              owners[port].add(unit)
+                      except OSError: pass
+              for port, units in sorted(owners.items()): emit({'listener_port':port,'systemd_units':sorted(units)})
+          except (OSError,subprocess.SubprocessError): emit({'listener_inspection':'incomplete'})
+          # Inspect only known configuration locations and keys. Never print raw connection strings.
+          targets={'drvo-erp-stage':['/srv/drvo-erp/repo/.env','/srv/drvo-erp/repo/.env.production','/srv/drvo-erp/repo/apps/api/.env','/srv/drvo-erp/repo/apps/api/.env.production','/srv/drvo-erp/repo/apps/api/.env.local','/srv/drvo-erp/repo/apps/api/appsettings.json','/srv/drvo-erp/repo/apps/api/appsettings.Production.json'],
+                   'zalina-backend':['/home/zalina/releases/automatic-qr-checkin-8f63a55/.env','/home/zalina/app/.env']}
+          allowed_db={'DRVO_ERP_STAGING','DRVOWA','last132','last132_agent','opal-poolside'}
+          def dbinfo(data):
+              found={}
+              for k,v in data.items():
+                  if not isinstance(v,str): continue
+                  key=k.upper()
+                  v=v.strip().strip('"\'')
+                  if key in ('DB_CONNECTION','DB_DRIVER') and v.lower() in ('mysql','mariadb','sqlsrv','mssql','postgresql','pgsql','sqlite'): found['engine']=v.lower()
+                  if key in ('DB_DATABASE','DB_NAME','DATABASE_NAME','SQL_DATABASE','MSSQL_DATABASE','MYSQL_DATABASE','PGDATABASE','POSTGRES_DB') and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]{0,79}',v): found['database_name']=v
+                  if key in ('DATABASE_URL','DB_CONNECTION_STRING','SQL_CONNECTION_STRING','SQLSERVER_CONNECTION_STRING') or key.startswith('CONNECTIONSTRINGS__'):
+                      match=re.search(r'(?:^|;)\s*(?:database|initial catalog)\s*=\s*([^;]+)',v,re.I)
+                      if match and match.group(1).strip() in allowed_db: found['database_name']=match.group(1).strip()
+                      if v.startswith(('sqlserver://','mssql://')): found['engine']='sqlserver'
+                      if v.startswith('mysql://'): found['engine']='mysql'
+              return found
+          for unit in ['drvoerp-api.service','drvoerp-web.service']:
+              try:
+                  p=subprocess.run(['systemctl','show',unit,'-p','MainPID','-p','EnvironmentFiles'],capture_output=True,text=True,timeout=5,check=True).stdout
+                  vals=dict(l.split('=',1) for l in p.splitlines() if '=' in l)
+                  for x in re.findall(r'/[A-Za-z0-9_./@+-]+',vals.get('EnvironmentFiles','')):
+                      if safe_path(x): targets['drvo-erp-stage'].append(x)
+                  pid=int(vals.get('MainPID','0'))
+                  if pid>0:
+                      data=dict(x.decode(errors='replace').split('=',1) for x in Path('/proc',str(pid),'environ').read_bytes().split(b'\0') if b'=' in x)
+                      out=dbinfo(data)
+                      if out: emit({'database_target':'drvo-erp-stage','runtime_service':unit,**out})
+              except (OSError,ValueError,subprocess.SubprocessError): pass
+          for project,paths in targets.items():
+              for name in sorted(set(paths)):
+                  try:
+                      p=Path(name)
+                      if not p.is_file() or p.stat().st_size>262144: continue
+                      raw=p.read_text(errors='replace')
+                      if name.endswith('.json'):
+                          obj=json.loads(raw)
+                          data={'ConnectionStrings__'+k:v for k,v in obj.get('ConnectionStrings',{}).items()}
+                      else:
+                          data={}
+                          for l in raw.splitlines():
+                              m=re.match(r'^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)
+          PY
+          REMOTE
+          )
+          ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"
+,l)
+                              if m: data[m[1]]=m[2]
+                      out=dbinfo(data)
+                      if out: emit({'database_target':project,'credential_reference':name,**out})
+                  except (OSError,ValueError,AttributeError): pass
           print('PROJECT_DOMAIN_INVENTORY_COMPLETE')
           PY
           REMOTE

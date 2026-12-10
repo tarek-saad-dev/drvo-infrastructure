@@ -15,3 +15,11 @@ Start with metadata and SELECT-only access enforced by database grants, not keyw
 The fixed private main-only workflow inventories named services, working directories, runtime users, environment-file references and selected database configuration indicators. It does not execute application code or SQL, print credential values, alter services, or provision logins. Database configuration presence does not prove connectivity, ownership, read-only grants or an operational query adapter.
 
 Existing root-equivalent SSH is owner-authorized but exceeds the least-privilege baseline in AGENTS.md. Keep the key only in the private central repository, review workflow changes, and do not grant public project workflows this credential. No new access is granted by this mapping.
+
+## Verified connection and current limitations
+
+The owner-provided SQL Server administrator credential is already stored in central Actions secrets `SQL_SERVER_HOST`, `SQL_SERVER_PORT`, `SQL_SERVER_USER`, and `SQL_SERVER_PASSWORD`. This is an explicit owner-approved exception to the server-local credential preference; do not copy it elsewhere. The connection is executed via SSH on the VPS against the fixed loopback endpoint. Only fixed metadata queries are allowed in the administrator workflow; this is not a read-only database grant. Dedicated project-scoped read-only accounts are not provisioned yet.
+
+The Opal MySQL probe uses its existing application configuration as the existing runtime user, and queries the database name and table count only. It does not confer read-only permissions on that account. No application data may be dumped into workflow logs. For new diagnostic queries, review a fixed, bounded query in the private central repository and verify the project mapping first; use project-specific read-only grants for routine data queries. No free-form SQL or shell input is exposed by these workflows.
+
+Central registry: `projects/registry.json`. Evidence: SQL Server [verified run](https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656169099), [project discovery](https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024). Unknown mappings stay unverified.

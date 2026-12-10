@@ -55,7 +55,7 @@ jobs:
             done
           fi
           test -n "$client"
-          "$client" -S 127.0.0.1,1433 -U sa -C -b -l 8 -t 15 -h -1 -W -Q "SET NOCOUNT ON; SELECT N'SQL_CONNECTION_VERIFIED'; SELECT N'DATABASE=' + name FROM sys.databases WHERE database_id > 4 AND state = 0 ORDER BY name;"
+          "$client" -S 127.0.0.1,1433 -U sa -C -b -l 8 -t 15 -h -1 -W -Q "SET NOCOUNT ON; SELECT N'SQL_CONNECTION_VERIFIED'; SELECT N'DATABASE=' + name FROM sys.databases WHERE database_id > 4 AND state = 0 ORDER BY name; SELECT N'last132_BASE_TABLE_COUNT=' + CONVERT(nvarchar(20),COUNT_BIG(*)) FROM [last132].sys.tables WHERE is_ms_shipped=0; SELECT N'DRVOWA_BASE_TABLE_COUNT=' + CONVERT(nvarchar(20),COUNT_BIG(*)) FROM [DRVOWA].sys.tables WHERE is_ms_shipped=0; SELECT N'last132_agent_BASE_TABLE_COUNT=' + CONVERT(nvarchar(20),COUNT_BIG(*)) FROM [last132_agent].sys.tables WHERE is_ms_shipped=0; SELECT N'DRVO_ERP_STAGING_BASE_TABLE_COUNT=' + CONVERT(nvarchar(20),COUNT_BIG(*)) FROM [DRVO_ERP_STAGING].sys.tables WHERE is_ms_shipped=0;"
           unset SQLCMDPASSWORD
           REMOTE
           )

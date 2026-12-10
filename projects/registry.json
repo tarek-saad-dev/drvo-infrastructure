@@ -112,19 +112,23 @@
         "source_path": "/home/casher/app",
         "runtime_user": "casher",
         "database": {
-          "engine": null,
+          "engine": "sqlserver",
           "name": "last132",
           "credentials_reference": "/home/casher/app/.env.local",
-          "connection_verified": false
+          "connection_verified": false,
+          "sql_server_name_observed": true,
+          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation"
         },
         "staging": {
           "service": "drvo-erp-staging.service",
           "source_path": "/home/casher/drvo-clinics-work",
           "database": {
-            "engine": null,
+            "engine": "sqlserver",
             "name": "last132_agent",
             "credentials_reference": "/home/casher/.config/drvo-staging.env",
-            "connection_verified": false
+            "connection_verified": false,
+            "sql_server_name_observed": true,
+            "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation"
           }
         },
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
@@ -142,10 +146,12 @@
         "observed_working_directory": "/srv/cut-client/releases/5fd4a3240714dfb1ba5852f36f195925b14b704f",
         "mapping_note": "Service observed; repository association not independently confirmed.",
         "database": {
-          "engine": null,
+          "engine": "sqlserver",
           "name": "last132",
           "credentials_reference": "/srv/cut-client/releases/5fd4a3240714dfb1ba5852f36f195925b14b704f/.env",
-          "connection_verified": false
+          "connection_verified": false,
+          "sql_server_name_observed": true,
+          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation"
         },
         "release_root": "/srv/cut-client/releases",
         "runtime_user": "cutclient",
@@ -201,10 +207,12 @@
         "source_path": "/home/whatsapp/whatsapp-bot",
         "runtime_user": "whatsapp",
         "database": {
-          "engine": null,
+          "engine": "sqlserver",
           "name": "last132",
           "credentials_reference": "/home/whatsapp/whatsapp-bot/.env",
-          "connection_verified": false
+          "connection_verified": false,
+          "sql_server_name_observed": true,
+          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation"
         },
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
       }
@@ -221,12 +229,14 @@
           "drvowa-financial-worker.service"
         ],
         "observed_working_directory": "/home/drvowa/app",
-        "mapping_note": "Service paths observed; origin and database references pending verification",
+        "mapping_note": "Source origin and database configuration observed; app login and query grants not verified.",
         "database": {
-          "engine": null,
+          "engine": "sqlserver",
           "name": "DRVOWA",
           "credentials_reference": "/home/drvowa/app/.env.production.local",
-          "connection_verified": false
+          "connection_verified": false,
+          "sql_server_name_observed": true,
+          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation"
         },
         "source_path": "/home/drvowa/app",
         "runtime_user": "drvowa",
@@ -303,7 +313,7 @@
   ],
   "infrastructure": {
     "server": "production-vps",
-    "credential_storage": "existing application runtime configuration or root-only VPS credential store",
+    "credential_storage": "Existing protected application configuration on VPS; owner-supplied SQL administrator credential in private central Actions secrets for fixed administrative metadata checks.",
     "database_access": "read-only default; writes require scoped authorization; destructive work and schema changes require explicit owner approval",
     "secret_reference_only": true,
     "sql_server": {
@@ -319,8 +329,16 @@
         ]
       },
       "login_scope": "owner-provided administrator; metadata verification only, not for routine queries",
-      "connection_verified_from_github": false,
-      "local_connection_verified_by_owner": true
+      "connection_verified_from_github": true,
+      "local_connection_verified_by_owner": true,
+      "verified_databases": [
+        "DRVO_ERP_STAGING",
+        "DRVOWA",
+        "last132",
+        "last132_agent"
+      ],
+      "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656169099",
+      "query_policy": "Fixed metadata diagnostics only with administrator credential; routine query accounts pending."
     }
   }
 }

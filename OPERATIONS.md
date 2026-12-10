@@ -9,6 +9,7 @@ Read this document and AGENTS.md and DATABASE_ACCESS.md before any production op
 - project-discovery.yml: service and DB configuration references.
 - project-domain-inventory.yml: source origins, configured domains and listener ownership.
 - sql-metadata.yml: fixed metadata checks for the four verified SQL Server databases, using the existing central administrator secret via SSH stdin. Not general SQL execution.
+- sql-app-verification.yml: fixed local DB identity checks using existing application configuration under each project Unix user; Casher, AutoResponse and WhatsApp passed; CUT Website requires configuration review. No administrator secret used.
 - opal-mysql.yml: fixed metadata checks for Opal and Zalina using existing backend configuration and unprivileged users, without exporting credentials.
 
 Use the private central repository exclusively for operations and review workflow changes. Existing workflows may be dispatched from the Actions UI or triggered by their documented main-only path changes. Do not replay stale production write requests. The available GitHub connector may not expose workflow dispatch; use reviewed, specific private operations rather than fake a successful execution.

@@ -38,3 +38,16 @@ The fixed application SQL probe now also returns database-level HAS_PERMS_BY_NAM
 ## Active scoped reader pilot
 
 The owner-approved DRVOWA reader is provisioned and verified. Its credential is stored only on the VPS in `/etc/drvo-query-reader/drvowa-plan-reader.password` (root-owned 0600). It may SELECT only `dbo.TblPlan.Code`; the fixed `plan-count` operation returned 5 in [run 48674302997](https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48674302997), with exact direct grant checks in [run 48674036497](https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48674036497). This is a point-in-time result, not a current plan count guarantee. Routine operation does not receive the SQL administrator secret. Use the manual scoped-plan-reader.yml workflow (main only), operation plan-count, no approval text required for that fixed query. Reconcile is a manual recovery operation for a protected pending credential only; provision requires the exact explicit approval and refuses existing principals/files. Do not reuse this login for another database, customer data, or broader grants. Other projects still need separate approved query scopes.
+
+## Lightweight project lookup (offline)
+
+From a trusted local checkout of this private repository, run:
+
+```bash
+python3 -B tools/project_lookup.py opal-hotel --environment production --component backend
+python3 -B tools/project_lookup.py casher --environment production
+python3 -B tools/project_lookup.py drvo-erp --environment staging
+python3 -B tools/project_lookup.py drvowa-autoresponse --environment production
+```
+
+The resolver reads the central registry, not the VPS or credential files. It returns a documented mapping and references only, with no execution or authorization. It blocks unknown repositories, Windows-only targets and unregistered environments; separates hotel frontend from backend, and never recommends the unverified CUT website SQL credential. For the verified AutoResponse reader, it reports the fixed plan-count operation only. All references are private and require current verification before operational use. Run tests with `python3 -B -m unittest discover -s tools -p test_project_lookup.py -v`. CI validates registry changes without accessing production.

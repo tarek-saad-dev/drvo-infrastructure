@@ -1,0 +1,18 @@
+name: DRVO registry validation
+on:
+  pull_request:
+    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', '.github/workflows/registry-validation.yml']
+  push:
+    branches: [main]
+    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', '.github/workflows/registry-validation.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools -p test_project_lookup.py -v

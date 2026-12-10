@@ -1,0 +1,72 @@
+import json
+import unittest
+from project_lookup import REGISTRY, MappingError, find_project, resolve
+
+
+class RegistryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
+
+    def test_unique_repositories(self):
+        names = [p["repository"].casefold() for p in self.registry["repositories"]]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertGreaterEqual(len(names), 25)
+
+    def test_case_insensitive_exact_match(self):
+        self.assertEqual(find_project(self.registry, "TAREK-SAAD-DEV/Hawai")["repository"], "tarek-saad-dev/Hawai")
+        with self.assertRaises(MappingError):
+            find_project(self.registry, "haw")
+
+    def test_cut_direct_endpoint_blocked(self):
+        x = resolve(self.registry, "cut-salon-rtl-booking", "production")
+        self.assertFalse(x["database"]["application_connection_verified"])
+        self.assertIsNone(x["database"]["credential_reference"])
+        self.assertEqual(x["data_access_reference"]["repository"], "tarek-saad-dev/casher")
+
+    def test_casher_stage_separate(self):
+        self.assertEqual(resolve(self.registry, "casher", "production")["database"]["name"], "last132")
+        self.assertEqual(resolve(self.registry, "casher", "staging")["database"]["name"], "last132_agent")
+
+    def test_erp_staging_only(self):
+        with self.assertRaises(MappingError):
+            resolve(self.registry, "drvo-erp", "production")
+        x = resolve(self.registry, "drvo-erp", "staging")
+        self.assertEqual(x["database"]["name"], "DRVO_ERP_STAGING")
+        self.assertTrue(x["database"]["application_connection_verified"])
+
+    def test_hotel_frontend_backend_separate(self):
+        for project, db in [("opal-hotel", "opal-poolside"), ("zalina", "zalina")]:
+            self.assertIsNone(resolve(self.registry, project, "production")["database"])
+            x = resolve(self.registry, project, "production", "backend")
+            self.assertEqual(x["database"]["name"], db)
+            self.assertTrue(x["database"]["application_connection_verified"])
+
+    def test_no_inferred_access(self):
+        for project in ("DRVO-Agent-Control", "Hawai", "drvo-infrastructure", "missing"):
+            with self.assertRaises(MappingError):
+                resolve(self.registry, project, "production")
+        with self.assertRaises(MappingError):
+            resolve(self.registry, "opal-hotel", "staging")
+        with self.assertRaises(MappingError):
+            resolve(self.registry, "whatsapp-bot", "production", "backend")
+
+    def test_only_fixed_reader(self):
+        x = resolve(self.registry, "drvowa-autoresponse", "production")
+        self.assertEqual(x["database"]["routine_query"]["operation"], "plan-count")
+        self.assertEqual(x["database"]["routine_query"]["status"], "verified_fixed_query_only")
+        self.assertEqual(resolve(self.registry, "casher", "production")["database"]["routine_query"]["status"], "not_verified_for_business_queries")
+        self.assertEqual(x["authorization"], "none; informational lookup only")
+
+    def test_all_partial_targets(self):
+        for p in self.registry["repositories"]:
+            if p["production_mapping"] != "partial":
+                continue
+            env = p["production"].get("environment", "production")
+            x = resolve(self.registry, p["repository"], env)
+            self.assertEqual(x["repository"], p["repository"])
+            self.assertTrue(x["requires_current_verification"])
+
+
+if __name__ == "__main__":
+    unittest.main()

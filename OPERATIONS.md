@@ -9,7 +9,7 @@ Read this document and AGENTS.md and DATABASE_ACCESS.md before any production op
 - project-discovery.yml: service and DB configuration references.
 - project-domain-inventory.yml: source origins, configured domains and listener ownership.
 - sql-metadata.yml: fixed metadata checks for the four verified SQL Server databases, using the existing central administrator secret via SSH stdin. Not general SQL execution.
-- opal-mysql.yml: fixed metadata check as the existing Opal backend runtime user, without exporting credentials.
+- opal-mysql.yml: fixed metadata checks for Opal and Zalina using existing backend configuration and unprivileged users, without exporting credentials.
 
 Use the private central repository exclusively for operations and review workflow changes. Existing workflows may be dispatched from the Actions UI or triggered by their documented main-only path changes. Do not replay stale production write requests. The available GitHub connector may not expose workflow dispatch; use reviewed, specific private operations rather than fake a successful execution.
 
@@ -17,4 +17,4 @@ Use the private central repository exclusively for operations and review workflo
 
 SQL Server administrator and root-equivalent SSH access were authorized by the owner and are technically unrestricted. They are not a substitute for scope, approval or DB grants. Prefer project-specific read-only logins for business queries; these are not provisioned. Never print a secret or pass it in a command argument. No public workflow receives production credentials. Do not add arbitrary command/SQL inputs or untrusted triggers. Preserve project-specific approval requirements; a central mapping is not permission to merge or deploy. For an authorized business query, verify the target and schema, use a narrowly scoped read-only identity, limit rows and execution time, redact personal data, and report actual results only.
 
-Zalina MySQL configuration was observed, but current effective backend root and authentication have not been verified. DRVO ERP staging database association is not confirmed. Other repositories without an observed source mapping remain unverified. See registry evidence links.
+Zalina MySQL authentication and table-count metadata were verified using the configured backend root as the non-root Zalina user. Effective PHP-FPM runtime identity and backend repository origin remain unverified. DRVO ERP staging database association is not confirmed. Other repositories without an observed source mapping remain unverified. See registry evidence links.

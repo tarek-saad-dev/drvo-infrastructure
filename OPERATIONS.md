@@ -30,3 +30,7 @@ Zalina MySQL authentication and table-count metadata were verified using the con
 ## Repository inventory coverage
 
 All 25 visible owner repositories are registered: eight with observed VPS mapping, the central management repository, one documented Windows-only runtime (DRVO Agent Control), and 15 with unverified hosting. Five of those 15 contain Vercel configuration; no active Vercel deployment was verified. Never assume a hosting or database boundary from filenames or dependencies. DRVO Agent Control's own architecture keeps SQL Server Express, Chrome and the local Node runtime on Windows until an explicitly approved VPS migration phase. Its local credentials are not covered by the central VPS SQL secret.
+
+## SQL permission evidence
+
+The fixed application SQL probe now also returns database-level HAS_PERMS_BY_NAME indicators in SELECT, INSERT, UPDATE, DELETE, ALTER, CONTROL, EXECUTE order. [Verified run](https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48672313748): Casher and WhatsApp 1111111; AutoResponse 1111000; ERP staging 0000000. CUT Website direct endpoint remains unverified. These are database-level indicators only; a zero does not exclude object-level rights, ownership chains, or server permissions. No existing account is established as a dedicated read-only business query identity. Do not create new logins or grants without explicit owner authorization. No business data was queried.

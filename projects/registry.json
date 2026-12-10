@@ -251,6 +251,20 @@
             "status": "verified",
             "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48669825915",
             "scope": "Fixed DB_NAME() probe using saved configuration as project Unix user; does not prove live process configuration or read-only grants."
+          },
+          "permission_profile": {
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48672313748",
+            "scope": "Database-level HAS_PERMS_BY_NAME indicators only, not effective object/column/server privileges or read-only grant proof",
+            "flags": {
+              "SELECT": true,
+              "INSERT": true,
+              "UPDATE": true,
+              "DELETE": true,
+              "ALTER": true,
+              "CONTROL": true,
+              "EXECUTE": true
+            },
+            "read_only_verified": false
           }
         },
         "staging": {
@@ -530,6 +544,20 @@
             "status": "verified",
             "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48669825915",
             "scope": "Fixed DB_NAME() probe using saved configuration as project Unix user; does not prove live process configuration or read-only grants."
+          },
+          "permission_profile": {
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48672313748",
+            "scope": "Database-level HAS_PERMS_BY_NAME indicators only, not effective object/column/server privileges or read-only grant proof",
+            "flags": {
+              "SELECT": true,
+              "INSERT": true,
+              "UPDATE": true,
+              "DELETE": true,
+              "ALTER": true,
+              "CONTROL": true,
+              "EXECUTE": true
+            },
+            "read_only_verified": false
           }
         },
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
@@ -580,6 +608,20 @@
             "status": "verified",
             "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48669825915",
             "scope": "Fixed DB_NAME() probe using saved configuration as project Unix user; does not prove live process configuration or read-only grants."
+          },
+          "permission_profile": {
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48672313748",
+            "scope": "Database-level HAS_PERMS_BY_NAME indicators only, not effective object/column/server privileges or read-only grant proof",
+            "flags": {
+              "SELECT": true,
+              "INSERT": true,
+              "UPDATE": true,
+              "DELETE": true,
+              "ALTER": false,
+              "CONTROL": false,
+              "EXECUTE": false
+            },
+            "read_only_verified": false
           }
         },
         "source_path": "/home/drvowa/app",
@@ -674,7 +716,21 @@
           },
           "note": "Approved isolated pilot target only. Keep separate from last132 and last132_agent. Do not use the administrator connection for application configuration or migration execution.",
           "connection_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48670436718",
-          "verification_scope": "Enabled live staging API environment matched exact loopback endpoint, isolated database and dedicated application login. Fixed DB_NAME() query passed as drvoerp. Migration state and grants not verified."
+          "verification_scope": "Enabled live staging API environment matched exact loopback endpoint, isolated database and dedicated application login. Fixed DB_NAME() query passed as drvoerp. Migration state and grants not verified.",
+          "permission_profile": {
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48672313748",
+            "scope": "Database-level HAS_PERMS_BY_NAME indicators only, not effective object/column/server privileges or read-only grant proof",
+            "flags": {
+              "SELECT": false,
+              "INSERT": false,
+              "UPDATE": false,
+              "DELETE": false,
+              "ALTER": false,
+              "CONTROL": false,
+              "EXECUTE": false
+            },
+            "read_only_verified": false
+          }
         }
       },
       "agent_reference": {
@@ -858,6 +914,26 @@
           "drvo-erp-staging": "runtime_verified"
         },
         "scope": "Four application SQL identities verified, CUT direct endpoint remains unverified. Use established Casher data boundary for approved CUT diagnostics."
+      },
+      "permission_profile": {
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48672313748",
+        "flags_order": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "ALTER",
+          "CONTROL",
+          "EXECUTE"
+        ],
+        "results": {
+          "casher": "1111111",
+          "drvowa-autoresponse": "1111000",
+          "whatsapp-bot": "1111111",
+          "drvo-erp": "0000000"
+        },
+        "limitations": "A zero database-level flag does not rule out scoped object permissions, role grants, or ownership chains. Existing app accounts are not approved as dedicated read-only business query identities.",
+        "business_query_readiness": "Dedicated scoped read-only grants not verified. Obtain explicit authorization before provisioning new accounts or grants."
       }
     },
     "domain_inventory": {

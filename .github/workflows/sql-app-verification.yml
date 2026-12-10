@@ -1,0 +1,91 @@
+name: DRVO SQL application credential verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sql-app-verification.yml']
+permissions: {}
+concurrency:
+  group: drvo-production-admin
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Verify local application SQL connections (metadata only)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          remote=$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          timeout 75s python3 - <<'PY'
+          import os, re, subprocess, shutil
+          from pathlib import Path
+          node=shutil.which('node')
+          client=shutil.which('sqlcmd') or next((p for p in ['/opt/mssql-tools18/bin/sqlcmd','/opt/mssql-tools/bin/sqlcmd'] if os.access(p,os.X_OK)),None)
+          if not node or not client: raise SystemExit('SQL_APP_PROBE_TOOLS_UNAVAILABLE')
+          probe=r"""
+          const fs=require('node:fs'), {parseEnv}=require('node:util'), {spawnSync}=require('node:child_process');
+          const [file,target,mode,client]=process.argv.slice(1);
+          try {
+            if(typeof parseEnv!=='function') throw Error();
+            const e=parseEnv(fs.readFileSync(file,'utf8'));
+            const local=mode==='casher';
+            const host=(local?e.LOCAL_DB_SERVER:undefined)||e.DB_SERVER||e.DB_HOST||(local?'localhost':'');
+            const port=(local?e.LOCAL_DB_PORT:undefined)||e.DB_PORT||'1433';
+            const db=(local?e.LOCAL_DB_NAME:undefined)||(mode==='casher'?e.DB_DATABASE||e.DB_NAME:e.DB_NAME||e.DB_DATABASE);
+            const user=(local?e.LOCAL_DB_USER:undefined)||e.DB_USER||e.DB_USERNAME;
+            const pass=(local?e.LOCAL_DB_PASSWORD:undefined)||e.DB_PASSWORD;
+            if(db!==target||!['localhost','127.0.0.1','::1'].includes(host)||port!=='1433'||!user||!pass||user.startsWith('-')||/[\r\n\0]/.test(user)||/[\r\n\0]/.test(pass)||/\$\{|\$[A-Za-z_]/.test(pass)) {
+              console.log('SKIP_CONFIGURATION_REQUIRES_REVIEW'); process.exit(2);
+            }
+            const r=spawnSync(client,['-S','tcp:127.0.0.1,1433','-U',user,'-d',target,'-C','-b','-l','5','-t','8','-h','-1','-W','-Q','SET NOCOUNT ON; SELECT DB_NAME();'],{env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',SQLCMDPASSWORD:pass},encoding:'utf8',timeout:12000,maxBuffer:65536});
+            if(r.status===0&&r.stdout.trim()===target) console.log('CONFIG_CREDENTIAL_CONNECTION_VERIFIED');
+            else {console.log('CONNECTION_NOT_VERIFIED');process.exit(1);}
+          } catch {console.log('PROBE_UNAVAILABLE');process.exit(3);}
+          """
+          projects=[
+            ('casher','casher.service','casher','/home/casher/app','.env.local','last132','casher'),
+            ('cut-web','cut-client.service','cutclient',None,'.env','last132','generic'),
+            ('autoresponse','drvowa.service','drvowa','/home/drvowa/app','.env.production.local','DRVOWA','generic'),
+            ('whatsapp-bot','whatsapp-bot.service','whatsapp','/home/whatsapp/whatsapp-bot','.env','last132','generic')]
+          valid={'CONFIG_CREDENTIAL_CONNECTION_VERIFIED','SKIP_CONFIGURATION_REQUIRES_REVIEW','CONNECTION_NOT_VERIFIED','PROBE_UNAVAILABLE'}
+          for label,unit,user,expected,file,db,mode in projects:
+              status='SERVICE_OR_PATH_UNVERIFIED'
+              try:
+                  r=subprocess.run(['systemctl','show',unit,'-p','ActiveState','-p','User','-p','WorkingDirectory'],capture_output=True,text=True,timeout=5,check=True)
+                  info=dict(l.split('=',1) for l in r.stdout.splitlines() if '=' in l)
+                  wd=info.get('WorkingDirectory','')
+                  if info.get('ActiveState')!='active' or info.get('User')!=user or (expected and wd!=expected) or (not expected and not re.fullmatch(r'/srv/cut-client/releases/[0-9a-f]{40}',wd)):
+                      print(label+'='+status);continue
+                  path=Path(wd)/file
+                  if not path.is_file() or path.stat().st_size>262144:
+                      print(label+'=CONFIG_FILE_UNAVAILABLE');continue
+                  r=subprocess.run(['runuser','-u',user,'--',node,'-e',probe,str(path),db,mode,client],capture_output=True,text=True,timeout=16,env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin'})
+                  s=r.stdout.strip()
+                  status=s if s in valid and (s!='CONFIG_CREDENTIAL_CONNECTION_VERIFIED' or r.returncode==0) else 'PROBE_UNAVAILABLE'
+              except (OSError,ValueError,subprocess.SubprocessError): status='PROBE_UNAVAILABLE'
+              print(label+'='+status)
+          print('SQL_APP_PROBES_COMPLETE')
+          PY
+          REMOTE
+          )
+          ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=15 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"

@@ -67,8 +67,12 @@ jobs:
               console.log('REVIEW_FIELDS='+reasons.join(','));
               process.exit(2);
             }
-            const r=spawnSync(client,['-S','tcp:127.0.0.1,1433','-U',user,'-d',target,'-C','-b','-l','5','-t','8','-h','-1','-W','-Q','SET NOCOUNT ON; SELECT DB_NAME();'],{env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',SQLCMDPASSWORD:pass},encoding:'utf8',timeout:12000,maxBuffer:65536});
-            if(r.status===0&&r.stdout.trim()===target) console.log('CONFIG_CREDENTIAL_CONNECTION_VERIFIED');
+            const r=spawnSync(client,['-S','tcp:127.0.0.1,1433','-U',user,'-d',target,'-C','-b','-l','5','-t','8','-h','-1','-W','-Q','SET NOCOUNT ON; SELECT DB_NAME(); SELECT CONCAT(\'DB_PERMISSION_FLAGS=\',COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'SELECT\')),\'?\'),COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'INSERT\')),\'?\'),COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'UPDATE\')),\'?\'),COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'DELETE\')),\'?\'),COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'ALTER\')),\'?\'),COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'CONTROL\')),\'?\'),COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'EXECUTE\')),\'?\'));'],{env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',SQLCMDPASSWORD:pass},encoding:'utf8',timeout:12000,maxBuffer:65536});
+            const rows=(r.stdout||'').trim().split(/\r?\n/).map(x=>x.trim());
+            if(r.status===0&&rows.length===2&&rows[0]===target&&/^DB_PERMISSION_FLAGS=[01?]{7}$/.test(rows[1])) {
+              console.log('CONFIG_CREDENTIAL_CONNECTION_VERIFIED');
+              console.log(rows[1]);
+            }
             else {console.log('CONNECTION_NOT_VERIFIED');process.exit(1);}
           } catch {console.log('PROBE_UNAVAILABLE');process.exit(3);}
           """
@@ -93,6 +97,8 @@ jobs:
                   lines=r.stdout.strip().splitlines()
                   s=lines[0] if lines else ''
                   if s=='SKIP_CONFIGURATION_REQUIRES_REVIEW' and len(lines)==2 and re.fullmatch(r'REVIEW_FIELDS=(?:DB_TARGET|ENDPOINT|PORT|CREDENTIAL_FIELDS|LOGIN_FORMAT|PASSWORD_FORMAT)(?:,(?:DB_TARGET|ENDPOINT|PORT|CREDENTIAL_FIELDS|LOGIN_FORMAT|PASSWORD_FORMAT))*',lines[1]):
+                      print(label+'_'+lines[1])
+                  if s=='CONFIG_CREDENTIAL_CONNECTION_VERIFIED' and r.returncode==0 and len(lines)==2 and re.fullmatch(r'DB_PERMISSION_FLAGS=[01?]{7}',lines[1]):
                       print(label+'_'+lines[1])
                   status=s if s in valid and (s!='CONFIG_CREDENTIAL_CONNECTION_VERIFIED' or r.returncode==0) else 'PROBE_UNAVAILABLE'
               except (OSError,ValueError,subprocess.SubprocessError): status='PROBE_UNAVAILABLE'
@@ -140,9 +146,13 @@ jobs:
                       if len(password)<12 or any(x in password for x in ('\r','\n','\0')):
                           status='ERP_SQL_CREDENTIAL_REQUIRES_REVIEW'
                       else:
-                          script='set -eu; IFS= read -r SQLCMDPASSWORD; export SQLCMDPASSWORD; exec "$1" -S tcp:127.0.0.1,1433 -U drvo_erp_stage_app -d DRVO_ERP_STAGING -C -b -l 5 -t 8 -h -1 -W -Q "SET NOCOUNT ON; SELECT DB_NAME();"'
+                          script='set -eu; IFS= read -r SQLCMDPASSWORD; export SQLCMDPASSWORD; exec "$1" -S tcp:127.0.0.1,1433 -U drvo_erp_stage_app -d DRVO_ERP_STAGING -C -b -l 5 -t 8 -h -1 -W -Q "SET NOCOUNT ON; SELECT DB_NAME(); SELECT CONCAT(\'DB_PERMISSION_FLAGS=\',COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'SELECT\')),\'?\'),COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'INSERT\')),\'?\'),COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'UPDATE\')),\'?\'),COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'DELETE\')),\'?\'),COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'ALTER\')),\'?\'),COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'CONTROL\')),\'?\'),COALESCE(CONVERT(varchar(1),HAS_PERMS_BY_NAME(DB_NAME(),\'DATABASE\',\'EXECUTE\')),\'?\'));"'
                           r=subprocess.run(['runuser','-u','drvoerp','--','/bin/bash','-c',script,'_',client],input=password+'\n',capture_output=True,text=True,timeout=15,env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LANG':'C.UTF-8'})
-                          status='ERP_RUNTIME_SQL_CONNECTION_VERIFIED' if r.returncode==0 and r.stdout.strip()=='DRVO_ERP_STAGING' else 'ERP_SQL_CONNECTION_NOT_VERIFIED'
+                          rows=[x.strip() for x in r.stdout.strip().splitlines()]
+                          if r.returncode==0 and len(rows)==2 and rows[0]=='DRVO_ERP_STAGING' and re.fullmatch(r'DB_PERMISSION_FLAGS=[01?]{7}',rows[1]):
+                              status='ERP_RUNTIME_SQL_CONNECTION_VERIFIED'
+                              print('drvo-erp-stage_'+rows[1])
+                          else: status='ERP_SQL_CONNECTION_NOT_VERIFIED'
           except (OSError,ValueError,subprocess.SubprocessError): status='ERP_RUNTIME_PROBE_UNAVAILABLE'
           print('drvo-erp-stage='+status)
           print('SQL_APP_PROBES_COMPLETE')

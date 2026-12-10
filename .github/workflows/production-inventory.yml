@@ -98,6 +98,56 @@ jobs:
             printf '%s ' "$url"
             curl -sS --max-time 12 -o /dev/null -w '%{http_code}\n' "$url"
           done
+          echo '=== OPAL RELEASE DEPENDENCY AUDIT ==='
+          shopt -s nullglob dotglob
+          entries=("$root"/*)
+          printf 'OPAL_RELEASE_COUNT=%s\n' "${#entries[@]}"
+          target=053e87748ee4019764a941cd17dd6cdcd917cd5e
+          if runuser -u opalhotel -- git -C /var/www/opal-hotel cat-file -e "$target^{commit}" 2>/dev/null; then
+            echo 'REVIEWED_TARGET_SOURCE_LOCAL=true'
+          else
+            echo 'REVIEWED_TARGET_SOURCE_LOCAL=false'
+          fi
+          echo "REVIEWED_TARGET=$target"
+          if (( ${#entries[@]} > 2 )); then echo 'NEW_BUILD_RETENTION_GUARD=BLOCKED'; else echo 'NEW_BUILD_RETENTION_GUARD=PASS'; fi
+          # Only report counts and SHA-shaped paths. Never print raw open-file names or config contents.
+          timeout 35s python3 - <<'AUDIT'
+          import os, re, subprocess
+          from pathlib import Path
+          root=Path('/var/www/opal-releases')
+          releases={p.name:p for p in root.iterdir() if re.fullmatch(r'[0-9a-f]{40}',p.name) and p.is_dir() and not p.is_symlink()}
+          counts={k:0 for k in releases}
+          try:
+              r=subprocess.run(['lsof','-nP','-F','n'],capture_output=True,text=True,timeout=20)
+              for line in r.stdout.splitlines():
+                  if not line.startswith('n/var/www/opal-releases/'): continue
+                  key=line[len('n/var/www/opal-releases/'):].split('/',1)[0]
+                  if key in counts: counts[key]+=1
+              print('OPEN_FILE_INSPECTION='+('complete' if r.returncode==0 and not r.stderr.strip() else 'incomplete'))
+              for k,v in sorted(counts.items()): print('release='+k+' open_file_references='+str(v))
+          except (OSError,subprocess.SubprocessError): print('OPEN_FILE_INSPECTION=incomplete')
+          links={k:0 for k in releases}
+          incomplete=False
+          def onerror(e):
+              global incomplete
+              incomplete=True
+          skip={'node_modules','.next','.git','vendor','uploads','media','storage','logs','cache','backups','opal-releases'}
+          for base,dirs,files in os.walk('/var/www',followlinks=False,onerror=onerror):
+              depth=len(Path(base).relative_to('/var/www').parts)
+              for n in dirs+files:
+                  p=Path(base)/n
+                  try:
+                      if p.is_symlink():
+                          dst=p.resolve(strict=False)
+                          for k,release in releases.items():
+                              if dst==release or release in dst.parents: links[k]+=1
+                  except (OSError,RuntimeError): incomplete=True
+              dirs[:]=[d for d in dirs if depth<2 and d not in skip and not d.endswith('-releases') and not (Path(base)/d).is_symlink()]
+          for k,v in sorted(links.items()): print('release='+k+' webroot_symlink_references='+str(v))
+          print('SYMLINK_INSPECTION='+('incomplete' if incomplete else 'bounded_depth_3'))
+          print('ROLLBACK_RECOVERY_NOT_TESTED')
+          AUDIT
+          shopt -u nullglob dotglob
           echo 'PREFLIGHT_INSPECTION_COMPLETE_NO_DELETIONS'
           )
           echo 'PRODUCTION_INVENTORY_COMPLETE'

@@ -33,7 +33,7 @@ jobs:
           unset VPS_SSH_KEY VPS_KNOWN_HOSTS
           remote=$(cat <<'REMOTE'
           set -Eeuo pipefail
-          timeout 75s python3 - <<'PY'
+          timeout 90s python3 - <<'PY'
           import os, re, subprocess, shutil
           from pathlib import Path
           node=shutil.which('node')
@@ -47,14 +47,18 @@ jobs:
             const e=parseEnv(fs.readFileSync(file,'utf8'));
             const local=mode==='casher';
             const host=(local?e.LOCAL_DB_SERVER:undefined)||e.DB_SERVER||e.DB_HOST||(local?'localhost':'');
+            const loopback=['localhost','127.0.0.1','::1'].includes(host);
+            const interfaceMatch=mode==='cut' && require('node:net').isIP(host)!==0 &&
+              Object.values(require('node:os').networkInterfaces()).flat().some(a=>a.address===host);
+            const localEndpoint=loopback||interfaceMatch;
             const port=(local?e.LOCAL_DB_PORT:undefined)||e.DB_PORT||'1433';
             const db=(local?e.LOCAL_DB_NAME:undefined)||(mode==='casher'?e.DB_DATABASE||e.DB_NAME:e.DB_NAME||e.DB_DATABASE);
             const user=(local?e.LOCAL_DB_USER:undefined)||e.DB_USER||e.DB_USERNAME;
             const pass=(local?e.LOCAL_DB_PASSWORD:undefined)||e.DB_PASSWORD;
-            if(db!==target||!['localhost','127.0.0.1','::1'].includes(host)||port!=='1433'||!user||!pass||user.startsWith('-')||/[\r\n\0]/.test(user)||/[\r\n\0]/.test(pass)||/\$\{|\$[A-Za-z_]/.test(pass)) {
+            if(db!==target||!localEndpoint||port!=='1433'||!user||!pass||user.startsWith('-')||/[\r\n\0]/.test(user)||/[\r\n\0]/.test(pass)||/\$\{|\$[A-Za-z_]/.test(pass)) {
               const reasons=[];
               if(db!==target) reasons.push('DB_TARGET');
-              if(!['localhost','127.0.0.1','::1'].includes(host)) reasons.push('ENDPOINT');
+              if(!localEndpoint) reasons.push('ENDPOINT');
               if(port!=='1433') reasons.push('PORT');
               if(!user||!pass) reasons.push('CREDENTIAL_FIELDS');
               if(user&& (user.startsWith('-')||/[\r\n\0]/.test(user))) reasons.push('LOGIN_FORMAT');
@@ -70,7 +74,7 @@ jobs:
           """
           projects=[
             ('casher','casher.service','casher','/home/casher/app','.env.local','last132','casher'),
-            ('cut-web','cut-client.service','cutclient',None,'.env','last132','generic'),
+            ('cut-web','cut-client.service','cutclient',None,'.env','last132','cut'),
             ('autoresponse','drvowa.service','drvowa','/home/drvowa/app','.env.production.local','DRVOWA','generic'),
             ('whatsapp-bot','whatsapp-bot.service','whatsapp','/home/whatsapp/whatsapp-bot','.env','last132','generic')]
           valid={'CONFIG_CREDENTIAL_CONNECTION_VERIFIED','SKIP_CONFIGURATION_REQUIRES_REVIEW','CONNECTION_NOT_VERIFIED','PROBE_UNAVAILABLE'}
@@ -93,6 +97,30 @@ jobs:
                   status=s if s in valid and (s!='CONFIG_CREDENTIAL_CONNECTION_VERIFIED' or r.returncode==0) else 'PROBE_UNAVAILABLE'
               except (OSError,ValueError,subprocess.SubprocessError): status='PROBE_UNAVAILABLE'
               print(label+'='+status)
+          # CUT booking source delegates to Casher HTTPS API; check only allowlisted origin classifications.
+          try:
+              p=subprocess.run(['systemctl','show','cut-client.service','-p','WorkingDirectory','--value'],capture_output=True,text=True,timeout=5,check=True).stdout.strip()
+              if not re.fullmatch(r'/srv/cut-client/releases/[0-9a-f]{40}',p): raise ValueError()
+              js=r"""
+          const fs=require('node:fs'),{parseEnv}=require('node:util'),net=require('node:net'),os=require('node:os');
+          try {
+            const e=parseEnv(fs.readFileSync(process.argv[1],'utf8'));
+            const host=e.DB_SERVER||e.DB_HOST||'';
+            const local=Object.values(os.networkInterfaces()).flat().some(a=>a.address===host);
+            const cls=!host?'MISSING':['localhost','127.0.0.1','::1'].includes(host)?'LOOPBACK':net.isIP(host)&&local?'LOCAL_INTERFACE':'NONLOCAL_OR_UNVERIFIED';
+            const raw=e.NEXT_PUBLIC_BOOKING_API_BASE_URL||e.NEXT_PUBLIC_API_BASE_URL||e.NEXT_PUBLIC_CASHER_API_BASE_URL||'';
+            let api='MISSING_OR_OTHER';
+            try {const u=new URL(raw); if(u.origin==='https://ops.cutsaloon.com'&&!u.username&&!u.password) api='CASHER_HTTPS_ORIGIN';} catch {}
+            console.log(cls+' '+api);
+          }catch{console.log('UNVERIFIED MISSING_OR_OTHER')}
+          """
+              r=subprocess.run(['runuser','-u','cutclient','--',node,'-e',js,str(Path(p)/'.env')],capture_output=True,text=True,timeout=8)
+              parts=r.stdout.strip().split()
+              if len(parts)==2 and parts[0] in ('MISSING','LOOPBACK','LOCAL_INTERFACE','NONLOCAL_OR_UNVERIFIED','UNVERIFIED') and parts[1] in ('CASHER_HTTPS_ORIGIN','MISSING_OR_OTHER'):
+                  print('CUT_ENDPOINT_CLASS='+parts[0])
+                  print('CUT_BOOKING_API_CLASS='+parts[1])
+              else: print('CUT_ENDPOINT_CLASS=UNVERIFIED')
+          except (OSError,ValueError,subprocess.SubprocessError): print('CUT_ENDPOINT_CLASS=UNVERIFIED')
           # ERP's source contract explicitly permits only the isolated staging target.
           status='ERP_RUNTIME_UNVERIFIED'
           try:

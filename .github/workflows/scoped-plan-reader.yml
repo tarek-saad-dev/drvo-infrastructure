@@ -1,5 +1,7 @@
 name: DRVO scoped plan reader pilot
 on:
+  pull_request:
+    paths: ['.github/workflows/scoped-plan-reader.yml']
   workflow_dispatch:
     inputs:
       operation:
@@ -17,6 +19,34 @@ concurrency:
   group: drvo-production-admin
   cancel-in-progress: false
 jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate embedded shell and Python without production access
+        shell: bash
+        run: |
+          python3 - <<'CHECK'
+          import subprocess
+          from pathlib import Path
+          s=Path('.github/workflows/scoped-plan-reader.yml').read_text()
+          block=s.split('      - name: Run fixed scoped query reader operation\n',1)[1]
+          body=block.split('        run: |\n',1)[1]
+          shell='\n'.join(l[10:] if l.startswith(' '*10) else l for l in body.splitlines())+'\n'
+          subprocess.run(['bash','-n'],input=shell,text=True,check=True)
+          py=shell.split("<<'PY'\n",1)[1].split('\nPY\n',1)[0]
+          compile(py,'embedded_reader.py','exec')
+          assert "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'" in s
+          assert 'APPROVE DRVOWA PLAN CODE SELECT' in shell
+          assert 'GRANT SELECT ON OBJECT::[dbo].[TblPlan] ([Code])' in py
+          print('PILOT_SYNTAX_CHECKS_PASSED')
+          CHECK
   query:
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -33,6 +63,7 @@ jobs:
           APPROVAL: ${{ inputs.approval }}
           ADMIN_PASSWORD: ${{ inputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD || '' }}
         run: |
+          set -Eeuo pipefail
           set +x
           case "$OPERATION" in
             provision)
@@ -139,7 +170,7 @@ jobs:
               THROW 51000, 'Existing principal requires review', 1;
           IF EXISTS (SELECT 1 FROM sys.database_permissions p WHERE p.grantee_principal_id=DATABASE_PRINCIPAL_ID('public') AND p.state IN ('G','W') AND (p.class=3 OR (p.class=1 AND EXISTS (SELECT 1 FROM sys.objects o WHERE o.object_id=p.major_id AND o.is_ms_shipped=0)) OR (p.class=0 AND p.permission_name NOT IN ('CONNECT','VIEW ANY COLUMN ENCRYPTION KEY DEFINITION','VIEW ANY COLUMN MASTER KEY DEFINITION'))))
               THROW 51000, 'Public database grants require review', 1;
-          IF EXISTS (SELECT 1 FROM sys.server_permissions p WHERE p.grantee_principal_id=SUSER_ID('public') AND p.state IN ('G','W') AND NOT (p.class=100 AND p.permission_name IN ('CONNECT SQL','VIEW ANY DATABASE') OR p.class=105 AND p.permission_name='CONNECT'))
+          IF EXISTS (SELECT 1 FROM sys.server_permissions p WHERE p.grantee_principal_id=(SELECT principal_id FROM sys.server_principals WHERE name=N'public' AND type='R') AND p.state IN ('G','W') AND NOT (p.class=100 AND p.permission_name IN ('CONNECT SQL','VIEW ANY DATABASE') OR p.class=105 AND p.permission_name='CONNECT'))
               THROW 51000, 'Public server grants require review', 1;
           SELECT N'PREFLIGHT_OK';
           """)
@@ -157,7 +188,9 @@ jobs:
           BEGIN TRANSACTION;
           IF SUSER_ID('drvo_drvowa_plan_reader') IS NOT NULL OR DATABASE_PRINCIPAL_ID('drvo_drvowa_plan_reader') IS NOT NULL
               THROW 51000, 'Existing principal requires review', 1;
+          USE [master];
           CREATE LOGIN [drvo_drvowa_plan_reader] WITH PASSWORD = '"""+password+"""', DEFAULT_DATABASE=[DRVOWA], CHECK_POLICY=ON, CHECK_EXPIRATION=OFF;
+          USE [DRVOWA];
           CREATE USER [drvo_drvowa_plan_reader] FOR LOGIN [drvo_drvowa_plan_reader];
           GRANT SELECT ON OBJECT::[dbo].[TblPlan] ([Code]) TO [drvo_drvowa_plan_reader];
           COMMIT TRANSACTION;

@@ -1,0 +1,56 @@
+name: DRVO production inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/production-inventory.yml']
+permissions: {}
+concurrency:
+  group: drvo-production-admin
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Collect bounded production inventory (read only)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          remote=$(cat <<'REMOTE'
+          set -euo pipefail
+          echo '=== REGISTERED AND DISCOVERED SERVICES ==='
+          systemctl list-unit-files --type=service --no-legend --no-pager | awk 'tolower($1) ~ /^(opal|cut|casher|drvo|zalina|whatsapp|hawai|creative)/ {print $1}' | sort -u | head -100
+          echo '=== KNOWN ACTIVE RELEASES ==='
+          for unit in opal-hotel.service cut-client.service drvowa.service drvowa-ai-worker.service; do
+            printf '%s\n' "$unit"
+            systemctl show "$unit" -p ActiveState -p WorkingDirectory --no-pager
+          done
+          echo '=== OPAL RELEASE DIRECTORIES ==='
+          if test -d /var/www/opal-releases; then
+            find /var/www/opal-releases -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | awk '/^[0-9a-f]+$/ && length($0)==40' | sort
+            du -sh /var/www/opal-releases
+          fi
+          echo '=== STORAGE ==='
+          df -h /var/www
+          echo 'PRODUCTION_INVENTORY_COMPLETE'
+          REMOTE
+          )
+          ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"

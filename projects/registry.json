@@ -456,7 +456,7 @@
         ],
         "runtime_user": "drvoerp",
         "database": null,
-        "mapping_note": "Source origin and staging web listener verified; database association remains unknown. DRVO_ERP_STAGING exists but matching name alone is insufficient.",
+        "mapping_note": "Source origin and staging web listener verified. Repository pilot runbook names DRVO_ERP_STAGING as the isolated target; actual API connection and migration state remain unverified. No production target is authorized.",
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
         "source_path": "/srv/drvo-erp/repo",
         "configured_domain_candidates": [
@@ -474,6 +474,19 @@
           "port": 3310,
           "service": "drvoerp-web.service",
           "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762"
+        },
+        "environment": "staging",
+        "staging_database": {
+          "name": "DRVO_ERP_STAGING",
+          "engine": "sqlserver",
+          "intended_target_verified": true,
+          "target_evidence": "https://github.com/tarek-saad-dev/drvo-erp/blob/695f485b3b8b8b420c709fd52d378067600c075f/docs/04-execution/PRIVATE-PILOT-P0-ACTIVATION-2026-11-21.md",
+          "central_admin_metadata_verified": true,
+          "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
+          "base_table_count": 21,
+          "application_connection_verified": false,
+          "credentials_reference": null,
+          "note": "Approved isolated pilot target only. Keep separate from last132 and last132_agent. Do not use the administrator connection for application configuration or migration execution."
         }
       },
       "agent_reference": {
@@ -644,7 +657,7 @@
     "discovery_limits": {
       "unmapped_repositories": 15,
       "unmapped_repo_status": "No source origin found in bounded VPS discovery; could be local, external hosting, or outside scanned roots. Do not assume inactive.",
-      "erp_database": "Unconfirmed; DRVO_ERP_STAGING exists independently.",
+      "erp_database": "Documented isolated target DRVO_ERP_STAGING and central metadata verified. Application runtime authentication and schema readiness unverified; no ERP production mapping.",
       "zalina_database": "Authentication and metadata verified using existing configuration; effective runtime and repository association remain unverified."
     },
     "mysql_metadata_verification": {

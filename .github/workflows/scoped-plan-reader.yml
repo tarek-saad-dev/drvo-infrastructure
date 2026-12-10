@@ -2,6 +2,9 @@ name: DRVO scoped plan reader pilot
 on:
   pull_request:
     paths: ['.github/workflows/scoped-plan-reader.yml']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/scoped-plan-reader.yml']
   workflow_dispatch:
     inputs:
       operation:
@@ -42,13 +45,18 @@ jobs:
           subprocess.run(['bash','-n'],input=shell,text=True,check=True)
           py=shell.split("<<'PY'\n",1)[1].split('\nPY\n',1)[0]
           compile(py,'embedded_reader.py','exec')
-          assert "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'" in s
+          assert "github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')" in s
+          assert "github.event_name == 'push' && 'reconcile' || inputs.operation" in s
+          assert "github.event_name == 'workflow_dispatch' && inputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD" in s
+          assert "if MODE=='reconcile':" in py
+          assert "if admin: fail('UNEXPECTED_ADMIN_CREDENTIAL')" in py
+          assert "os.link(PENDING,ACTIVE,follow_symlinks=False)" in py
           assert 'APPROVE DRVOWA PLAN CODE SELECT' in shell
           assert 'GRANT SELECT ON OBJECT::[dbo].[TblPlan] ([Code])' in py
           print('PILOT_SYNTAX_CHECKS_PASSED')
           CHECK
   query:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:
@@ -59,9 +67,9 @@ jobs:
       - name: Run fixed scoped query reader operation
         shell: bash
         env:
-          OPERATION: ${{ inputs.operation }}
+          OPERATION: ${{ github.event_name == 'push' && 'reconcile' || inputs.operation }}
           APPROVAL: ${{ inputs.approval }}
-          ADMIN_PASSWORD: ${{ inputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD || '' }}
+          ADMIN_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD || '' }}
         run: |
           set -Eeuo pipefail
           set +x
@@ -70,7 +78,7 @@ jobs:
               test "$APPROVAL" = 'APPROVE DRVOWA PLAN CODE SELECT'
               test -n "$ADMIN_PASSWORD"
               ;;
-            plan-count) test -z "$ADMIN_PASSWORD" ;;
+            plan-count|reconcile) test -z "$ADMIN_PASSWORD" ;;
             *) exit 64 ;;
           esac
           [[ "$ADMIN_PASSWORD" != *$'\n'* && "$ADMIN_PASSWORD" != *$'\r'* ]]
@@ -133,13 +141,15 @@ jobs:
               THROW 51000, 'Unexpected table permissions', 1;
           IF EXISTS (SELECT 1 FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id WHERE o.is_ms_shipped=0 AND o.type IN ('U','V','P','FN','IF','TF') AND o.object_id<>OBJECT_ID('dbo.TblPlan') AND (COALESCE(HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(o.name),'OBJECT','SELECT'),0)=1 OR COALESCE(HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(o.name),'OBJECT','EXECUTE'),0)=1 OR COALESCE(HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(o.name),'OBJECT','UPDATE'),0)=1 OR COALESCE(HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(o.name),'OBJECT','DELETE'),0)=1 OR COALESCE(HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(o.name),'OBJECT','INSERT'),0)=1))
               THROW 51000, 'Unexpected object permissions', 1;
+          IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.TblPlan') AND name<>N'Code' AND COALESCE(HAS_PERMS_BY_NAME('dbo.TblPlan','OBJECT','SELECT',name,'COLUMN'),0)=1)
+              THROW 51000, 'Unexpected column permission', 1;
           SELECT N'PLAN_COUNT='+CONVERT(nvarchar(20),COUNT_BIG([Code])) FROM dbo.TblPlan;
           """)
               if len(result)!=1 or not re.fullmatch(r'PLAN_COUNT=[0-9]+',result[0]): raise RuntimeError('UNEXPECTED_RESULT')
               return result[0]
           
           def main():
-              if MODE not in ('provision','plan-count'): fail('INVALID_OPERATION')
+              if MODE not in ('provision','plan-count','reconcile'): fail('INVALID_OPERATION')
               admin=os.environ.pop('DRVO_ADMIN_PASSWORD','')
               client=shutil.which('sqlcmd') or next((p for p in ['/opt/mssql-tools18/bin/sqlcmd','/opt/mssql-tools/bin/sqlcmd'] if os.access(p,os.X_OK)),None)
               if not client: fail('SQLCMD_UNAVAILABLE')
@@ -152,6 +162,28 @@ jobs:
               with os.fdopen(fd,'w') as lock:
                   if not protected(ROOT/'.lock',0o600): fail('LOCK_REVIEW_REQUIRED')
                   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                  if MODE=='reconcile':
+                      if admin: fail('UNEXPECTED_ADMIN_CREDENTIAL')
+                      if not PENDING.exists() and not PENDING.is_symlink():
+                          if protected(ACTIVE,0o600):
+                              print('READER_ALREADY_FINALIZED')
+                              return
+                          fail('PENDING_READER_MISSING')
+                      if not protected(PENDING,0o600): fail('PENDING_CREDENTIAL_REVIEW_REQUIRED')
+                      if ACTIVE.exists() or ACTIVE.is_symlink():
+                          if not protected(ACTIVE,0o600) or not os.path.samefile(PENDING,ACTIVE): fail('ACTIVE_CREDENTIAL_CONFLICT')
+                      password=PENDING.read_text().strip()
+                      if not re.fullmatch(r'Drvo!A9[0-9a-f]{64}',password): fail('CREDENTIAL_FORMAT_REVIEW_REQUIRED')
+                      result=verify(client,password)
+                      # Complete the already-approved operation, without DDL, an admin secret, rotation or overwriting.
+                      if not ACTIVE.exists() and not ACTIVE.is_symlink():
+                          os.link(PENDING,ACTIVE,follow_symlinks=False)
+                      if not protected(ACTIVE,0o600) or not os.path.samefile(PENDING,ACTIVE): fail('ACTIVE_CREDENTIAL_CONFLICT')
+                      PENDING.unlink()
+                      if verify(client,ACTIVE.read_text().strip())!=result: fail('FINALIZED_READER_REVIEW_REQUIRED')
+                      print(result)
+                      print('SCOPED_READER_RECONCILED_AND_VERIFIED')
+                      return
                   if PENDING.exists() or PENDING.is_symlink(): fail('PENDING_PROVISION_REVIEW_REQUIRED')
                   if MODE=='plan-count':
                       if not protected(ACTIVE,0o600): fail('READER_NOT_PROVISIONED')

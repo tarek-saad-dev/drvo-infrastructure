@@ -47,6 +47,59 @@ jobs:
           fi
           echo '=== STORAGE ==='
           df -h /var/www
+          echo '=== OPAL RELEASE PREFLIGHT (READ ONLY) ==='
+          (
+          set -euo pipefail
+          exec 9>/run/lock/opal-poolside-deploy.lock
+          flock -n 9 || { echo 'OPAL_DEPLOYMENT_LOCK_BUSY'; exit 1; }
+          root=/var/www/opal-releases
+          active=$(systemctl show opal-hotel.service -p WorkingDirectory --value)
+          pid=$(systemctl show opal-hotel.service -p MainPID --value)
+          [[ "$active" =~ ^/var/www/opal-releases/[0-9a-f]{40}$ ]]
+          test "$(readlink -f "/proc/$pid/cwd")" = "$active"
+          test "$(cat "$active/.opal-release-sha")" = "${active##*/}"
+          test "$(systemctl show opal-hotel.service -p User --value)" = opalhotel
+          echo "ACTIVE_RELEASE_VERIFIED=${active##*/}"
+          for d in "$root"/*; do
+            [[ -d "$d" && ! -L "$d" && "${d##*/}" =~ ^[0-9a-f]{40}$ ]] || { echo 'UNEXPECTED_RELEASE_ENTRY'; exit 1; }
+            test "$(realpath -e "$d")" = "$d"
+            marker=missing
+            if test -f "$d/.opal-release-sha" && test "$(cat "$d/.opal-release-sha")" = "${d##*/}" && test -s "$d/.next/BUILD_ID"; then marker=valid; fi
+            source=missing
+            if runuser -u opalhotel -- git -C /var/www/opal-hotel cat-file -e "${d##*/}^{commit}" 2>/dev/null; then source=available; fi
+            printf 'release=%s build=%s source=%s\n' "${d##*/}" "$marker" "$source"
+            if test "$d" != "$active"; then
+              refs=$(grep -rIlF -- "$d" /etc/systemd/system /etc/nginx /etc/cron.d /var/spool/cron 2>/dev/null || true)
+              printf 'config_reference_files=%s\n' "$(printf '%s\n' "$refs" | sed '/^$/d' | wc -l)"
+              findmnt -rn -o TARGET | awk -v d="$d" '$0==d || index($0,d"/")==1 {n++} END{print "mount_references=" n+0}'
+            fi
+          done
+          python3 - "$pid" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          env=dict(x.split(b'=',1) for x in Path('/proc/'+sys.argv[1]+'/environ').read_bytes().split(b'\0') if b'=' in x)
+          keys=['OPAL_BOOKING_ENABLED','OPAL_AGENCY_ENABLED','OPAL_BOOKING_MAINTENANCE','OPAL_CMS_BOOKING_CONTROL','OPAL_CMS_GATEWAY_SWITCH','OPAL_BOOKING_PROVENANCE','OPAL_BOOKING_MODE_CEILING','OPAL_BOOKING_EMERGENCY_STOP']
+          for k in keys:
+              val=env.get(k.encode(),b'unset').decode(errors='replace')
+              print(k+'='+ (val if val in ('true','false','mock','paymob','unset') else 'unexpected'))
+          try:
+              p=Path(os.fsdecode(env.get(b'OPAL_CMS_DATA_DIR',b'/var/lib/opal-hotel-cms')))/'booking-control.json'
+              data=json.loads(p.read_text())
+              channels=data['channels']
+              names=['day_use','bubble_stay','event','agency']
+              assert set(channels)==set(names) and all(type(channels[k]) is bool for k in names)
+              print('CMS_GATEWAY='+ (data['gateway'] if data['gateway'] in ('mock','paymob') else 'unexpected'))
+              for k in names: print('CMS_CHANNEL_'+k+'='+str(channels[k]).lower())
+              print('ALL_CHANNELS_CLOSED='+str(not any(channels.values())).lower())
+          except Exception:
+              print('CMS_BOOKING_CONTROL_UNVERIFIED')
+          PY
+          for url in https://opalpoolside.com/en https://opalpoolside.com/ar https://opalpoolside.com/admin https://api.opalpoolside.com/api/v1/ping; do
+            printf '%s ' "$url"
+            curl -sS --max-time 12 -o /dev/null -w '%{http_code}\n' "$url"
+          done
+          echo 'PREFLIGHT_INSPECTION_COMPLETE_NO_DELETIONS'
+          )
           echo 'PRODUCTION_INVENTORY_COMPLETE'
           REMOTE
           )

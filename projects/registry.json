@@ -204,12 +204,11 @@
           "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
           "base_table_count": 199,
           "application_config_probe": {
-            "status": "configuration_requires_review",
-            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48670436718",
-            "review_fields": [
-              "ENDPOINT"
-            ],
-            "scope": "Expected DB name and credential fields passed validation; configured endpoint absent or outside allowed loopback values. No login attempted; no conclusion about actual site health or database availability."
+            "status": "endpoint_unverified_no_login_attempted",
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48670962579",
+            "endpoint_class": "NONLOCAL_OR_UNVERIFIED",
+            "booking_api_config_class": "MISSING_OR_OTHER",
+            "scope": "Saved configuration contains nonempty endpoint not matching loopback or local interface. No credentials transmitted to endpoint. Actual application endpoint, effective API origin and direct database usage unverified."
           }
         },
         "release_root": "/srv/cut-client/releases",
@@ -236,6 +235,13 @@
           "port": 3002,
           "service": "cut-client.service",
           "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762"
+        },
+        "application_data_access": {
+          "preferred": "existing Casher API and verified Casher database reference for scoped authorized diagnostics",
+          "repository": "tarek-saad-dev/casher",
+          "database": "last132",
+          "source_evidence": "https://github.com/tarek-saad-dev/cut-salon-rtl-booking/blob/6854ddb8a1175f353eb3166a554bfa9f61865552/src/lib/booking-api/env.ts",
+          "note": "Source-backed booking and club API delegation; not proof of effective production API configuration. Never assume all website routes or data are accessible via direct database queries."
         }
       },
       "agent_reference": {
@@ -683,15 +689,15 @@
         }
       },
       "application_config_verification": {
-        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48670436718",
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48670962579",
         "results": {
           "casher": "verified",
-          "cut-salon-rtl-booking": "endpoint_requires_review",
+          "cut-salon-rtl-booking": "endpoint_unverified_no_login_attempted",
           "drvowa-autoresponse": "verified",
           "whatsapp-bot": "verified",
           "drvo-erp-staging": "runtime_verified"
         },
-        "scope": "Four application credential references authenticated; CUT website skipped on endpoint guard. No SQL administrator credential used."
+        "scope": "Four application SQL identities verified, CUT direct endpoint remains unverified. Use established Casher data boundary for approved CUT diagnostics."
       }
     },
     "domain_inventory": {

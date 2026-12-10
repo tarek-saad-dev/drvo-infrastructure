@@ -142,15 +142,7 @@ jobs:
                       else:
                           data={}
                           for l in raw.splitlines():
-                              m=re.match(r'^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)
-          PY
-          REMOTE
-          )
-          ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
-            -o ConnectTimeout=10 -i "$tmp/key" \
-            "drvo-automation@$VPS_HOST" "admin $remote"
-,l)
+                              m=re.match(r'^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$',l)
                               if m: data[m[1]]=m[2]
                       out=dbinfo(data)
                       if out: emit({'database_target':project,'credential_reference':name,**out})

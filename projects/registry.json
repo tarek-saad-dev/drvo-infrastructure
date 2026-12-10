@@ -315,10 +315,13 @@
             "name": "zalina",
             "credentials_reference": "/home/zalina/releases/automatic-qr-checkin-8f63a55/.env",
             "configuration_observed": true,
-            "connection_verified": false,
-            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762"
+            "connection_verified": true,
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762",
+            "verification_scope": "fixed PDO metadata check as unprivileged zalina user, using observed configuration",
+            "base_table_count": 76,
+            "connection_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48667700648"
           },
-          "mapping_note": "Configured backend candidate; verify current effective runtime root before querying. Backend origin and runtime account not verified."
+          "mapping_note": "Configured backend root matched Nginx file; local credentials successfully authenticated. Effective PHP-FPM runtime account and repository origin remain unverified."
         }
       },
       "agent_reference": {
@@ -642,7 +645,15 @@
       "unmapped_repositories": 15,
       "unmapped_repo_status": "No source origin found in bounded VPS discovery; could be local, external hosting, or outside scanned roots. Do not assume inactive.",
       "erp_database": "Unconfirmed; DRVO_ERP_STAGING exists independently.",
-      "zalina_database": "Configuration only, not authenticated."
+      "zalina_database": "Authentication and metadata verified using existing configuration; effective runtime and repository association remain unverified."
+    },
+    "mysql_metadata_verification": {
+      "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48667700648",
+      "databases": {
+        "opal-poolside": 61,
+        "zalina": 76
+      },
+      "scope": "fixed metadata queries; not read-only DB grants"
     }
   }
 }

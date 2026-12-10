@@ -622,6 +622,21 @@
               "EXECUTE": false
             },
             "read_only_verified": false
+          },
+          "scoped_reader": {
+            "status": "verified",
+            "database": "DRVOWA",
+            "login": "drvo_drvowa_plan_reader",
+            "credential_reference": "/etc/drvo-query-reader/drvowa-plan-reader.password",
+            "credential_storage": "root-owned 0600; server local only",
+            "scope": "SELECT dbo.TblPlan.Code only; fixed plan-count query; not a general business-query grant",
+            "verified_query": "plan-count",
+            "verified_result": 5,
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48674302997",
+            "grant_inspection_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48674036497",
+            "manual_workflow": ".github/workflows/scoped-plan-reader.yml",
+            "administrator_secret_used_for_routine_query": false,
+            "limits": "One pilot only; no customer data or broad SQL. New grants require approval."
           }
         },
         "source_path": "/home/drvowa/app",
@@ -934,6 +949,21 @@
         },
         "limitations": "A zero database-level flag does not rule out scoped object permissions, role grants, or ownership chains. Existing app accounts are not approved as dedicated read-only business query identities.",
         "business_query_readiness": "Dedicated scoped read-only grants not verified. Obtain explicit authorization before provisioning new accounts or grants."
+      },
+      "scoped_reader_pilot": {
+        "status": "verified",
+        "database": "DRVOWA",
+        "login": "drvo_drvowa_plan_reader",
+        "credential_reference": "/etc/drvo-query-reader/drvowa-plan-reader.password",
+        "credential_storage": "root-owned 0600; server local only",
+        "scope": "SELECT dbo.TblPlan.Code only; fixed plan-count query; not a general business-query grant",
+        "verified_query": "plan-count",
+        "verified_result": 5,
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48674302997",
+        "grant_inspection_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48674036497",
+        "manual_workflow": ".github/workflows/scoped-plan-reader.yml",
+        "administrator_secret_used_for_routine_query": false,
+        "limits": "One pilot only; no customer data or broad SQL. New grants require approval."
       }
     },
     "domain_inventory": {

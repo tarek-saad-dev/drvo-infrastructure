@@ -52,7 +52,16 @@ jobs:
             const user=(local?e.LOCAL_DB_USER:undefined)||e.DB_USER||e.DB_USERNAME;
             const pass=(local?e.LOCAL_DB_PASSWORD:undefined)||e.DB_PASSWORD;
             if(db!==target||!['localhost','127.0.0.1','::1'].includes(host)||port!=='1433'||!user||!pass||user.startsWith('-')||/[\r\n\0]/.test(user)||/[\r\n\0]/.test(pass)||/\$\{|\$[A-Za-z_]/.test(pass)) {
-              console.log('SKIP_CONFIGURATION_REQUIRES_REVIEW'); process.exit(2);
+              const reasons=[];
+              if(db!==target) reasons.push('DB_TARGET');
+              if(!['localhost','127.0.0.1','::1'].includes(host)) reasons.push('ENDPOINT');
+              if(port!=='1433') reasons.push('PORT');
+              if(!user||!pass) reasons.push('CREDENTIAL_FIELDS');
+              if(user&& (user.startsWith('-')||/[\r\n\0]/.test(user))) reasons.push('LOGIN_FORMAT');
+              if(pass&& (/[\r\n\0]/.test(pass)||/\$\{|\$[A-Za-z_]/.test(pass))) reasons.push('PASSWORD_FORMAT');
+              console.log('SKIP_CONFIGURATION_REQUIRES_REVIEW');
+              console.log('REVIEW_FIELDS='+reasons.join(','));
+              process.exit(2);
             }
             const r=spawnSync(client,['-S','tcp:127.0.0.1,1433','-U',user,'-d',target,'-C','-b','-l','5','-t','8','-h','-1','-W','-Q','SET NOCOUNT ON; SELECT DB_NAME();'],{env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',SQLCMDPASSWORD:pass},encoding:'utf8',timeout:12000,maxBuffer:65536});
             if(r.status===0&&r.stdout.trim()===target) console.log('CONFIG_CREDENTIAL_CONNECTION_VERIFIED');
@@ -77,10 +86,37 @@ jobs:
                   if not path.is_file() or path.stat().st_size>262144:
                       print(label+'=CONFIG_FILE_UNAVAILABLE');continue
                   r=subprocess.run(['runuser','-u',user,'--',node,'-e',probe,str(path),db,mode,client],capture_output=True,text=True,timeout=16,env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin'})
-                  s=r.stdout.strip()
+                  lines=r.stdout.strip().splitlines()
+                  s=lines[0] if lines else ''
+                  if s=='SKIP_CONFIGURATION_REQUIRES_REVIEW' and len(lines)==2 and re.fullmatch(r'REVIEW_FIELDS=(?:DB_TARGET|ENDPOINT|PORT|CREDENTIAL_FIELDS|LOGIN_FORMAT|PASSWORD_FORMAT)(?:,(?:DB_TARGET|ENDPOINT|PORT|CREDENTIAL_FIELDS|LOGIN_FORMAT|PASSWORD_FORMAT))*',lines[1]):
+                      print(label+'_'+lines[1])
                   status=s if s in valid and (s!='CONFIG_CREDENTIAL_CONNECTION_VERIFIED' or r.returncode==0) else 'PROBE_UNAVAILABLE'
               except (OSError,ValueError,subprocess.SubprocessError): status='PROBE_UNAVAILABLE'
               print(label+'='+status)
+          # ERP's source contract explicitly permits only the isolated staging target.
+          status='ERP_RUNTIME_UNVERIFIED'
+          try:
+              r=subprocess.run(['systemctl','show','drvoerp-api.service','-p','ActiveState','-p','User','-p','MainPID','-p','WorkingDirectory'],capture_output=True,text=True,timeout=5,check=True)
+              info=dict(l.split('=',1) for l in r.stdout.splitlines() if '=' in l)
+              pid=int(info.get('MainPID','0'))
+              if info.get('ActiveState')=='active' and info.get('User')=='drvoerp' and pid>0 and info.get('WorkingDirectory') in ('/srv/drvo-erp/repo/apps/api','/srv/drvo-erp/deploy/current/api'):
+                  raw=Path('/proc',str(pid),'environ').read_bytes()
+                  keys={'DRVO_SQL_ENABLED','DRVO_SQL_HOST','DRVO_SQL_PORT','DRVO_SQL_DATABASE','DRVO_SQL_USER','DRVO_SQL_PASSWORD'}
+                  env={k.decode():v.decode() for k,v in (x.split(b'=',1) for x in raw.split(b'\0') if b'=' in x) if k.decode(errors='replace') in keys}
+                  if env.get('DRVO_SQL_ENABLED')!='YES':
+                      status='ERP_SQL_NOT_ENABLED'
+                  elif env.get('DRVO_SQL_HOST')!='127.0.0.1' or env.get('DRVO_SQL_PORT')!='1433' or env.get('DRVO_SQL_DATABASE')!='DRVO_ERP_STAGING' or env.get('DRVO_SQL_USER')!='drvo_erp_stage_app':
+                      status='ERP_SQL_TARGET_OR_LOGIN_REQUIRES_REVIEW'
+                  else:
+                      password=env.get('DRVO_SQL_PASSWORD','')
+                      if len(password)<12 or any(x in password for x in ('\r','\n','\0')):
+                          status='ERP_SQL_CREDENTIAL_REQUIRES_REVIEW'
+                      else:
+                          script='set -eu; IFS= read -r SQLCMDPASSWORD; export SQLCMDPASSWORD; exec "$1" -S tcp:127.0.0.1,1433 -U drvo_erp_stage_app -d DRVO_ERP_STAGING -C -b -l 5 -t 8 -h -1 -W -Q "SET NOCOUNT ON; SELECT DB_NAME();"'
+                          r=subprocess.run(['runuser','-u','drvoerp','--','/bin/bash','-c',script,'_',client],input=password+'\n',capture_output=True,text=True,timeout=15,env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LANG':'C.UTF-8'})
+                          status='ERP_RUNTIME_SQL_CONNECTION_VERIFIED' if r.returncode==0 and r.stdout.strip()=='DRVO_ERP_STAGING' else 'ERP_SQL_CONNECTION_NOT_VERIFIED'
+          except (OSError,ValueError,subprocess.SubprocessError): status='ERP_RUNTIME_PROBE_UNAVAILABLE'
+          print('drvo-erp-stage='+status)
           print('SQL_APP_PROBES_COMPLETE')
           PY
           REMOTE

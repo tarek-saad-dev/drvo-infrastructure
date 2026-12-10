@@ -115,12 +115,17 @@
           "engine": "sqlserver",
           "name": "last132",
           "credentials_reference": "/home/casher/app/.env.local",
-          "connection_verified": false,
+          "connection_verified": true,
           "sql_server_name_observed": true,
-          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation",
+          "engine_evidence": "SQL Server local connection authenticated using observed application configuration.",
           "central_admin_metadata_verified": true,
           "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
-          "base_table_count": 199
+          "base_table_count": 199,
+          "application_config_probe": {
+            "status": "verified",
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48669825915",
+            "scope": "Fixed DB_NAME() probe using saved configuration as project Unix user; does not prove live process configuration or read-only grants."
+          }
         },
         "staging": {
           "service": "drvo-erp-staging.service",
@@ -197,7 +202,12 @@
           "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation",
           "central_admin_metadata_verified": true,
           "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
-          "base_table_count": 199
+          "base_table_count": 199,
+          "application_config_probe": {
+            "status": "configuration_requires_review",
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48669825915",
+            "scope": "Fixed DB_NAME() probe using saved configuration as project Unix user; does not prove live process configuration or read-only grants."
+          }
         },
         "release_root": "/srv/cut-client/releases",
         "runtime_user": "cutclient",
@@ -366,12 +376,17 @@
           "engine": "sqlserver",
           "name": "last132",
           "credentials_reference": "/home/whatsapp/whatsapp-bot/.env",
-          "connection_verified": false,
+          "connection_verified": true,
           "sql_server_name_observed": true,
-          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation",
+          "engine_evidence": "SQL Server local connection authenticated using observed application configuration.",
           "central_admin_metadata_verified": true,
           "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
-          "base_table_count": 199
+          "base_table_count": 199,
+          "application_config_probe": {
+            "status": "verified",
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48669825915",
+            "scope": "Fixed DB_NAME() probe using saved configuration as project Unix user; does not prove live process configuration or read-only grants."
+          }
         },
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
         "configured_domains": [],
@@ -411,12 +426,17 @@
           "engine": "sqlserver",
           "name": "DRVOWA",
           "credentials_reference": "/home/drvowa/app/.env.production.local",
-          "connection_verified": false,
+          "connection_verified": true,
           "sql_server_name_observed": true,
-          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation",
+          "engine_evidence": "SQL Server local connection authenticated using observed application configuration.",
           "central_admin_metadata_verified": true,
           "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
-          "base_table_count": 99
+          "base_table_count": 99,
+          "application_config_probe": {
+            "status": "verified",
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48669825915",
+            "scope": "Fixed DB_NAME() probe using saved configuration as project Unix user; does not prove live process configuration or read-only grants."
+          }
         },
         "source_path": "/home/drvowa/app",
         "runtime_user": "drvowa",
@@ -512,7 +532,13 @@
           "result": "success"
         },
         "merge_sha": "5926254895d3af11bafb16e6f96c01fdd4a85e1c",
-        "note": "Documentation only; PR CI passed; staging deployment paths exclude AGENTS.md; migration is manual-only. Postmerge CI not yet confirmed."
+        "note": "Documentation-only merge; all three postmerge CI workflows passed. No deployment triggered.",
+        "postmerge_ci_status": "success",
+        "postmerge_ci_runs": [
+          48669299201,
+          48669299188,
+          48669299316
+        ]
       }
     },
     {
@@ -640,6 +666,16 @@
           "last132_agent": 224,
           "DRVO_ERP_STAGING": 21
         }
+      },
+      "application_config_verification": {
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48669825915",
+        "results": {
+          "casher": "verified",
+          "cut-salon-rtl-booking": "configuration_requires_review",
+          "drvowa-autoresponse": "verified",
+          "whatsapp-bot": "verified"
+        },
+        "scope": "Three existing application credential references authenticated. CUT Website probe skipped before attempting login; configuration needs review. No administrator credential used."
       }
     },
     "domain_inventory": {

@@ -117,7 +117,10 @@
           "credentials_reference": "/home/casher/app/.env.local",
           "connection_verified": false,
           "sql_server_name_observed": true,
-          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation"
+          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation",
+          "central_admin_metadata_verified": true,
+          "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
+          "base_table_count": 199
         },
         "staging": {
           "service": "drvo-erp-staging.service",
@@ -128,10 +131,17 @@
             "credentials_reference": "/home/casher/.config/drvo-staging.env",
             "connection_verified": false,
             "sql_server_name_observed": true,
-            "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation"
+            "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation",
+            "central_admin_metadata_verified": true,
+            "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
+            "base_table_count": 224
           }
         },
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+      },
+      "agent_reference": {
+        "status": "pr_open",
+        "url": "https://github.com/tarek-saad-dev/casher/pull/596"
       }
     },
     {
@@ -151,11 +161,18 @@
           "credentials_reference": "/srv/cut-client/releases/5fd4a3240714dfb1ba5852f36f195925b14b704f/.env",
           "connection_verified": false,
           "sql_server_name_observed": true,
-          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation"
+          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation",
+          "central_admin_metadata_verified": true,
+          "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
+          "base_table_count": 199
         },
         "release_root": "/srv/cut-client/releases",
         "runtime_user": "cutclient",
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+      },
+      "agent_reference": {
+        "status": "pr_open",
+        "url": "https://github.com/tarek-saad-dev/cut-salon-rtl-booking/pull/133"
       }
     },
     {
@@ -171,6 +188,10 @@
         "runtime_user": "zalina-landing",
         "database": null,
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+      },
+      "agent_reference": {
+        "status": "pr_open",
+        "url": "https://github.com/tarek-saad-dev/zalina-luxury-landing/pull/1"
       }
     },
     {
@@ -186,6 +207,10 @@
         "runtime_user": "zalina",
         "database": null,
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+      },
+      "agent_reference": {
+        "status": "pr_open",
+        "url": "https://github.com/tarek-saad-dev/zalina/pull/91"
       }
     },
     {
@@ -212,9 +237,16 @@
           "credentials_reference": "/home/whatsapp/whatsapp-bot/.env",
           "connection_verified": false,
           "sql_server_name_observed": true,
-          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation"
+          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation",
+          "central_admin_metadata_verified": true,
+          "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
+          "base_table_count": 199
         },
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+      },
+      "agent_reference": {
+        "status": "pr_open",
+        "url": "https://github.com/tarek-saad-dev/whatsapp-bot/pull/26"
       }
     },
     {
@@ -236,11 +268,18 @@
           "credentials_reference": "/home/drvowa/app/.env.production.local",
           "connection_verified": false,
           "sql_server_name_observed": true,
-          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation"
+          "engine_evidence": "Matching name on local SQL Server; app endpoint and grants pending confirmation",
+          "central_admin_metadata_verified": true,
+          "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
+          "base_table_count": 99
         },
         "source_path": "/home/drvowa/app",
         "runtime_user": "drvowa",
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+      },
+      "agent_reference": {
+        "status": "pr_open",
+        "url": "https://github.com/tarek-saad-dev/drvowa-autoresponse/pull/221"
       }
     },
     {
@@ -261,6 +300,10 @@
         "database": null,
         "mapping_note": "Service observed; repository origin and database pending.",
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+      },
+      "agent_reference": {
+        "status": "pr_open",
+        "url": "https://github.com/tarek-saad-dev/drvo-erp/pull/177"
       }
     },
     {
@@ -282,7 +325,7 @@
           "engine": null,
           "name": null,
           "credentials_reference": null,
-          "note": "Frontend uses independent Laravel API; backend mapping and credentials not verified."
+          "note": "Frontend uses independent Laravel API; backend database verified under production.backend.database."
         },
         "backend": {
           "service": "opal-poolside-queue.service",
@@ -292,11 +335,18 @@
             "engine": "mysql",
             "name": "opal-poolside",
             "credentials_reference": "/home/opalpoolside-api/releases/opal-poolside-backend/.env",
-            "connection_verified": false
+            "connection_verified": true,
+            "verification_scope": "existing backend application credentials, fixed metadata query",
+            "base_table_count": 61,
+            "connection_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893124"
           },
           "mapping_note": "Backend config observed; independent backend repository unknown."
         },
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+      },
+      "agent_reference": {
+        "status": "pr_open",
+        "url": "https://github.com/tarek-saad-dev/opal-hotel/pull/77"
       }
     },
     {
@@ -338,7 +388,17 @@
         "last132_agent"
       ],
       "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656169099",
-      "query_policy": "Fixed metadata diagnostics only with administrator credential; routine query accounts pending."
+      "query_policy": "Fixed metadata diagnostics only with administrator credential; routine query accounts pending.",
+      "metadata_verification": {
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
+        "login": "owner-authorized administrator (not app or read-only login)",
+        "base_table_counts": {
+          "last132": 199,
+          "DRVOWA": 99,
+          "last132_agent": 224,
+          "DRVO_ERP_STAGING": 21
+        }
+      }
     }
   }
 }

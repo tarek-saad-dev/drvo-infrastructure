@@ -1,150 +1,223 @@
 {
-  "schema_version": 1,
-  "note": "Repository discovery only; listing does not authorize deployment. Verify project service, paths, build user, CI, rollback and data boundaries before enabling deployment. Root-equivalent secret stays in this private repository.",
+  "schema_version": 2,
+  "note": "Private infrastructure mapping. Discovery is not deployment authorization. Never store credential values. Null means not yet verified.",
   "repositories": [
     {
       "repository": "tarek-saad-dev/logofy-api",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/who-am-i",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/i-am-tarek",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/Hawai-backend",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/Hawai",
       "visibility": "private",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/hawai-frontend",
       "visibility": "private",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/Habit-tracker",
       "visibility": "private",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/portfolio-video-editing-server",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/Portfolio-video-editing",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/admin-portofolios",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/lms-codengo-v2",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/portfolio-graphic-server",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/portofolio-graphic-frontend",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/links",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/casher",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/cut-salon-rtl-booking",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "partial",
+      "production": {
+        "services": [
+          "cut-client.service"
+        ],
+        "observed_working_directory": "/srv/cut-client/releases/5fd4a3240714dfb1ba5852f36f195925b14b704f",
+        "mapping_note": "Service path observed; repository origin association pending verification",
+        "database": {
+          "engine": null,
+          "name": null,
+          "credentials_reference": null
+        }
+      }
     },
     {
       "repository": "tarek-saad-dev/zalina-luxury-landing",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/zalina",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/creative-marketing",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/whatsapp-bot",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/drvowa-autoresponse",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "partial",
+      "production": {
+        "services": [
+          "drvowa.service",
+          "drvowa-ai-worker.service"
+        ],
+        "observed_working_directory": "/home/drvowa/app",
+        "mapping_note": "Service paths observed; origin and database references pending verification",
+        "database": {
+          "engine": null,
+          "name": null,
+          "credentials_reference": null
+        }
+      }
     },
     {
       "repository": "tarek-saad-dev/drvo-erp",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "unverified",
+      "production": null
     },
     {
       "repository": "tarek-saad-dev/opal-hotel",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "partial",
+      "production": {
+        "services": [
+          "opal-hotel.service"
+        ],
+        "source_path": "/var/www/opal-hotel",
+        "release_root": "/var/www/opal-releases",
+        "observed_working_directory": "/var/www/opal-releases/10a008a4a08f3b131786a694a35f24a171afef90",
+        "domain": "https://opalpoolside.com",
+        "api": "https://api.opalpoolside.com",
+        "runtime_user": "opalhotel",
+        "database": {
+          "engine": null,
+          "name": null,
+          "credentials_reference": null,
+          "note": "Frontend uses independent Laravel API; backend mapping and credentials not verified."
+        }
+      }
     },
     {
       "repository": "tarek-saad-dev/drvo-infrastructure",
       "visibility": "private",
       "default_branch": "main",
-      "production_mapping": "unverified"
+      "production_mapping": "management_only",
+      "production": {
+        "services": [],
+        "mapping_note": "Central management repository, no application service or application database",
+        "database": null
+      }
     }
-  ]
+  ],
+  "infrastructure": {
+    "server": "production-vps",
+    "credential_storage": "existing application runtime configuration or root-only VPS credential store",
+    "database_access": "read-only default; writes require scoped authorization; destructive work and schema changes require explicit owner approval",
+    "secret_reference_only": true
+  }
 }

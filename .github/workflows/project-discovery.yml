@@ -1,0 +1,112 @@
+name: DRVO project database discovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/project-discovery.yml']
+permissions: {}
+concurrency:
+  group: drvo-production-admin
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Inspect project mapping and credential references
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          remote=$(cat <<'REMOTE'
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, json, subprocess
+          from pathlib import Path
+          def run(*args):
+              return subprocess.run(args, capture_output=True, text=True, timeout=10).stdout.strip()
+          def cleanpath(s):
+              return s if re.fullmatch(r'/[A-Za-z0-9_./@+-]{1,450}',s or '') else None
+          keys=set('DB_CONNECTION DB_DRIVER DB_HOST DB_PORT DB_DATABASE DB_NAME DB_USERNAME DB_USER DB_PASSWORD DATABASE_URL DATABASE_NAME DATABASE_HOST DATABASE_USER DATABASE_PASSWORD SQL_SERVER SQL_DATABASE SQL_USER SQL_PASSWORD MSSQL_SERVER MSSQL_DATABASE MSSQL_USER MSSQL_PASSWORD MYSQL_DATABASE MYSQL_USER MYSQL_PASSWORD POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD PGDATABASE PGUSER PGPASSWORD ConnectionStrings__DefaultConnection'.split())
+          drivers={'mysql','mariadb','pgsql','postgres','postgresql','sqlsrv','mssql','sqlite','sqlserver','mongodb'}
+          def indicators(data):
+              out={'configuration_keys':sorted(set(data)&keys)}
+              for k in ('DB_CONNECTION','DB_DRIVER'):
+                  v=data.get(k,'').strip('"\'').lower()
+                  if v in drivers: out['engine']=v
+              for k in ('DB_DATABASE','DB_NAME','DATABASE_NAME','SQL_DATABASE','MSSQL_DATABASE','MYSQL_DATABASE','POSTGRES_DB','PGDATABASE'):
+                  v=data.get(k,'').strip('"\'')
+                  if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]{0,79}',v): out.setdefault('database_name',v)
+              return out
+          def env_file(p):
+              if not p.is_file() or p.stat().st_size>262144: return None
+              data={}
+              for line in p.read_text(errors='replace').splitlines():
+                  m=re.match(r'^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$',line)
+                  if m and m[1] in keys: data[m[1]]=m[2]
+              if data: return {'reference':str(p),**indicators(data)}
+          def origin(path):
+              p=Path(path)/'.git'/'config'
+              if not p.is_file(): return None
+              url=run('git','config','--no-includes','--file',str(p),'--get','remote.origin.url')
+              m=re.search(r'(?:github\.com[:/])(tarek-saad-dev/[A-Za-z0-9_.-]+?)(?:\.git)?$',url,re.I)
+              return m[1] if m else None
+          units=run('systemctl','list-unit-files','--type=service','--no-legend','--no-pager')
+          names=sorted({l.split()[0] for l in units.splitlines() if l.split() and re.fullmatch(r'(?:opal|cut|casher|drvo|zalina|whatsapp|hawai|creative)[A-Za-z0-9_.@-]*\.service',l.split()[0],re.I)})[:100]
+          for name in names:
+              try:
+                  info=dict(l.split('=',1) for l in run('systemctl','show',name,'-p','ActiveState','-p','WorkingDirectory','-p','User','-p','MainPID','-p','EnvironmentFiles','--no-pager').splitlines() if '=' in l)
+                  wd=cleanpath(info.get('WorkingDirectory'))
+                  u=info.get('User','')
+                  item={'service':name,'state':info.get('ActiveState'),'working_directory':wd,'runtime_user':u if re.fullmatch(r'[A-Za-z0-9_-]+',u) else None,'credential_references':[]}
+                  if wd and wd!='/':
+                      item['repository_origin']=origin(wd)
+                  pid=info.get('MainPID','0')
+                  if pid.isdigit() and int(pid)>0:
+                      try:
+                          raw=Path('/proc',pid,'environ').read_bytes()
+                          data={k.decode(errors='replace'):v.decode(errors='replace') for k,v in (x.split(b'=',1) for x in raw.split(b'\0') if b'=' in x) if k.decode(errors='replace') in keys}
+                          if data: item['runtime_db_indicators']=indicators(data)
+                      except (OSError,ValueError): pass
+                  paths=set()
+                  if wd and wd!='/':
+                      paths.update(str(Path(wd)/x) for x in ('.env','.env.production','.env.production.local','.env.local'))
+                  paths.update(x for x in re.findall(r'/[A-Za-z0-9_./@+-]+',info.get('EnvironmentFiles','')) if cleanpath(x))
+                  for x in sorted(paths):
+                      try:
+                          r=env_file(Path(x))
+                          if r: item['credential_references'].append(r)
+                      except (OSError,ValueError): pass
+                  print(json.dumps(item,ensure_ascii=True))
+              except Exception:
+                  print(json.dumps({'service':name,'status':'inspection_incomplete'}))
+          for p in ['/var/www/opal-hotel','/home/opalpoolside-api/releases/opal-poolside-backend','/home/drvowa/app']:
+              if Path(p).is_dir():
+                  item={'source_candidate':p,'repository_origin':origin(p),'credential_references':[]}
+                  for n in ('.env','.env.production','.env.production.local','.env.local'):
+                      try:
+                          r=env_file(Path(p)/n)
+                          if r: item['credential_references'].append(r)
+                      except (OSError,ValueError): pass
+                  print(json.dumps(item,ensure_ascii=True))
+          print('PROJECT_DISCOVERY_COMPLETE_NO_SECRET_VALUES')
+          PY
+          REMOTE
+          )
+          ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"

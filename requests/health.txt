@@ -1,0 +1,1 @@
+Change this file through a reviewed PR to request read-only health for all registered services.

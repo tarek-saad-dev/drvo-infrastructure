@@ -1,0 +1,26 @@
+#!/bin/bash
+# Root-owned forced-command entry point. No shell, arbitrary arguments or sudo.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+cd /
+check() {
+  local unit=$1 state
+  state=$(systemctl is-active "$unit" 2>/dev/null) || true
+  printf '%s: %s\n' "$unit" "${state:-unknown}"
+  [[ "$state" == active ]]
+}
+case "${SSH_ORIGINAL_COMMAND:-}" in
+  'health opal') check opal-hotel.service ;;
+  'health cut-web') check cut-client.service ;;
+  'health autoresponse') check drvowa.service; check drvowa-ai-worker.service ;;
+  'health all')
+    rc=0
+    check opal-hotel.service || rc=1
+    check cut-client.service || rc=1
+    check drvowa.service || rc=1
+    check drvowa-ai-worker.service || rc=1
+    df -h /var/www
+    exit "$rc" ;;
+  *) echo 'DENIED: unregistered operation' >&2; exit 64 ;;
+esac

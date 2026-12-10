@@ -135,6 +135,11 @@
             "central_admin_metadata_verified": true,
             "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
             "base_table_count": 224
+          },
+          "verified_listener": {
+            "port": 5501,
+            "service": "drvo-erp-staging.service",
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762"
           }
         },
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
@@ -151,7 +156,12 @@
         "source_origin_verified": true,
         "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
         "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
-        "domain_mapping_status": "configured_candidates_not_listener_verified"
+        "domain_mapping_status": "configured_vhost_and_listener_owner_observed; per-domain HTTP routing not independently verified",
+        "verified_listener": {
+          "port": 3000,
+          "service": "casher.service",
+          "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762"
+        }
       },
       "agent_reference": {
         "status": "pr_open",
@@ -175,7 +185,7 @@
           "cut-client.service"
         ],
         "observed_working_directory": "/srv/cut-client/releases/5fd4a3240714dfb1ba5852f36f195925b14b704f",
-        "mapping_note": "Service observed; repository association not independently confirmed.",
+        "mapping_note": "Source origin verified; cut-client listener port 3002 verified. Vhost also references port 3000 owned by casher; distinguish routes before operations.",
         "database": {
           "engine": "sqlserver",
           "name": "last132",
@@ -206,7 +216,12 @@
         "source_origin_verified": true,
         "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
         "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
-        "domain_mapping_status": "configured_candidates_not_listener_verified"
+        "domain_mapping_status": "configured_vhost_and_listener_owner_observed; per-domain HTTP routing not independently verified",
+        "verified_listener": {
+          "port": 3002,
+          "service": "cut-client.service",
+          "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762"
+        }
       },
       "agent_reference": {
         "status": "pr_open",
@@ -242,7 +257,12 @@
         "source_origin_verified": true,
         "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
         "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
-        "domain_mapping_status": "configured_candidates_not_listener_verified"
+        "domain_mapping_status": "configured_vhost_and_listener_owner_observed; per-domain HTTP routing not independently verified",
+        "verified_listener": {
+          "port": 3400,
+          "service": "zalina-luxury.service",
+          "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762"
+        }
       },
       "agent_reference": {
         "status": "pr_open",
@@ -281,7 +301,25 @@
         "source_origin_verified": true,
         "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
         "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
-        "domain_mapping_status": "configured_candidates_not_listener_verified"
+        "domain_mapping_status": "configured_vhost_and_listener_owner_observed; per-domain HTTP routing not independently verified",
+        "verified_listener": {
+          "port": 3300,
+          "service": "zalina.service",
+          "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762"
+        },
+        "backend": {
+          "source_path_candidate": "/home/zalina/releases/automatic-qr-checkin-8f63a55",
+          "domain_candidate": "api.zalinaarabianvillage.com",
+          "database": {
+            "engine": "mysql",
+            "name": "zalina",
+            "credentials_reference": "/home/zalina/releases/automatic-qr-checkin-8f63a55/.env",
+            "configuration_observed": true,
+            "connection_verified": false,
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762"
+          },
+          "mapping_note": "Configured backend candidate; verify current effective runtime root before querying. Backend origin and runtime account not verified."
+        }
       },
       "agent_reference": {
         "status": "pr_open",
@@ -381,7 +419,12 @@
         "source_origin_verified": true,
         "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
         "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
-        "domain_mapping_status": "configured_candidates_not_listener_verified"
+        "domain_mapping_status": "configured_vhost_and_listener_owner_observed; per-domain HTTP routing not independently verified",
+        "verified_listener": {
+          "port": 3100,
+          "service": "drvowa.service",
+          "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762"
+        }
       },
       "agent_reference": {
         "status": "pr_open",
@@ -410,7 +453,7 @@
         ],
         "runtime_user": "drvoerp",
         "database": null,
-        "mapping_note": "Service observed; repository origin and database pending.",
+        "mapping_note": "Source origin and staging web listener verified; database association remains unknown. DRVO_ERP_STAGING exists but matching name alone is insufficient.",
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
         "source_path": "/srv/drvo-erp/repo",
         "configured_domain_candidates": [
@@ -423,7 +466,12 @@
         "source_origin_verified": true,
         "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
         "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
-        "domain_mapping_status": "configured_candidates_not_listener_verified"
+        "domain_mapping_status": "configured_vhost_and_listener_owner_observed; per-domain HTTP routing not independently verified",
+        "verified_listener": {
+          "port": 3310,
+          "service": "drvoerp-web.service",
+          "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762"
+        }
       },
       "agent_reference": {
         "status": "pr_open",
@@ -489,7 +537,12 @@
         "source_origin_verified": true,
         "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
         "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
-        "domain_mapping_status": "configured_candidates_not_listener_verified"
+        "domain_mapping_status": "configured_vhost_and_listener_owner_observed; per-domain HTTP routing not independently verified",
+        "verified_listener": {
+          "port": 3418,
+          "service": "opal-hotel.service",
+          "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762"
+        }
       },
       "agent_reference": {
         "status": "pr_open",
@@ -570,6 +623,26 @@
         "voice.drvotech.com"
       ],
       "note": "Do not assign domains or database credentials to an unknown repository by name alone."
+    },
+    "listener_inventory": {
+      "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48666991762",
+      "verified_ports": {
+        "3000": "casher.service",
+        "3002": "cut-client.service",
+        "3100": "drvowa.service",
+        "3300": "zalina.service",
+        "3310": "drvoerp-web.service",
+        "3400": "zalina-luxury.service",
+        "3418": "opal-hotel.service",
+        "5501": "drvo-erp-staging.service"
+      },
+      "scope": "Observed listener ownership via systemd cgroups; not a domain-by-domain HTTP test."
+    },
+    "discovery_limits": {
+      "unmapped_repositories": 15,
+      "unmapped_repo_status": "No source origin found in bounded VPS discovery; could be local, external hosting, or outside scanned roots. Do not assume inactive.",
+      "erp_database": "Unconfirmed; DRVO_ERP_STAGING exists independently.",
+      "zalina_database": "Configuration only, not authenticated."
     }
   }
 }

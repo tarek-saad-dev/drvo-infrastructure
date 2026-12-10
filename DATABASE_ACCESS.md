@@ -1,0 +1,17 @@
+# Project and database mapping policy
+
+`projects/registry.json` inventories repositories. A partial mapping is not permission to deploy or query. Verify origin, service, user, environment and database boundary before use. Record observation time and evidence link when confirming mappings.
+
+## Credentials
+
+Keep existing application credentials on the VPS; reference their protected file or runtime source, never copy passwords, connection strings, tokens or private keys to the repository, issue, workflow output or chat. Do not collect or duplicate all application passwords. If a dedicated automation account is needed, provision a separate least-privilege database login with read-only permissions and store its credentials in a root-owned 0700 directory with 0600 files, scoped by project. Never reuse a database administrator password for routine queries. Credentials are consumed locally by the database client, not printed or passed as command-line arguments. Do not rotate or replace existing app credentials without approval.
+
+## Query operations
+
+Start with metadata and SELECT-only access enforced by database grants, not keyword filtering alone. Bound execution time and result rows; prefer aggregates and avoid personal or payment data. Do not return credentials or dump raw data. Use parameter binding and a project-specific database target. Require separately scoped authorization for data writes, and explicit owner approval plus verified recovery for destructive changes and schema migrations. Never run arbitrary SQL from untrusted PRs or issue bodies.
+
+## Discovery
+
+The fixed private main-only workflow inventories named services, working directories, runtime users, environment-file references and selected database configuration indicators. It does not execute application code or SQL, print credential values, alter services, or provision logins. Database configuration presence does not prove connectivity, ownership, read-only grants or an operational query adapter.
+
+Existing root-equivalent SSH is owner-authorized but exceeds the least-privilege baseline in AGENTS.md. Keep the key only in the private central repository, review workflow changes, and do not grant public project workflows this credential. No new access is granted by this mapping.

@@ -1,0 +1,66 @@
+name: DRVO SQL Server metadata verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sql-metadata.yml']
+permissions: {}
+concurrency:
+  group: drvo-production-admin
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Verify SQL connection and database names (read only)
+        shell: bash
+        env:
+          SQL_SERVER_HOST: ${{ secrets.SQL_SERVER_HOST }}
+          SQL_SERVER_PORT: ${{ secrets.SQL_SERVER_PORT }}
+          SQL_SERVER_USER: ${{ secrets.SQL_SERVER_USER }}
+          SQL_SERVER_PASSWORD: ${{ secrets.SQL_SERVER_PASSWORD }}
+        run: |
+          set -Eeuo pipefail
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          set +x
+          : "${SQL_SERVER_PASSWORD:?SQL password missing}"
+          [[ "$SQL_SERVER_HOST" == 127.0.0.1 && "$SQL_SERVER_PORT" == 1433 && "$SQL_SERVER_USER" == sa ]]
+          [[ "$SQL_SERVER_PASSWORD" != *$'\n'* && "$SQL_SERVER_PASSWORD" != *$'\r'* ]]
+          remote=$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          set +x
+          umask 077
+          IFS= read -r SQLCMDPASSWORD
+          test -n "$SQLCMDPASSWORD"
+          export SQLCMDPASSWORD
+          trap 'unset SQLCMDPASSWORD' EXIT
+          client=$(command -v sqlcmd || true)
+          if [[ -z "$client" ]]; then
+            for p in /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd; do
+              if [[ -x "$p" ]]; then client="$p"; break; fi
+            done
+          fi
+          test -n "$client"
+          "$client" -S 127.0.0.1,1433 -U sa -C -b -l 8 -t 15 -h -1 -W -Q "SET NOCOUNT ON; SELECT N'SQL_CONNECTION_VERIFIED'; SELECT N'DATABASE=' + name FROM sys.databases WHERE database_id > 4 AND state = 0 ORDER BY name;"
+          unset SQLCMDPASSWORD
+          REMOTE
+          )
+          printf '%s\n' "$SQL_SERVER_PASSWORD" | ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"
+          unset SQL_SERVER_PASSWORD

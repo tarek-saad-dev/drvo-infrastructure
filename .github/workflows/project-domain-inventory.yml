@@ -1,0 +1,91 @@
+name: DRVO project domain and source inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/project-domain-inventory.yml']
+permissions: {}
+concurrency:
+  group: drvo-production-admin
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Discover configured project domains and source roots
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          remote=$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          timeout 50s python3 - <<'PY'
+          import os, re, json, subprocess
+          from pathlib import Path
+          approved_names = set('logofy-api who-am-i i-am-tarek Hawai-backend Hawai hawai-frontend Habit-tracker portfolio-video-editing-server Portfolio-video-editing admin-portofolios lms-codengo-v2 portfolio-graphic-server portofolio-graphic-frontend links casher cut-salon-rtl-booking zalina-luxury-landing zalina creative-marketing whatsapp-bot drvowa-autoresponse drvo-erp opal-hotel drvo-infrastructure'.lower().split())
+          def emit(obj): print(json.dumps(obj,ensure_ascii=True))
+          def safe_path(s): return bool(re.fullmatch(r'/[A-Za-z0-9_./@+-]{1,400}',s or ''))
+          def domain(s): return bool(re.fullmatch(r'(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}',s))
+          def origin(p):
+              try:
+                  g=p/'.git'/'config'
+                  if not g.is_file() or g.stat().st_size>131072: return None
+                  r=subprocess.run(['git','config','--no-includes','--file',str(g),'--get','remote.origin.url'],capture_output=True,text=True,timeout=3)
+                  m=re.search(r'(?:github\.com[:/])(tarek-saad-dev/([A-Za-z0-9_.-]+?))(?:\.git)?$',r.stdout.strip(),re.I)
+                  if m and m[2].lower() in approved_names: return m[1]
+              except (OSError,subprocess.SubprocessError): pass
+              return None
+          # Read only bounded deployment roots; skip caches, release copies and personal files.
+          skip={'node_modules','vendor','.next','.cache','.npm','.git','.ssh','.config','uploads','storage','logs','media','backups','backup','tmp','cache','data','private','public','releases','opal-releases','sessions','dist','build'}
+          scanned=0
+          for root in ['/var/www','/srv','/home']:
+              for current,dirs,files in os.walk(root,topdown=True,followlinks=False):
+                  depth=len(Path(current).relative_to(root).parts)
+                  dirs[:]=sorted(x for x in dirs if not x.startswith('.') and x.lower() not in skip and not re.fullmatch('[0-9a-f]{40}',x) and not x.endswith('-releases') and not os.path.islink(os.path.join(current,x)))[:150]
+                  scanned+=1
+                  if scanned>2500: break
+                  if depth>=4: dirs[:]=[]
+                  p=Path(current)
+                  if (p/'.git'/'config').is_file() and safe_path(current):
+                      o=origin(p)
+                      if o: emit({'source_repository':o,'source_path':current})
+                      dirs[:]=[]
+              if scanned>2500: break
+          emit({'source_scan_directories':min(scanned,2500),'source_scan_truncated':scanned>2500})
+          # Inspect deployed Nginx vhost files, not nginx -T (which can print secrets).
+          # Treat file associations as candidates: shared vhost files can contain multiple server blocks.
+          seen=set()
+          for folder in ['/etc/nginx/sites-enabled','/etc/nginx/conf.d']:
+              for p in sorted(Path(folder).glob('*'))[:300]:
+                  try:
+                      real=p.resolve(strict=True)
+                      if real in seen or not real.is_file() or real.stat().st_size>524288 or not str(real).startswith('/etc/nginx/'): continue
+                      seen.add(real)
+                      text=real.read_text(errors='replace')
+                      names=sorted({n.lower() for line in re.findall(r'(?m)^\s*server_name\s+([^;#\n]+);',text) for n in line.split() if domain(n)})
+                      roots=sorted({x for x in re.findall(r'(?m)^\s*root\s+([^;\s#]+);',text) if safe_path(x)})
+                      upstreams=sorted({int(port) for port in re.findall(r'(?m)^\s*proxy_pass\s+https?://(?:127\.0\.0\.1|localhost):([0-9]{1,5})(?:[/;\s]|$)',text) if 0<int(port)<65536})
+                      if names and safe_path(str(real)): emit({'vhost_file':str(real),'configured_domains':names,'root_candidates':roots,'local_upstream_ports':upstreams})
+                  except (OSError,ValueError): pass
+          print('PROJECT_DOMAIN_INVENTORY_COMPLETE')
+          PY
+          REMOTE
+          )
+          ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"

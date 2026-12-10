@@ -137,11 +137,32 @@
             "base_table_count": 224
           }
         },
-        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
+        "additional_checkout_candidates": [
+          "/home/casher/drvo-clinics-work"
+        ],
+        "configured_domains": [
+          "ops.cutsaloon.com"
+        ],
+        "configured_upstream_ports": [
+          3000
+        ],
+        "staging_domain_candidate": "staging-erp.drvotech.com",
+        "source_origin_verified": true,
+        "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_mapping_status": "configured_candidates_not_listener_verified"
       },
       "agent_reference": {
         "status": "pr_open",
-        "url": "https://github.com/tarek-saad-dev/casher/pull/596"
+        "url": "https://github.com/tarek-saad-dev/casher/pull/596",
+        "ci": {
+          "runs": [
+            48657156182
+          ],
+          "result": "success",
+          "note": "Other staging workflows skipped."
+        }
       }
     },
     {
@@ -168,11 +189,34 @@
         },
         "release_root": "/srv/cut-client/releases",
         "runtime_user": "cutclient",
-        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
+        "source_path": "/home/cutclient/app",
+        "additional_checkout_candidates": [
+          "/home/casher/cut-club-review"
+        ],
+        "configured_domains": [
+          "cutsaloon.com",
+          "www.cutsaloon.com",
+          "www1.cutsaloon.com"
+        ],
+        "configured_upstream_ports": [
+          3000,
+          3002
+        ],
+        "source_origin_verified": true,
+        "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_mapping_status": "configured_candidates_not_listener_verified"
       },
       "agent_reference": {
         "status": "pr_open",
-        "url": "https://github.com/tarek-saad-dev/cut-salon-rtl-booking/pull/133"
+        "url": "https://github.com/tarek-saad-dev/cut-salon-rtl-booking/pull/133",
+        "ci": {
+          "runs": [
+            48657165750
+          ],
+          "result": "success"
+        }
       }
     },
     {
@@ -187,11 +231,26 @@
         "source_path": "/var/www/zalina-luxury-landing",
         "runtime_user": "zalina-landing",
         "database": null,
-        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
+        "configured_domains": [
+          "zalinaluxuryhotelcamp.com",
+          "www.zalinaluxuryhotelcamp.com"
+        ],
+        "configured_upstream_ports": [
+          3400
+        ],
+        "source_origin_verified": true,
+        "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_mapping_status": "configured_candidates_not_listener_verified"
       },
       "agent_reference": {
         "status": "pr_open",
-        "url": "https://github.com/tarek-saad-dev/zalina-luxury-landing/pull/1"
+        "url": "https://github.com/tarek-saad-dev/zalina-luxury-landing/pull/1",
+        "ci": {
+          "runs": [],
+          "result": "not_observed"
+        }
       }
     },
     {
@@ -206,11 +265,34 @@
         "source_path": "/var/www/zalina",
         "runtime_user": "zalina",
         "database": null,
-        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
+        "additional_checkout_candidates": [
+          "/home/zalina/app"
+        ],
+        "configured_domains": [
+          "zalinaarabianvillage.com",
+          "www.zalinaarabianvillage.com"
+        ],
+        "configured_upstream_ports": [
+          3300
+        ],
+        "backend_domain_candidate": "api.zalinaarabianvillage.com",
+        "backend_web_root_candidate": "/home/zalina/releases/automatic-qr-checkin-8f63a55/public",
+        "source_origin_verified": true,
+        "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_mapping_status": "configured_candidates_not_listener_verified"
       },
       "agent_reference": {
         "status": "pr_open",
-        "url": "https://github.com/tarek-saad-dev/zalina/pull/91"
+        "url": "https://github.com/tarek-saad-dev/zalina/pull/91",
+        "ci": {
+          "runs": [
+            48657293954
+          ],
+          "result": "success",
+          "note": "Other isolated QA workflows skipped."
+        }
       }
     },
     {
@@ -242,11 +324,23 @@
           "central_metadata_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48656893325",
           "base_table_count": 199
         },
-        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
+        "configured_domains": [],
+        "domain_mapping_note": "No dedicated vhost established; internal service.",
+        "source_origin_verified": true,
+        "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_mapping_status": "configured_candidates_not_listener_verified"
       },
       "agent_reference": {
         "status": "pr_open",
-        "url": "https://github.com/tarek-saad-dev/whatsapp-bot/pull/26"
+        "url": "https://github.com/tarek-saad-dev/whatsapp-bot/pull/26",
+        "ci": {
+          "runs": [
+            48657268023
+          ],
+          "result": "success"
+        }
       }
     },
     {
@@ -275,11 +369,29 @@
         },
         "source_path": "/home/drvowa/app",
         "runtime_user": "drvowa",
-        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
+        "configured_domains": [
+          "app.drvotech.com",
+          "drvoautorespond.com",
+          "www.drvoautorespond.com"
+        ],
+        "configured_upstream_ports": [
+          3100
+        ],
+        "source_origin_verified": true,
+        "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_mapping_status": "configured_candidates_not_listener_verified"
       },
       "agent_reference": {
         "status": "pr_open",
-        "url": "https://github.com/tarek-saad-dev/drvowa-autoresponse/pull/221"
+        "url": "https://github.com/tarek-saad-dev/drvowa-autoresponse/pull/221",
+        "ci": {
+          "runs": [
+            48657169729
+          ],
+          "result": "success"
+        }
       }
     },
     {
@@ -299,11 +411,30 @@
         "runtime_user": "drvoerp",
         "database": null,
         "mapping_note": "Service observed; repository origin and database pending.",
-        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
+        "source_path": "/srv/drvo-erp/repo",
+        "configured_domain_candidates": [
+          "erp-stage.drvotech.com"
+        ],
+        "configured_upstream_ports": [
+          3310
+        ],
+        "environment_mapping_note": "Domain explicitly stage-named; do not infer production database or production domain.",
+        "source_origin_verified": true,
+        "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_mapping_status": "configured_candidates_not_listener_verified"
       },
       "agent_reference": {
         "status": "pr_open",
-        "url": "https://github.com/tarek-saad-dev/drvo-erp/pull/177"
+        "url": "https://github.com/tarek-saad-dev/drvo-erp/pull/177",
+        "ci": {
+          "runs": [
+            48657277139,
+            48657277316
+          ],
+          "result": "success"
+        }
       }
     },
     {
@@ -342,11 +473,35 @@
           },
           "mapping_note": "Backend config observed; independent backend repository unknown."
         },
-        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024"
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48654398024",
+        "configured_domains": [
+          "opalpoolside.com",
+          "opal.drvotech.com"
+        ],
+        "configured_upstream_ports": [
+          3418
+        ],
+        "backend_domain": "api.opalpoolside.com",
+        "backend_root_candidates": [
+          "/home/opalpoolside-api/htdocs/api.opalpoolside.com/current/public",
+          "/home/opalpoolside-api/htdocs/api.opalpoolside.com/public"
+        ],
+        "source_origin_verified": true,
+        "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_inventory_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+        "domain_mapping_status": "configured_candidates_not_listener_verified"
       },
       "agent_reference": {
         "status": "pr_open",
-        "url": "https://github.com/tarek-saad-dev/opal-hotel/pull/77"
+        "url": "https://github.com/tarek-saad-dev/opal-hotel/pull/77",
+        "ci": {
+          "runs": [
+            48657149393,
+            48657149436,
+            48657149592
+          ],
+          "result": "success"
+        }
       }
     },
     {
@@ -399,6 +554,22 @@
           "DRVO_ERP_STAGING": 21
         }
       }
+    },
+    "domain_inventory": {
+      "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48658691714",
+      "scanned_directories": 270,
+      "scan_truncated": false,
+      "scope": "bounded deployment-root scan and Nginx vhost file candidates; not active listener ownership, comprehensive filesystem scan or external hosting inventory",
+      "unmapped_domain_candidates": [
+        "coach.drvotech.com",
+        "coachbackend.drvotech.com",
+        "drvocoach.com",
+        "api.drvocoach.com",
+        "drvotech.com",
+        "invitation.drvotech.com",
+        "voice.drvotech.com"
+      ],
+      "note": "Do not assign domains or database credentials to an unknown repository by name alone."
     }
   }
 }

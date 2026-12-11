@@ -69,6 +69,18 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(resolve(self.registry, "opal-hotel", "production", "backend")["deployment_route"]["status"], "not_registered_for_target")
         self.assertEqual(resolve(self.registry, "drvo-erp", "staging")["deployment_route"]["status"], "staging_only_review_required")
 
+    def test_operation_evidence_and_target_scope(self):
+        casher = resolve(self.registry, "casher", "production")
+        ops = {op["name"]: op for op in casher["operations"]}
+        self.assertFalse(ops["migration-plan"]["mutates_production"])
+        self.assertIn("specific_approval", ops["migration-apply"]["status"])
+        self.assertEqual(resolve(self.registry, "casher", "staging")["operations"], [])
+        self.assertEqual(resolve(self.registry, "opal-hotel", "production", "backend")["operations"], [])
+        reader = resolve(self.registry, "drvowa-autoresponse", "production")["operations"][0]
+        self.assertEqual(reader["status"], "verified_manual_workflow")
+        self.assertFalse(reader["mutates_production"])
+        self.assertEqual(casher["central_inventory"]["status"], "verified_direct_request")
+
     def test_all_partial_targets(self):
         for p in self.registry["repositories"]:
             if p["production_mapping"] != "partial":

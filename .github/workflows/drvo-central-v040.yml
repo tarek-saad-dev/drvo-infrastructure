@@ -1,0 +1,93 @@
+name: DRVO Agent Control v0.4.0 activation
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/drvo-central-v040.yml']
+permissions: {}
+concurrency:
+  group: drvo-production-admin
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Activate approved central runtime only
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          remote=$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          set +x
+          ROOT=/opt/drvo
+          SHA=0f594381570bb94984feb3c539870fb80b6bb768
+          SERVICE=drvo-central.service
+          UPDATER=/usr/local/sbin/drvo-update
+          echo '=== VERIFY CENTRAL TARGET ==='
+          test "$(id -u)" = 0
+          systemctl is-active --quiet "$SERVICE"
+          test "$(systemctl show "$SERVICE" -p WorkingDirectory --value)" = "$ROOT"
+          test "$(systemctl show "$SERVICE" -p DynamicUser --value)" = yes
+          origin=$(git -C "$ROOT" config --get remote.origin.url)
+          case "$origin" in
+            git@github.com:tarek-saad-dev/DRVO-Agent-Control|git@github.com:tarek-saad-dev/DRVO-Agent-Control.git|https://github.com/tarek-saad-dev/DRVO-Agent-Control|https://github.com/tarek-saad-dev/DRVO-Agent-Control.git|ssh://git@github.com/tarek-saad-dev/DRVO-Agent-Control.git) ;;
+            *) echo 'BLOCKED: unexpected origin'; exit 1 ;;
+          esac
+          test -z "$(git -C "$ROOT" status --porcelain)"
+          test -f "$UPDATER" && test -x "$UPDATER" && test ! -L "$UPDATER"
+          test "$(stat -c %u "$UPDATER")" = 0
+          mode=$(stat -c %a "$UPDATER")
+          (( (8#$mode & 022) == 0 ))
+          before=$(git -C "$ROOT" rev-parse HEAD)
+          git -C "$ROOT" cat-file -e "$before^{commit}"
+          echo "BASELINE=$before"
+          # Use the existing protected configuration locally. Only emit booleans
+          # and strictly validated release metadata, never the credential or payload.
+          test "$(stat -c %u /etc/drvo/central.env)" = 0
+          test "$(stat -c %a /etc/drvo/central.env)" = 600
+          . /etc/drvo/central.env
+          : "${DRVO_VIEW_TOKEN:?}"
+          [[ "$DRVO_VIEW_TOKEN" =~ ^[a-zA-Z0-9_-]+$ ]]
+          health() {
+            printf 'header = "Authorization: Bearer %s"\n' "$DRVO_VIEW_TOKEN" |
+              curl -4fsS --config - --max-time 15 https://agents.drvotech.com/v1/device |
+              python3 -c 'import json,sys; d=json.load(sys.stdin); assert isinstance(d.get("online"),bool); print("PUBLIC_HEALTH=PASS WINDOWS_ONLINE="+str(d["online"]).lower())'
+          }
+          health
+          echo '=== STORAGE BEFORE ==='
+          df -h /
+          du -sh "$ROOT"
+          echo '=== APPROVED DEPLOYMENT ==='
+          if [ "$before" != "$SHA" ]; then
+            "$UPDATER" "$SHA"
+          fi
+          echo '=== VERIFY ACTIVATION ==='
+          test "$(git -C "$ROOT" rev-parse HEAD)" = "$SHA"
+          systemctl is-active "$SERVICE"
+          health
+          echo '=== STORAGE AFTER ==='
+          df -h /
+          du -sh "$ROOT"
+          echo "VPS_ACTIVATION_PASS=$SHA"
+          REMOTE
+          )
+          bash -n <<< "$remote"
+          timeout 240 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"

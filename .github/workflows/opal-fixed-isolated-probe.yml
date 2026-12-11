@@ -1,0 +1,79 @@
+name: Opal fixed isolated release probe
+on:
+  issue_comment:
+    types: [created]
+  pull_request:
+    paths:
+      - '.github/workflows/opal-fixed-isolated-probe.yml'
+      - 'ops/opal-fixed-isolated-probe.sh'
+permissions: {}
+concurrency:
+  group: drvo-production-admin
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate fixed probe without server access
+        shell: bash
+        run: |
+          bash -n ops/opal-fixed-isolated-probe.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('ops/opal-fixed-isolated-probe.sh').read_text()
+          for value in ('73a9750d298768d20b86bfe045d2cf48a426dfaf','8afe284a86fd1012826544c82ce505a9148fb2c6','31ff7c2884b7877aca8f8d5ccc793cef7a661f5c','git hash-object --no-filters','bash "$tmp" "$target"'):
+              assert value in s
+          assert 'systemctl restart' not in s
+          assert 'rm -rf' not in s
+          print('Fixed probe syntax and scope: PASS')
+          PY
+  verify:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'issue_comment' &&
+      github.event.issue.number == 35 &&
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo opal isolated probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run only the pinned isolated Opal probe
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          bash -n ops/opal-fixed-isolated-probe.sh
+          remote=$(cat ops/opal-fixed-isolated-probe.sh)
+          ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"

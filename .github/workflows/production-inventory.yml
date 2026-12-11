@@ -1,6 +1,8 @@
 name: DRVO production inventory
 on:
   workflow_dispatch:
+  issue_comment:
+    types: [created]
   pull_request:
     paths: ['.github/workflows/production-inventory.yml']
   push:
@@ -34,25 +36,34 @@ jobs:
               assert s.count(opening+'\n')==1
               return s.split(opening+'\n',1)[1].split('\n'+closing+'\n',1)[0]+'\n'
           remote=block(runner,"remote=$(cat <<'REMOTE'","REMOTE")
-          test=block(remote,'cat > "$work/test.sh" <<\'TEST\'','TEST')
-          for s in (runner,remote,test):
+          for s in (runner,remote):
               subprocess.run(['bash','-n'],input=s,text=True,check=True)
-          for tag in ('PY','AUDIT','LINKS'):
+          for tag in ('PY','AUDIT'):
               match=re.search(r"<<'"+tag+r"'\n(.*?)\n"+tag+r"\n",remote,re.S)
               assert match
               compile(match.group(1),tag,'exec')
           print('Embedded Bash and Python syntax: PASS')
           CHECK
   verify:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issue_comment' &&
+      github.event.issue.number == 35 && !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo inventory'))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
       VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
     steps:
-      - name: Inspect Opal and test a temporary isolated recovery copy
+      - name: Collect bounded read-only production inventory
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -180,114 +191,7 @@ jobs:
           for k,v in sorted(links.items()): print('release='+k+' webroot_symlink_references='+str(v))
           print('SYMLINK_INSPECTION='+('incomplete' if incomplete else 'bounded_depth_3'))
           AUDIT
-          echo '=== OPAL ISOLATED ROLLBACK ARTIFACT TEST ==='
-          (
-          set -Eeuo pipefail
-          expected=10a008a4a08f3b131786a694a35f24a171afef90
-          test "$active" = "$root/$expected"
-          test "$(systemctl show opal-hotel.service -p MainPID --value)" = "$pid"
-          test -s "$active/.next/BUILD_ID"
-          test "$(runuser -u opalhotel -- git -C /var/www/opal-hotel cat-file -t "$expected")" = commit
-          for d in .next node_modules; do
-            test -d "$active/$d" && test ! -L "$active/$d"
-          done
-          test "$(df -Pm /var/tmp | awk 'END{print $4}')" -ge 4096
-          test "$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)" -ge 1228800
-          node_bin=$(readlink -f "/proc/$pid/exe")
-          test -x "$node_bin"
-          host_net=$(readlink /proc/self/ns/net)
-          work=$(mktemp -d /var/tmp/opal-rollback-test.XXXXXXXX)
-          unit="$(basename "$work").service"
-          cleanup(){
-            rc=$?
-            trap - EXIT
-            systemctl stop "$unit" >/dev/null 2>&1 || true
-            state=$(systemctl show "$unit" -p ActiveState --value 2>/dev/null || true)
-            case "$state" in active|activating|deactivating|reloading)
-              echo 'RECOVERY_TEST_CLEANUP=REQUIRES_REVIEW'; exit 1;;
-            esac
-            if test -d "$work" && test ! -L "$work" && [[ "$work" == /var/tmp/opal-rollback-test.* ]]; then
-              rm -rf -- "$work"
-              echo 'RECOVERY_TEST_CLEANUP=PASS'
-            else
-              echo 'RECOVERY_TEST_CLEANUP=REQUIRES_REVIEW'; exit 1
-            fi
-            exit "$rc"
-          }
-          trap cleanup EXIT
-          chmod 0711 "$work"
-          install -d -m 0700 -o opalhotel "$work/app" "$work/state"
-          # Restore tracked source and independent copies of the existing built
-          # runtime. Do not copy production .env, CMS, uploads or session data.
-          runuser -u opalhotel -- bash -o pipefail -c 'git -C /var/www/opal-hotel archive "$1" | tar -x -C "$2"' _ "$expected" "$work/app"
-          test -z "$(find "$work/app" -maxdepth 1 -name '.env*' ! -name '.env.example' -print -quit)"
-          runuser -u opalhotel -- cp -a --reflink=auto -- "$active/.next" "$active/node_modules" "$work/app/"
-          cmp -s "$active/.next/BUILD_ID" "$work/app/.next/BUILD_ID"
-          # Refuse symlinks that would reference a real release or other data.
-          python3 - "$work/app" <<'LINKS'
-          import os, sys
-          from pathlib import Path
-          root=Path(sys.argv[1]).resolve()
-          for base,dirs,files in os.walk(root,followlinks=False):
-              for n in dirs+files:
-                  p=Path(base)/n
-                  if p.is_symlink() and not p.resolve(strict=False).is_relative_to(root):
-                      raise SystemExit("RECOVERY_COPY_EXTERNAL_SYMLINK")
-          LINKS
-          cat > "$work/test.sh" <<'TEST'
-          set -Eeuo pipefail
-          node_bin=$1
-          work=$2
-          test "$(readlink /proc/self/ns/net)" != "$3"
-          echo 'RECOVERY_PRIVATE_NETWORK=PASS'
-          cd "$work/app"
-          env -i PATH="$(dirname "$node_bin"):/usr/bin:/bin" HOME="$work/state" TMPDIR="$work/state" NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
-            OPAL_CMS_DATA_DIR="$work/state/cms" OPAL_CMS_ADMIN_PASSWORD=isolated-test-only \
-            OPAL_CMS_SESSION_SECRET=isolated-recovery-test-only-not-production \
-            OPAL_API_BASE_URL=http://127.0.0.1:9 NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:9 \
-            OPAL_BOOKING_ENABLED=false OPAL_AGENCY_ENABLED=false OPAL_BOOKING_MAINTENANCE=true OPAL_CATALOG_ENABLED=false \
-            "$node_bin" node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3418 >"$work/state/next.log" 2>&1 &
-          child=$!
-          trap 'kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true' EXIT
-          ready=false
-          for i in $(seq 1 25); do
-            kill -0 "$child" 2>/dev/null || exit 1
-            if test "$(curl --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:3418/en)" = 200; then ready=true; break; fi
-            sleep 1
-          done
-          test "$ready" = true
-          for route in en ar admin; do
-            code=$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:3418/$route")
-            test "$code" = 200
-            echo "RECOVERY_HTTP_$route=200"
-          done
-          code=$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:3418/api/admin/cms)
-          test "$code" = 401
-          echo 'RECOVERY_UNAUTHENTICATED_CMS=401'
-          TEST
-          chmod 0644 "$work/test.sh"
-          if systemd-run --quiet --wait --collect --pipe --unit="$unit" \
-            --property=User=opalhotel --property=PrivateNetwork=yes --property=ProtectSystem=strict \
-            --property="ReadWritePaths=$work/app $work/state" \
-            --property=NoNewPrivileges=yes --property=CPUQuota=100% --property=MemoryMax=768M \
-            --property=TasksMax=96 --property=RuntimeMaxSec=90s --property=TimeoutStopSec=10s \
-            --property=KillMode=control-group /bin/bash "$work/test.sh" "$node_bin" "$work" "$host_net" >"$work/unit.log" 2>&1; then
-            grep -E '^RECOVERY_(PRIVATE_NETWORK=PASS|HTTP_(en|ar|admin)=200|UNAUTHENTICATED_CMS=401)$' "$work/unit.log"
-            echo "ROLLBACK_ARTIFACT_BOOT=PASS SHA=$expected"
-          else
-            grep -E '^RECOVERY_(PRIVATE_NETWORK=PASS|HTTP_(en|ar|admin)=200|UNAUTHENTICATED_CMS=401)$' "$work/unit.log" || true
-            echo 'ROLLBACK_ARTIFACT_BOOT=FAIL'
-            exit 1
-          fi
-          )
-          test "$(systemctl show opal-hotel.service -p MainPID --value)" = "$pid"
-          test "$(systemctl show opal-hotel.service -p WorkingDirectory --value)" = "$active"
-          for url in https://opalpoolside.com/en https://opalpoolside.com/ar https://opalpoolside.com/admin https://api.opalpoolside.com/api/v1/ping; do
-            test "$(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' "$url")" = 200
-          done
-          echo 'PRODUCTION_UNCHANGED_AFTER_RECOVERY_TEST=PASS'
-          df -h /var/www
-          echo 'LIVE_SERVICE_ROLLBACK_NOT_PERFORMED'
+          echo 'RECOVERY_TEST_NOT_RUN_BY_INVENTORY'
           shopt -u nullglob dotglob
           echo 'PREFLIGHT_INSPECTION_COMPLETE_NO_DELETIONS'
           )

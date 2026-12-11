@@ -1,3 +1,7 @@
+# DRVO Infrastructure — agent entry point
+
+**Current operations:** see [Agent Operations](docs/AGENT_OPERATIONS.md), [Global Policy](AGENTS.md), [Project Registry](projects/registry.json) and [Database Access](DATABASE_ACCESS.md). The historical bootstrap below is not the current access configuration; do not reinstall it or change permissions based on it.
+
 # DRVO infrastructure starter — read-only bootstrap
 
 Create a private central repository `drvo-infrastructure` with default branch `main`. Copy `.github`, `requests`, `AGENTS.md`, and this README into it. `drvo-dispatch` must be installed by the server owner as root-owned `/usr/local/sbin/drvo-dispatch`; repository changes do not automatically update server permissions.

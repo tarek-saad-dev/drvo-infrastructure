@@ -320,6 +320,15 @@
         },
         "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
         "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/casher/blob/main/.github/workflows/deploy-vps.yml"
+      },
+      "deployment_route": {
+        "status": "existing_workflow_observed",
+        "environment": "production",
+        "component": "app",
+        "workflow": ".github/workflows/deploy-vps.yml",
+        "trigger": "main_push_after_approved_merge",
+        "approval": "human_merge_only",
+        "end_to_end_reverified": false
       }
     },
     {
@@ -395,6 +404,15 @@
         },
         "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
         "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/cut-salon-rtl-booking/blob/main/.github/workflows/deploy-vps.yml"
+      },
+      "deployment_route": {
+        "status": "existing_workflow_observed",
+        "environment": "production",
+        "component": "app",
+        "workflow": ".github/workflows/deploy-vps.yml",
+        "trigger": "main_push_after_approved_merge",
+        "approval": "human_merge_only",
+        "end_to_end_reverified": false
       }
     },
     {
@@ -436,6 +454,15 @@
         },
         "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
         "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/zalina-luxury-landing/blob/main/.github/workflows/deploy.yml"
+      },
+      "deployment_route": {
+        "status": "existing_workflow_observed",
+        "environment": "production",
+        "component": "app",
+        "workflow": ".github/workflows/deploy.yml",
+        "trigger": "main_push_after_approved_merge",
+        "approval": "approval_required",
+        "end_to_end_reverified": false
       }
     },
     {
@@ -501,6 +528,15 @@
         },
         "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
         "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/zalina/blob/main/.github/workflows/deploy.yml"
+      },
+      "deployment_route": {
+        "status": "existing_workflow_observed",
+        "environment": "production",
+        "component": "app",
+        "workflow": ".github/workflows/deploy.yml",
+        "trigger": "main_push_after_approved_merge",
+        "approval": "explicit_owner_approval",
+        "end_to_end_reverified": false
       }
     },
     {
@@ -579,6 +615,15 @@
         },
         "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
         "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/whatsapp-bot/blob/main/.github/workflows/deploy-vps.yml"
+      },
+      "deployment_route": {
+        "status": "existing_workflow_observed",
+        "environment": "production",
+        "component": "app",
+        "workflow": ".github/workflows/deploy-vps.yml",
+        "trigger": "main_push_after_approved_merge",
+        "approval": "approval_required",
+        "end_to_end_reverified": false
       }
     },
     {
@@ -671,6 +716,15 @@
         },
         "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
         "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/drvowa-autoresponse/blob/main/.github/workflows/deploy-production.yml"
+      },
+      "deployment_route": {
+        "status": "existing_workflow_observed",
+        "environment": "production",
+        "component": "app",
+        "workflow": ".github/workflows/deploy-production.yml",
+        "trigger": "main_push_after_approved_merge",
+        "approval": "approval_required",
+        "end_to_end_reverified": false
       }
     },
     {
@@ -766,6 +820,13 @@
           48669299188,
           48669299316
         ]
+      },
+      "deployment_route": {
+        "status": "staging_only_review_required",
+        "environment": "staging",
+        "component": "app",
+        "approval": "project_specific_gates",
+        "end_to_end_reverified": false
       }
     },
     {
@@ -842,6 +903,13 @@
         "note": "AGENTS.md append-only merged; exact PR-head CI and visual checks passed; postmerge Frontend CI completed successfully.",
         "postmerge_ci": "https://github.com/tarek-saad-dev/opal-hotel/actions/runs/48668748267",
         "postmerge_ci_status": "success"
+      },
+      "deployment_route": {
+        "status": "adapter_preparation_incomplete",
+        "environment": "production",
+        "component": "app",
+        "approval": "project_specific_gates",
+        "end_to_end_reverified": false
       }
     },
     {

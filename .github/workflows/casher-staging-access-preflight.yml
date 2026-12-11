@@ -5,9 +5,6 @@ on:
   pull_request:
     paths: ['.github/workflows/casher-staging-access-preflight.yml']
 permissions: {}
-concurrency:
-  group: drvo-production-admin
-  cancel-in-progress: false
 jobs:
   validate:
     if: github.event_name == 'pull_request'
@@ -54,6 +51,9 @@ jobs:
       github.event.comment.body == 'drvo casher staging preflight'
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    concurrency:
+      group: drvo-casher-staging-access-readonly
+      cancel-in-progress: false
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}

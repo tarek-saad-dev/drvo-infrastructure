@@ -1015,8 +1015,22 @@
       "repository": "tarek-saad-dev/DRVO-Agent-Control",
       "visibility": "private",
       "default_branch": "main",
-      "production_mapping": "local_only_by_project_policy",
-      "production": null,
+      "production_mapping": "partial",
+      "production": {
+        "environment": "production",
+        "source_path": "/opt/drvo",
+        "observed_working_directory": "/opt/drvo",
+        "services": [
+          "drvo-central.service"
+        ],
+        "runtime_user": "systemd DynamicUser",
+        "configured_domains": [
+          "agents.drvotech.com"
+        ],
+        "database": null,
+        "mapping_note": "Verified hosted control plane only; Windows backend, Chrome, and SQL remain local. No remote SQL access, new grants, or task writes. Activated v0.4.0 source 0f594381570bb94984feb3c539870fb80b6bb768.",
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48818325983"
+      },
       "local_runtime": {
         "platform": "Windows",
         "components": [
@@ -1026,15 +1040,40 @@
         ],
         "database": {
           "engine": "sqlserver",
-          "name": null,
+          "name": "DRVO_AgentControl",
           "credentials_reference": "local protected configuration; no VPS or central SQL secret reuse",
-          "connection_verified": false
+          "connection_verified": true,
+          "connection_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48818325983"
         },
         "migration_to_vps": "future phase; explicit approval required",
         "source_evidence": "https://github.com/tarek-saad-dev/DRVO-Agent-Control/blob/a68cde3a4c2e1daeed9e9d38f0a7ad465b754d6e/AGENTS.md",
         "manifest_evidence": "https://github.com/tarek-saad-dev/DRVO-Agent-Control/blob/a68cde3a4c2e1daeed9e9d38f0a7ad465b754d6e/manifest.json",
-        "note": "Architecture documented in repository, not live Windows runtime verification."
-      }
+        "note": "Windows heartbeat reports backend 0.3.4, SQL ready, schema 6, and aggregate counts; no central SQL connection or credential reuse."
+      },
+      "deployment_route": {
+        "status": "verified_fixed_release_activation",
+        "environment": "production",
+        "component": "app",
+        "adapter": "/usr/local/sbin/drvo-update",
+        "approval": "routine_agent_authorized",
+        "end_to_end_reverified": true,
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48817280744",
+        "acceptance_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48818325983",
+        "trigger": "new_reviewed_fixed_release_operation_required",
+        "note": "Previous one-time activation trigger retired; existing workflow now only verifies the fixed v0.4.0 runtime. No generic command interface or automatic deploy on unrelated pushes."
+      },
+      "operations": [
+        {
+          "name": "central-acceptance",
+          "environment": "production",
+          "component": "app",
+          "status": "verified_fixed_release_check",
+          "workflow": ".github/workflows/drvo-central-v040.yml",
+          "mutates_production": false,
+          "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48818325983",
+          "note": "Read-only health, authenticated hosted pages, isolated rollback source tests; temporary stage removed. Not a live rollback."
+        }
+      ]
     }
   ],
   "infrastructure": {

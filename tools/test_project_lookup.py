@@ -43,13 +43,24 @@ class RegistryTests(unittest.TestCase):
             self.assertTrue(x["database"]["application_connection_verified"])
 
     def test_no_inferred_access(self):
-        for project in ("DRVO-Agent-Control", "Hawai", "drvo-infrastructure", "missing"):
+        for project in ("Hawai", "drvo-infrastructure", "missing"):
             with self.assertRaises(MappingError):
                 resolve(self.registry, project, "production")
         with self.assertRaises(MappingError):
             resolve(self.registry, "opal-hotel", "staging")
         with self.assertRaises(MappingError):
             resolve(self.registry, "whatsapp-bot", "production", "backend")
+
+    def test_drvo_central_has_no_vps_database(self):
+        x = resolve(self.registry, "DRVO-Agent-Control", "production")
+        self.assertEqual(x["source_path"], "/opt/drvo")
+        self.assertEqual(x["services"], ["drvo-central.service"])
+        self.assertIsNone(x["database"])
+        self.assertEqual(x["deployment_route"]["status"], "verified_fixed_release_activation")
+        self.assertFalse(x["operations"][0]["mutates_production"])
+        for environment, component in (("production", "backend"), ("staging", "app")):
+            with self.assertRaises(MappingError):
+                resolve(self.registry, "DRVO-Agent-Control", environment, component)
 
     def test_only_fixed_reader(self):
         x = resolve(self.registry, "drvowa-autoresponse", "production")

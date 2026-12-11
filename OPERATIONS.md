@@ -27,9 +27,13 @@ Zalina MySQL authentication and table-count metadata were verified using the con
 3. If a specific query is authorized and the appropriate account is available, review the fixed SQL in a private, bounded operation, use the existing protected connection source, set a timeout and result limit, and return only the needed result. Do not use free-form SQL from untrusted inputs, export application data, or use the central administrator secret for routine business queries. If required grants or scope are unavailable, report the blocker instead of provisioning privileges silently.
 4. Six project AGENTS.md reference PRs remain open because their main-push deploy triggers are confirmed. Integrate with approved project changes rather than forcing production redeployments for documentation only.
 
+## DRVO Agent Control — verified hybrid boundary
+
+The hosted central control plane is now verified at /opt/drvo, drvo-central.service, and agents.drvotech.com. Signed v0.4.0 was deployed through the existing project adapter in [activation run 48817280744](https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48817280744). [Acceptance run 48818325983](https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48818325983) verified Windows heartbeat, SQL-ready status, authenticated pages, and isolated prior-source tests. The one-time activation trigger is retired; a future deployment needs a new reviewed fixed-release operation. The central service has no VPS database. SQL, Chrome, and execution remain on Windows; central SQL credentials must not be reused. No remote task writes are enabled. Live GitHub metadata is not configured. No live rollback has been performed.
+
 ## Repository inventory coverage
 
-All 25 visible owner repositories are registered: eight with observed VPS mapping, the central management repository, one documented Windows-only runtime (DRVO Agent Control), and 15 with unverified hosting. Five of those 15 contain Vercel configuration; no active Vercel deployment was verified. Never assume a hosting or database boundary from filenames or dependencies. DRVO Agent Control's own architecture keeps SQL Server Express, Chrome and the local Node runtime on Windows until an explicitly approved VPS migration phase. Its local credentials are not covered by the central VPS SQL secret.
+All 25 visible owner repositories are registered: nine with observed VPS mapping (including the DRVO hosted control plane), the central management repository, and 15 with unverified hosting. Five of those 15 contain Vercel configuration; no active Vercel deployment was verified. Never assume a hosting or database boundary from filenames or dependencies. DRVO Agent Control's own architecture keeps SQL Server Express, Chrome and the local Node runtime on Windows until an explicitly approved VPS migration phase. Its local credentials are not covered by the central VPS SQL secret.
 
 ## SQL permission evidence
 

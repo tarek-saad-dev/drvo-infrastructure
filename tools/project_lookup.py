@@ -117,6 +117,12 @@ def resolve(registry, name, environment, component="app"):
         result["deployment_route"] = route
     else:
         result["deployment_route"] = {"status": "not_registered_for_target"}
+    result["operations"] = [
+        operation for operation in p.get("operations", [])
+        if operation.get("environment") == environment
+        and operation.get("component") == component
+    ]
+    result["central_inventory"] = registry.get("infrastructure", {}).get("operation_catalog", {}).get("inventory")
     if environment == "production" and component == "app" and app.get("backend"):
         result["backend_available"] = True
     return result

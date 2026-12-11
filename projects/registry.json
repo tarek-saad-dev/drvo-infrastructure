@@ -413,16 +413,17 @@
         }
       },
       "agent_reference": {
-        "status": "pr_open_deployment_impact_review",
+        "status": "merged",
         "url": "https://github.com/tarek-saad-dev/cut-salon-rtl-booking/pull/133",
+        "merge_sha": "efee92d6d5ccb80542a6cd8f826e7aa8eb76b5aa",
         "ci": {
           "runs": [
-            48657165750
+            48707373398
           ],
           "result": "success"
         },
-        "hold_reason": "Owner retired routine human approval. Existing documentation PR may trigger production deployment; check current base, exact CI, actual deployment readiness and avoid unrelated restarts before merge.",
-        "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/cut-salon-rtl-booking/blob/main/.github/workflows/deploy-vps.yml"
+        "postmerge_inventory": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48707660947",
+        "note": "Routine agent merge enabled; policy/control-plane/deploy-workflow-only push excluded from app deployment. Postmerge inventory verified same PID 4579 and active build 5fd4a3240714dfb1ba5852f36f195925b14b704f, HTTP 200. This is no-restart delivery, not a newly deployed runtime."
       },
       "deployment_route": {
         "status": "existing_workflow_observed",
@@ -431,7 +432,10 @@
         "workflow": ".github/workflows/deploy-vps.yml",
         "trigger": "main_push_after_verified_merge",
         "approval": "routine_agent_authorized",
-        "end_to_end_reverified": false
+        "end_to_end_reverified": false,
+        "documentation_only_delivery_verified": true,
+        "documentation_only_delivery_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48707660947",
+        "runtime_deploy_reverification": "pending"
       }
     },
     {

@@ -329,7 +329,26 @@
         "trigger": "main_push_after_verified_merge",
         "approval": "routine_agent_authorized",
         "end_to_end_reverified": false
-      }
+      },
+      "operations": [
+        {
+          "name": "migration-plan",
+          "environment": "production",
+          "component": "app",
+          "status": "verified_existing_workflow",
+          "workflow": ".github/workflows/drvo-production-migration.yml",
+          "evidence": "https://github.com/tarek-saad-dev/casher/actions/runs/47865087333",
+          "mutates_production": false
+        },
+        {
+          "name": "migration-apply",
+          "environment": "production",
+          "component": "app",
+          "status": "existing_workflow_requires_specific_approval_and_recovery",
+          "workflow": ".github/workflows/drvo-production-migration.yml",
+          "mutates_production": true
+        }
+      ]
     },
     {
       "repository": "tarek-saad-dev/cut-salon-rtl-booking",
@@ -725,7 +744,19 @@
         "trigger": "main_push_after_verified_merge",
         "approval": "routine_agent_authorized",
         "end_to_end_reverified": false
-      }
+      },
+      "operations": [
+        {
+          "name": "plan-count",
+          "environment": "production",
+          "component": "app",
+          "status": "verified_manual_workflow",
+          "repository": "tarek-saad-dev/drvo-infrastructure",
+          "workflow": ".github/workflows/scoped-plan-reader.yml",
+          "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48674302997",
+          "mutates_production": false
+        }
+      ]
     },
     {
       "repository": "tarek-saad-dev/drvo-erp",
@@ -910,7 +941,30 @@
         "component": "app",
         "approval": "routine_agent_authorized",
         "end_to_end_reverified": false
-      }
+      },
+      "operations": [
+        {
+          "name": "rollback-artifact-boot",
+          "environment": "production",
+          "component": "app",
+          "status": "verified_isolated_one_time_test_retired",
+          "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48689748093",
+          "mutates_production": false
+        },
+        {
+          "name": "release-cleanup",
+          "environment": "production",
+          "component": "app",
+          "status": "blocked_pending_full_dependency_and_recovery_acceptance"
+        },
+        {
+          "name": "candidate-build",
+          "environment": "production",
+          "component": "app",
+          "status": "blocked_by_retention_guard",
+          "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48701285560"
+        }
+      ]
     },
     {
       "repository": "tarek-saad-dev/drvo-infrastructure",
@@ -1093,6 +1147,21 @@
       "hosting_unverified": 15,
       "vercel_config_present": 5,
       "note": "No further inference of hosting from repository name or framework. Unknown mappings are blocked for production operations."
+    },
+    "operation_catalog": {
+      "inventory": {
+        "status": "verified_direct_request",
+        "repository": "tarek-saad-dev/drvo-infrastructure",
+        "issue": 35,
+        "command": "drvo inventory",
+        "workflow": ".github/workflows/production-inventory.yml",
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48701285560",
+        "mutates_production": false
+      },
+      "database_create": {
+        "status": "no_verified_adapter"
+      },
+      "notes": "Capability evidence is not execution or authorization. Do not infer cross-project access."
     }
   }
 }

@@ -17,3 +17,7 @@ Inventory performs no fetch, build, restart, DB operation or deletion. The one-t
 5. If a registered route is not yet verified, do not guess a server command or automate it. Prepare a narrowly scoped reviewed adapter. Backend and staging are separate targets; no live payment, destructive DB, permission or secret changes without separate authorization.
 
 The lookup reports the documented route. Routine task-scoped delivery is owner-authorized under AGENTS.md; sensitive operations remain separately gated. No generic remote shell or new production privilege is introduced by this change. Existing central root-equivalent access remains a sensitive, owner-approved exception; do not broaden it. This repository does not yet offer universal autonomous deploy/rollback/cleanup.
+
+## Verified operation discovery
+
+The current registry records evidence separately for direct requests, existing manual workflows, read-only migration PLAN, sensitive migration APPLY, isolated rollback tests and blocked operations. `project_lookup.py` exposes only operations matching the explicit environment/component. Inventory direct request was verified in run 48701285560. Casher migration PLAN was verified in run 47865087333; APPLY remains subject to exact migration-specific approval and recovery. DRVOWA plan-count is still a manual scoped workflow, not a direct comment action. Opal cleanup/build are not yet accepted; no new database-creation adapter is registered. Do not confuse these metadata records with successful execution.

@@ -68,7 +68,7 @@ jobs:
           git -C "$ROOT" merge-base --is-ancestor "$PRIOR" "$SHA"
           stage=$(mktemp -d /tmp/drvo-rollback-check.XXXXXXXX)
           trap 'rm -rf -- "$stage"' EXIT
-          git -C "$ROOT" archive "$PRIOR" central tests/central | tar -xf - -C "$stage"
+          git -C "$ROOT" archive "$PRIOR" central backend/bridge tests/central | tar -xf - -C "$stage"
           node --check "$stage/central/server.mjs"
           (cd "$stage"; node --test tests/central/heartbeat.test.mjs)
           rm -rf -- "$stage"

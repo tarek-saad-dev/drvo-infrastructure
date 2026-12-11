@@ -1,0 +1,18 @@
+name: Isolated MySQL lifecycle acceptance
+on:
+  pull_request:
+    paths: ['tools/mysql-lifecycle-smoke.sh', '.github/workflows/mysql-lifecycle-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exercise disposable MySQL database lifecycle
+        shell: bash
+        run: bash tools/mysql-lifecycle-smoke.sh

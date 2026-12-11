@@ -12,11 +12,19 @@ name="drvo-mysql-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 password="$(openssl rand -hex 24)"
 reader_password="$(openssl rand -hex 24)"
 created=false
+volumes=()
 cleanup() {
   rc=$?
   trap - EXIT
   if [[ "$created" == true ]]; then
+    mapfile -t volumes < <(docker inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}' "$name" 2>/dev/null | sed '/^$/d')
     docker rm -fv "$name" >/dev/null || rc=1
+    for volume in "${volumes[@]}"; do
+      if docker volume inspect "$volume" >/dev/null 2>&1; then
+        echo 'FIXTURE_VOLUME_CLEANUP=FAIL'
+        rc=1
+      fi
+    done
     if docker container inspect "$name" >/dev/null 2>&1; then
       echo 'FIXTURE_CLEANUP=FAIL'
       rc=1
@@ -39,7 +47,7 @@ reader() {
 }
 ready=false
 for i in $(seq 1 45); do
-  if [[ "$(admin -e 'SELECT 1' 2>/dev/null || true)" == 1 ]]; then ready=true; break; fi
+  if [[ "$(docker exec "$name" cat /proc/1/comm 2>/dev/null || true)" == mysqld && "$(admin -e 'SELECT 1' 2>/dev/null || true)" == 1 ]]; then ready=true; break; fi
   sleep 2
 done
 [[ "$ready" == true ]]
@@ -59,18 +67,27 @@ echo 'DATABASE_CREATE=PASS'
 [[ "$(admin drvo_fixture -e 'SELECT COUNT(*) FROM migration_history WHERE version=1')" == 0 ]]
 [[ "$(admin -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='drvo_fixture' AND table_name='items' AND column_name='quantity'")" == 0 ]]
 echo 'MIGRATION_PLAN=PASS'
-admin drvo_fixture <<'SQL'
+apply_fixture_migration() {
+  local applied
+  applied="$(admin drvo_fixture -e 'SELECT COUNT(*) FROM migration_history WHERE version=1')"
+  case "$applied" in
+    0)
+      admin drvo_fixture <<'SQL'
 ALTER TABLE items ADD COLUMN quantity INT NOT NULL DEFAULT 1;
 INSERT INTO migration_history VALUES (1);
 SQL
+      echo applied
+      ;;
+    1) echo skipped ;;
+    *) return 1 ;;
+  esac
+}
+[[ "$(apply_fixture_migration)" == applied ]]
 [[ "$(admin drvo_fixture -e 'SELECT quantity FROM items WHERE id=1')" == 1 ]]
 [[ "$(admin drvo_fixture -e 'SELECT COUNT(*) FROM migration_history WHERE version=1')" == 1 ]]
 echo 'MIGRATION_APPLY=PASS'
-# A repeat run must observe the migration marker and skip the DDL.
-if [[ "$(admin drvo_fixture -e 'SELECT COUNT(*) FROM migration_history WHERE version=1')" == 0 ]]; then
-  echo 'MIGRATION_MARKER_MISSING'
-  exit 1
-fi
+[[ "$(apply_fixture_migration)" == skipped ]]
+[[ "$(admin drvo_fixture -e 'SELECT COUNT(*) FROM migration_history WHERE version=1')" == 1 ]]
 echo 'MIGRATION_REPEAT_SKIP=PASS'
 admin <<SQL
 CREATE USER 'drvo_fixture_reader'@'localhost' IDENTIFIED BY '$reader_password';

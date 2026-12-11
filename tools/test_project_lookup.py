@@ -62,7 +62,7 @@ class RegistryTests(unittest.TestCase):
         for project in ("casher", "cut-salon-rtl-booking"):
             route = resolve(self.registry, project, "production")["deployment_route"]
             self.assertEqual(route["status"], "existing_workflow_observed")
-            self.assertEqual(route["approval"], "human_merge_only")
+            self.assertEqual(route["approval"], "routine_agent_authorized")
             self.assertFalse(route["end_to_end_reverified"])
         self.assertEqual(resolve(self.registry, "casher", "staging")["deployment_route"]["status"], "not_registered_for_target")
         self.assertEqual(resolve(self.registry, "opal-hotel", "production")["deployment_route"]["status"], "adapter_preparation_incomplete")

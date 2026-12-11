@@ -309,7 +309,7 @@
         }
       },
       "agent_reference": {
-        "status": "pr_open_merge_held",
+        "status": "pr_open_deployment_impact_review",
         "url": "https://github.com/tarek-saad-dev/casher/pull/596",
         "ci": {
           "runs": [
@@ -318,7 +318,7 @@
           "result": "success",
           "note": "Other staging workflows skipped."
         },
-        "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
+        "hold_reason": "Owner retired routine human approval. Existing documentation PR may trigger production deployment; check current base, exact CI, actual deployment readiness and avoid unrelated restarts before merge.",
         "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/casher/blob/main/.github/workflows/deploy-vps.yml"
       },
       "deployment_route": {
@@ -326,8 +326,8 @@
         "environment": "production",
         "component": "app",
         "workflow": ".github/workflows/deploy-vps.yml",
-        "trigger": "main_push_after_approved_merge",
-        "approval": "human_merge_only",
+        "trigger": "main_push_after_verified_merge",
+        "approval": "routine_agent_authorized",
         "end_to_end_reverified": false
       }
     },
@@ -394,7 +394,7 @@
         }
       },
       "agent_reference": {
-        "status": "pr_open_merge_held",
+        "status": "pr_open_deployment_impact_review",
         "url": "https://github.com/tarek-saad-dev/cut-salon-rtl-booking/pull/133",
         "ci": {
           "runs": [
@@ -402,7 +402,7 @@
           ],
           "result": "success"
         },
-        "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
+        "hold_reason": "Owner retired routine human approval. Existing documentation PR may trigger production deployment; check current base, exact CI, actual deployment readiness and avoid unrelated restarts before merge.",
         "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/cut-salon-rtl-booking/blob/main/.github/workflows/deploy-vps.yml"
       },
       "deployment_route": {
@@ -410,8 +410,8 @@
         "environment": "production",
         "component": "app",
         "workflow": ".github/workflows/deploy-vps.yml",
-        "trigger": "main_push_after_approved_merge",
-        "approval": "human_merge_only",
+        "trigger": "main_push_after_verified_merge",
+        "approval": "routine_agent_authorized",
         "end_to_end_reverified": false
       }
     },
@@ -446,13 +446,13 @@
         }
       },
       "agent_reference": {
-        "status": "pr_open_merge_held",
+        "status": "pr_open_deployment_impact_review",
         "url": "https://github.com/tarek-saad-dev/zalina-luxury-landing/pull/1",
         "ci": {
           "runs": [],
           "result": "not_observed"
         },
-        "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
+        "hold_reason": "Owner retired routine human approval. Existing documentation PR may trigger production deployment; check current base, exact CI, actual deployment readiness and avoid unrelated restarts before merge.",
         "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/zalina-luxury-landing/blob/main/.github/workflows/deploy.yml"
       },
       "deployment_route": {
@@ -460,8 +460,8 @@
         "environment": "production",
         "component": "app",
         "workflow": ".github/workflows/deploy.yml",
-        "trigger": "main_push_after_approved_merge",
-        "approval": "approval_required",
+        "trigger": "main_push_after_verified_merge",
+        "approval": "routine_agent_authorized",
         "end_to_end_reverified": false
       }
     },
@@ -517,7 +517,7 @@
         }
       },
       "agent_reference": {
-        "status": "pr_open_merge_held",
+        "status": "pr_open_deployment_impact_review",
         "url": "https://github.com/tarek-saad-dev/zalina/pull/91",
         "ci": {
           "runs": [
@@ -526,7 +526,7 @@
           "result": "success",
           "note": "Other isolated QA workflows skipped."
         },
-        "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
+        "hold_reason": "Owner retired routine human approval. Existing documentation PR may trigger production deployment; check current base, exact CI, actual deployment readiness and avoid unrelated restarts before merge.",
         "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/zalina/blob/main/.github/workflows/deploy.yml"
       },
       "deployment_route": {
@@ -534,8 +534,8 @@
         "environment": "production",
         "component": "app",
         "workflow": ".github/workflows/deploy.yml",
-        "trigger": "main_push_after_approved_merge",
-        "approval": "explicit_owner_approval",
+        "trigger": "main_push_after_verified_merge",
+        "approval": "routine_agent_authorized",
         "end_to_end_reverified": false
       }
     },
@@ -605,7 +605,7 @@
         "domain_mapping_status": "configured_candidates_not_listener_verified"
       },
       "agent_reference": {
-        "status": "pr_open_merge_held",
+        "status": "pr_open_deployment_impact_review",
         "url": "https://github.com/tarek-saad-dev/whatsapp-bot/pull/26",
         "ci": {
           "runs": [
@@ -613,7 +613,7 @@
           ],
           "result": "success"
         },
-        "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
+        "hold_reason": "Owner retired routine human approval. Existing documentation PR may trigger production deployment; check current base, exact CI, actual deployment readiness and avoid unrelated restarts before merge.",
         "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/whatsapp-bot/blob/main/.github/workflows/deploy-vps.yml"
       },
       "deployment_route": {
@@ -621,8 +621,8 @@
         "environment": "production",
         "component": "app",
         "workflow": ".github/workflows/deploy-vps.yml",
-        "trigger": "main_push_after_approved_merge",
-        "approval": "approval_required",
+        "trigger": "main_push_after_verified_merge",
+        "approval": "routine_agent_authorized",
         "end_to_end_reverified": false
       }
     },
@@ -706,7 +706,7 @@
         }
       },
       "agent_reference": {
-        "status": "pr_open_merge_held",
+        "status": "pr_open_deployment_impact_review",
         "url": "https://github.com/tarek-saad-dev/drvowa-autoresponse/pull/221",
         "ci": {
           "runs": [
@@ -714,7 +714,7 @@
           ],
           "result": "success"
         },
-        "hold_reason": "Verified main-push production deployment trigger without AGENTS.md exclusion. Review and obtain required project-specific merge/deployment approval before merging.",
+        "hold_reason": "Owner retired routine human approval. Existing documentation PR may trigger production deployment; check current base, exact CI, actual deployment readiness and avoid unrelated restarts before merge.",
         "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/drvowa-autoresponse/blob/main/.github/workflows/deploy-production.yml"
       },
       "deployment_route": {
@@ -722,8 +722,8 @@
         "environment": "production",
         "component": "app",
         "workflow": ".github/workflows/deploy-production.yml",
-        "trigger": "main_push_after_approved_merge",
-        "approval": "approval_required",
+        "trigger": "main_push_after_verified_merge",
+        "approval": "routine_agent_authorized",
         "end_to_end_reverified": false
       }
     },
@@ -825,7 +825,7 @@
         "status": "staging_only_review_required",
         "environment": "staging",
         "component": "app",
-        "approval": "project_specific_gates",
+        "approval": "routine_agent_authorized",
         "end_to_end_reverified": false
       }
     },
@@ -908,7 +908,7 @@
         "status": "adapter_preparation_incomplete",
         "environment": "production",
         "component": "app",
-        "approval": "project_specific_gates",
+        "approval": "routine_agent_authorized",
         "end_to_end_reverified": false
       }
     },

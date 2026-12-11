@@ -309,17 +309,18 @@
         }
       },
       "agent_reference": {
-        "status": "pr_open_deployment_impact_review",
+        "status": "merged",
         "url": "https://github.com/tarek-saad-dev/casher/pull/596",
+        "merge_sha": "8c5caf64fd1425b6674160774e6384d399371d78",
         "ci": {
           "runs": [
-            48657156182
+            48711396809,
+            48711396789
           ],
-          "result": "success",
-          "note": "Other staging workflows skipped."
+          "result": "success"
         },
-        "hold_reason": "Owner retired routine human approval. Existing documentation PR may trigger production deployment; check current base, exact CI, actual deployment readiness and avoid unrelated restarts before merge.",
-        "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/casher/blob/main/.github/workflows/deploy-vps.yml"
+        "postmerge_inventory": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48711806526",
+        "note": "Verified policy-only delivery: production PID 582376 unchanged, NRestarts=0. No runtime deploy occurred."
       },
       "deployment_route": {
         "status": "existing_workflow_observed",
@@ -328,7 +329,10 @@
         "workflow": ".github/workflows/deploy-vps.yml",
         "trigger": "main_push_after_verified_merge",
         "approval": "routine_agent_authorized",
-        "end_to_end_reverified": false
+        "end_to_end_reverified": false,
+        "documentation_only_delivery_verified": true,
+        "documentation_only_delivery_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48711806526",
+        "runtime_deploy_reverification": "pending"
       },
       "operations": [
         {
@@ -628,16 +632,17 @@
         "domain_mapping_status": "configured_candidates_not_listener_verified"
       },
       "agent_reference": {
-        "status": "pr_open_deployment_impact_review",
+        "status": "merged",
         "url": "https://github.com/tarek-saad-dev/whatsapp-bot/pull/26",
+        "merge_sha": "3aa3193bf503b0449bc99e9df7caac67da70c185",
         "ci": {
           "runs": [
-            48657268023
+            48711406628
           ],
           "result": "success"
         },
-        "hold_reason": "Owner retired routine human approval. Existing documentation PR may trigger production deployment; check current base, exact CI, actual deployment readiness and avoid unrelated restarts before merge.",
-        "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/whatsapp-bot/blob/main/.github/workflows/deploy-vps.yml"
+        "postmerge_inventory": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48711538521",
+        "note": "Verified policy-only delivery: production PID 200407 unchanged, NRestarts=0. No runtime deploy occurred."
       },
       "deployment_route": {
         "status": "existing_workflow_observed",
@@ -646,7 +651,10 @@
         "workflow": ".github/workflows/deploy-vps.yml",
         "trigger": "main_push_after_verified_merge",
         "approval": "routine_agent_authorized",
-        "end_to_end_reverified": false
+        "end_to_end_reverified": false,
+        "documentation_only_delivery_verified": true,
+        "documentation_only_delivery_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48711538521",
+        "runtime_deploy_reverification": "pending"
       }
     },
     {
@@ -967,6 +975,15 @@
           "component": "app",
           "status": "blocked_by_retention_guard",
           "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48701285560"
+        },
+        {
+          "name": "failed-build-cleanup",
+          "environment": "production",
+          "component": "app",
+          "status": "merged_code_tested_isolated_not_executed_on_vps",
+          "evidence": "https://github.com/tarek-saad-dev/opal-hotel/actions/runs/48708834094",
+          "merge_sha": "451cc5ff3186bb2b2dd241c4ef2d96932ccea5bd",
+          "note": "Only incomplete task-created candidates; not cleanup of existing completed releases."
         }
       ]
     },
@@ -1138,9 +1155,9 @@
     },
     "agent_rollout": {
       "scope": "Eight mapped repositories",
-      "merged": 2,
-      "held": 6,
-      "note": "Central mapping and tested database access available now to authorized operators, independent of pointer PRs. Six existing production deployment workflows trigger on main updates including AGENTS.md. Keep documentation-only rollout separate from production deploy; no automatic mass merge."
+      "merged": 5,
+      "held": 3,
+      "note": "Pointer merges are not runtime deployments. Cut, Casher and WhatsApp policy-only deliveries verified without restart. ERP and Opal pointer merges do not establish production operation readiness. Remaining reviews and technical gates apply."
     },
     "repository_inventory": {
       "total": 25,
@@ -1159,11 +1176,21 @@
         "issue": 35,
         "command": "drvo inventory",
         "workflow": ".github/workflows/production-inventory.yml",
-        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48701285560",
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48711806526",
         "mutates_production": false
       },
       "database_create": {
-        "status": "no_verified_adapter"
+        "status": "no_verified_adapter",
+        "isolated_acceptance": {
+          "mysql": {
+            "status": "verified_isolated_only",
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48708034625"
+          },
+          "sql_server": {
+            "status": "verified_isolated_only",
+            "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48711019655"
+          }
+        }
       },
       "notes": "Capability evidence is not execution or authorization. Do not infer cross-project access."
     }

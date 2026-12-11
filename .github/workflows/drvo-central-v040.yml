@@ -62,6 +62,24 @@ jobs:
           code=$(curl -4sS --max-time 10 -o /dev/null -w '%{http_code}' https://agents.drvotech.com/v1/device)
           test "$code" = 401
           echo 'UNAUTHENTICATED_READ_DENIED'
+          echo '=== LIVE CATALOG READ ==='
+          # Request one page at a time so the bridge can service it on its next
+          # heartbeat. Keep only counters, never catalog labels, in the logs.
+          for view in projects agents tasks; do
+            ready=false
+            for attempt in 1 2 3 4 5 6 7 8 9 10; do
+              result=$(printf 'user = "workspace:%s"\n' "$DRVO_VIEW_TOKEN" |
+                curl -4fsS --config - --max-time 10 "https://agents.drvotech.com/?view=$view" |
+                python3 -c 'import sys; s=sys.stdin.read(); print("ready" if "<ul class=\"directory\">" in s else "pending")')
+              if [ "$result" = ready ]; then
+                ready=true
+                echo "LIVE_CATALOG=$view PASS"
+                break
+              fi
+              sleep 4
+            done
+            test "$ready" = true || { echo "LIVE_CATALOG=$view NOT_VERIFIED"; exit 1; }
+          done
           if [ -n "${DRVO_GITHUB_READ_TOKEN:-}" ]; then echo 'GITHUB_METADATA_CONFIGURED=true'; else echo 'GITHUB_METADATA_CONFIGURED=false'; fi
           echo '=== ISOLATED ROLLBACK SOURCE CHECK ==='
           git -C "$ROOT" cat-file -e "$PRIOR^{commit}"

@@ -473,14 +473,17 @@
         }
       },
       "agent_reference": {
-        "status": "pr_open_deployment_impact_review",
+        "status": "merged",
         "url": "https://github.com/tarek-saad-dev/zalina-luxury-landing/pull/1",
+        "merge_sha": "357cf98dd0b441f592350283e984097e9bbef50f",
         "ci": {
-          "runs": [],
-          "result": "not_observed"
+          "runs": [
+            48712689960
+          ],
+          "result": "success"
         },
-        "hold_reason": "Owner retired routine human approval. Existing documentation PR may trigger production deployment; check current base, exact CI, actual deployment readiness and avoid unrelated restarts before merge.",
-        "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/zalina-luxury-landing/blob/main/.github/workflows/deploy.yml"
+        "postmerge_inventory": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48712957321",
+        "note": "Verified non-runtime delivery: production PID 891 unchanged, NRestarts=0, HTTP 200. No runtime deployment occurred."
       },
       "deployment_route": {
         "status": "existing_workflow_observed",
@@ -489,7 +492,10 @@
         "workflow": ".github/workflows/deploy.yml",
         "trigger": "main_push_after_verified_merge",
         "approval": "routine_agent_authorized",
-        "end_to_end_reverified": false
+        "end_to_end_reverified": false,
+        "documentation_only_delivery_verified": true,
+        "documentation_only_delivery_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48712957321",
+        "runtime_deploy_reverification": "pending"
       }
     },
     {
@@ -544,17 +550,17 @@
         }
       },
       "agent_reference": {
-        "status": "pr_open_deployment_impact_review",
+        "status": "merged",
         "url": "https://github.com/tarek-saad-dev/zalina/pull/91",
+        "merge_sha": "1800bfdf1a91bbd29d23abf1068f5b1e87cba423",
         "ci": {
           "runs": [
-            48657293954
+            48712660320
           ],
-          "result": "success",
-          "note": "Other isolated QA workflows skipped."
+          "result": "success"
         },
-        "hold_reason": "Owner retired routine human approval. Existing documentation PR may trigger production deployment; check current base, exact CI, actual deployment readiness and avoid unrelated restarts before merge.",
-        "deployment_trigger_evidence": "https://github.com/tarek-saad-dev/zalina/blob/main/.github/workflows/deploy.yml"
+        "postmerge_inventory": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48712957321",
+        "note": "Verified non-runtime delivery: production PID 3871242 unchanged, NRestarts=0, HTTP 307. No runtime deployment occurred."
       },
       "deployment_route": {
         "status": "existing_workflow_observed",
@@ -563,7 +569,10 @@
         "workflow": ".github/workflows/deploy.yml",
         "trigger": "main_push_after_verified_merge",
         "approval": "routine_agent_authorized",
-        "end_to_end_reverified": false
+        "end_to_end_reverified": false,
+        "documentation_only_delivery_verified": true,
+        "documentation_only_delivery_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48712957321",
+        "runtime_deploy_reverification": "pending"
       }
     },
     {
@@ -1159,9 +1168,9 @@
     },
     "agent_rollout": {
       "scope": "Eight mapped repositories",
-      "merged": 6,
-      "held": 2,
-      "note": "Pointer merges are not runtime deployments. Cut, Casher, WhatsApp and DRVOWA policy-only deliveries verified without restart. ERP and Opal pointer merges do not establish production operation readiness. Remaining reviews and technical gates apply."
+      "merged": 8,
+      "held": 0,
+      "note": "All eight mapped repository reference PRs are merged. Six existing main-push projects verified non-runtime delivery without restart; Opal and ERP references are merged but deployment integration remains incomplete. No claim of universal production operations or runtime deployment reverification."
     },
     "repository_inventory": {
       "total": 25,
@@ -1180,7 +1189,7 @@
         "issue": 35,
         "command": "drvo inventory",
         "workflow": ".github/workflows/production-inventory.yml",
-        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48712206308",
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48712957321",
         "mutates_production": false
       },
       "database_create": {

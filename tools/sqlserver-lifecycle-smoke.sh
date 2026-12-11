@@ -34,9 +34,10 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
-docker run --detach --name "$name" --network none --memory 3g --cpus 2 \
+# Pin the exact image from the first run; use a supported LTS runner.
+docker run --detach --name "$name" --network none --memory 4g --cpus 2 \
   -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_MEMORY_LIMIT_MB=2048 \
-  -e MSSQL_SA_PASSWORD="$password" mcr.microsoft.com/mssql/server:2022-latest >/dev/null
+  -e MSSQL_SA_PASSWORD="$password" mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff >/dev/null
 created=true
 client=''
 for candidate in /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd; do
@@ -47,16 +48,35 @@ sql() {
   local login="$1" secret="$2" database="$3"
   { printf 'SET NOCOUNT ON;\nGO\n'; cat; printf '\nGO\n'; } |
     docker exec -i -e SQLCMDPASSWORD="$secret" "$name" "$client" \
-      -S localhost -U "$login" -d "$database" -C -b -l 5 -t 60 -h -1 -W -r 1
+      -S 127.0.0.1 -U "$login" -d "$database" -C -b -l 5 -t 60 -h -1 -W -r 1
 }
 admin() { sql sa "$password" "$1"; }
 reader() { sql drvo_fixture_reader "$reader_password" drvo_fixture; }
+# Cap the entire readiness phase; preserve diagnostic evidence on failure.
 ready=false
-for i in $(seq 1 60); do
-  if [[ "$(admin master <<< 'SELECT 1;' 2>/dev/null || true)" == 1 ]]; then ready=true; break; fi
+deadline=$((SECONDS + 150))
+echo 'FIXTURE_READINESS_START'
+while (( SECONDS < deadline )); do
+  state="$(docker inspect --format '{{.State.Status}}' "$name")"
+  if [[ "$state" != running ]]; then
+    echo "FIXTURE_CONTAINER_STATE=$state"
+    break
+  fi
+  if [[ "$(timeout 8s docker exec -i -e SQLCMDPASSWORD="$password" "$name" "$client" -S 127.0.0.1 -U sa -d master -C -b -l 3 -t 3 -h -1 -W -Q 'SET NOCOUNT ON; SELECT 1;' 2>/dev/null || true)" == 1 ]]; then
+    ready=true
+    break
+  fi
   sleep 2
 done
-[[ "$ready" == true ]]
+if [[ "$ready" != true ]]; then
+  docker inspect --format 'FIXTURE_CONTAINER_STATE={{.State.Status}} OOM={{.State.OOMKilled}} EXIT={{.State.ExitCode}}' "$name"
+  # Logs contain only disposable fixture data. Report known startup indicators
+  # instead of dumping environment variables or complete log text.
+  docker logs "$name" 2>&1 | grep -Ei 'ready for client connections|Error: [0-9]+|failed to (start|initialize)|out of memory|permission denied|not supported|fatal error|unable to allocate' | tail -25 || true
+  echo 'FIXTURE_READINESS=FAIL'
+  exit 1
+fi
+echo 'FIXTURE_READINESS=PASS'
 [[ "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$name")" == none ]]
 [[ -z "$(docker port "$name")" ]]
 echo 'FIXTURE_ISOLATION=PASS'

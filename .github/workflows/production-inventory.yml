@@ -1,6 +1,8 @@
 name: DRVO production inventory
 on:
   workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/production-inventory.yml']
   push:
     branches: [main]
     paths: ['.github/workflows/production-inventory.yml']
@@ -9,6 +11,38 @@ concurrency:
   group: drvo-production-admin
   cancel-in-progress: false
 jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Parse embedded scripts without production access
+        shell: bash
+        run: |
+          python3 - <<'CHECK'
+          from pathlib import Path
+          import re, subprocess
+          text=Path('.github/workflows/production-inventory.yml').read_text()
+          start=text.index('          set -Eeuo pipefail',text.index('  verify:'))
+          runner='\n'.join(line[10:] for line in text[start:].splitlines())+'\n'
+          def block(s, opening, closing):
+              assert s.count(opening+'\n')==1
+              return s.split(opening+'\n',1)[1].split('\n'+closing+'\n',1)[0]+'\n'
+          remote=block(runner,"remote=$(cat <<'REMOTE'","REMOTE")
+          test=block(remote,'cat > "$work/test.sh" <<\'TEST\'','TEST')
+          for s in (runner,remote,test):
+              subprocess.run(['bash','-n'],input=s,text=True,check=True)
+          for tag in ('PY','AUDIT','LINKS'):
+              match=re.search(r"<<'"+tag+r"'\n(.*?)\n"+tag+r"\n",remote,re.S)
+              assert match
+              compile(match.group(1),tag,'exec')
+          print('Embedded Bash and Python syntax: PASS')
+          CHECK
   verify:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

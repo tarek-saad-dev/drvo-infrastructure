@@ -1,0 +1,23 @@
+name: Isolated SQL Server lifecycle acceptance
+on:
+  pull_request:
+    paths: ['tools/sqlserver-lifecycle-smoke.sh', '.github/workflows/sqlserver-lifecycle-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sqlserver-fixture-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolated-lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate script syntax
+        run: bash -n tools/sqlserver-lifecycle-smoke.sh
+      - name: Exercise disposable SQL Server database and recovery
+        shell: bash
+        run: bash tools/sqlserver-lifecycle-smoke.sh

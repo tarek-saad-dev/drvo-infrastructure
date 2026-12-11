@@ -241,7 +241,7 @@ jobs:
           test "$(readlink /proc/self/ns/net)" != "$3"
           echo 'RECOVERY_PRIVATE_NETWORK=PASS'
           cd "$work/app"
-          env -i PATH="$(dirname "$node_bin"):/usr/bin:/bin" HOME="$work/state" NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
+          env -i PATH="$(dirname "$node_bin"):/usr/bin:/bin" HOME="$work/state" TMPDIR="$work/state" NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
             OPAL_CMS_DATA_DIR="$work/state/cms" OPAL_CMS_ADMIN_PASSWORD=isolated-test-only \
             OPAL_CMS_SESSION_SECRET=isolated-recovery-test-only-not-production \
             OPAL_API_BASE_URL=http://127.0.0.1:9 NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:9 \
@@ -268,7 +268,7 @@ jobs:
           chmod 0644 "$work/test.sh"
           if systemd-run --quiet --wait --collect --pipe --unit="$unit" \
             --property=User=opalhotel --property=PrivateNetwork=yes --property=ProtectSystem=strict \
-            --property="ReadWritePaths=$work/app $work/state" --property=PrivateTmp=yes \
+            --property="ReadWritePaths=$work/app $work/state" \
             --property=NoNewPrivileges=yes --property=CPUQuota=100% --property=MemoryMax=768M \
             --property=TasksMax=96 --property=RuntimeMaxSec=90s --property=TimeoutStopSec=10s \
             --property=KillMode=control-group /bin/bash "$work/test.sh" "$node_bin" "$work" "$host_net" >"$work/unit.log" 2>&1; then

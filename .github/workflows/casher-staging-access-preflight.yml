@@ -1,0 +1,120 @@
+name: Casher fixed staging access preflight
+on:
+  issue_comment:
+    types: [created]
+  pull_request:
+    paths: ['.github/workflows/casher-staging-access-preflight.yml']
+permissions: {}
+concurrency:
+  group: drvo-production-admin
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate fixed read-only script without server access
+        shell: bash
+        run: |
+          python3 - <<'CHECK'
+          from pathlib import Path
+          import subprocess
+          text=Path('.github/workflows/casher-staging-access-preflight.yml').read_text()
+          start=text.index('          set -Eeuo pipefail',text.index('  verify:'))
+          runner='\n'.join(line[10:] for line in text[start:].splitlines())+'\n'
+          remote=runner.split("remote=$(cat <<'REMOTE'\n",1)[1].split('\nREMOTE\n',1)[0]+'\n'
+          for code in (runner,remote):
+              subprocess.run(['bash','-n'],input=code,text=True,check=True)
+          assert 'drvo-erp-staging.service' in remote
+          assert 'last132_agent' in remote and 'drvo_agent' in remote
+          assert 'gh api --method GET' in remote
+          for forbidden in ('gh workflow run','systemctl restart','systemctl stop','sqlcmd','git fetch','git push','rm -rf'):
+              assert forbidden not in remote
+          py=remote.split("<<'PY'\n",1)[1].split('\nPY\n',1)[0]
+          compile(py,'stage-env-probe','exec')
+          print('Fixed staging preflight syntax and scope: PASS')
+          CHECK
+  verify:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'issue_comment' &&
+      github.event.issue.number == 35 &&
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo casher staging preflight'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Verify existing Casher staging access without mutations
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          remote=$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          cd /
+          unit=drvo-erp-staging.service
+          systemctl show "$unit" -p LoadState -p ActiveState -p SubState -p MainPID -p NRestarts --no-pager
+          pid=$(systemctl show "$unit" -p MainPID --value)
+          if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && systemctl is-active --quiet "$unit"; then
+            python3 - "$pid" <<'PY'
+          import os,sys
+          from pathlib import Path
+          try:
+              env=dict(x.split(b'=',1) for x in Path('/proc/'+sys.argv[1]+'/environ').read_bytes().split(b'\0') if b'=' in x)
+              db=[env.get(k) for k in (b'DB_DATABASE',b'CLOUD_DB_NAME',b'LOCAL_DB_NAME') if env.get(k)]
+              login=[env.get(k) for k in (b'DB_USER',b'CLOUD_DB_USER',b'LOCAL_DB_USER') if env.get(k)]
+              print('STAGING_DB_ENV='+('match' if db and all(v==b'last132_agent' for v in db) else 'unverified' if not db else 'mismatch'))
+              print('STAGING_LOGIN_ENV='+('match' if login and all(v==b'drvo_agent' for v in login) else 'unverified' if not login else 'mismatch'))
+          except (OSError,ValueError):
+              print('STAGING_PROCESS_ENV=unverified')
+          PY
+          else
+            echo 'STAGING_PROCESS_ENV=unavailable'
+          fi
+          # Only verify existing config presence and TCP listener; never read or source dotenv.
+          if test -f /home/casher/.config/drvo-staging.env; then echo 'STAGING_CONFIG=present'; else echo 'STAGING_CONFIG=missing'; fi
+          if ss -H -ltn 'sport = :5501' | grep -q .; then echo 'STAGING_LISTENER=present'; else echo 'STAGING_LISTENER=missing'; fi
+          # No new token, no token output, no workflow dispatch. A GET alone does not prove write access.
+          if id casher >/dev/null 2>&1 && command -v gh >/dev/null 2>&1; then
+            if timeout 15s runuser -u casher -- env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN GH_PROMPT_DISABLED=1 gh auth status --hostname github.com >/dev/null 2>&1; then
+              echo 'EXISTING_GH_AUTH=available'
+              if timeout 15s runuser -u casher -- env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN GH_PROMPT_DISABLED=1 gh api --method GET repos/tarek-saad-dev/casher/actions/workflows/drvo-staging-gate.yml --jq '.state' 2>/dev/null | grep -qx active; then
+                echo 'STAGING_WORKFLOW_READ=pass'
+              else
+                echo 'STAGING_WORKFLOW_READ=unverified'
+              fi
+            else
+              echo 'EXISTING_GH_AUTH=unavailable'
+            fi
+          else
+            echo 'EXISTING_GH_AUTH=unavailable'
+          fi
+          echo 'CASHER_STAGING_ACCESS_PREFLIGHT_COMPLETE_NO_MUTATIONS'
+          REMOTE
+          )
+          ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"

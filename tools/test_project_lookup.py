@@ -58,6 +58,17 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(resolve(self.registry, "casher", "production")["database"]["routine_query"]["status"], "not_verified_for_business_queries")
         self.assertEqual(x["authorization"], "none; informational lookup only")
 
+    def test_deployment_route_boundaries(self):
+        for project in ("casher", "cut-salon-rtl-booking"):
+            route = resolve(self.registry, project, "production")["deployment_route"]
+            self.assertEqual(route["status"], "existing_workflow_observed")
+            self.assertEqual(route["approval"], "human_merge_only")
+            self.assertFalse(route["end_to_end_reverified"])
+        self.assertEqual(resolve(self.registry, "casher", "staging")["deployment_route"]["status"], "not_registered_for_target")
+        self.assertEqual(resolve(self.registry, "opal-hotel", "production")["deployment_route"]["status"], "adapter_preparation_incomplete")
+        self.assertEqual(resolve(self.registry, "opal-hotel", "production", "backend")["deployment_route"]["status"], "not_registered_for_target")
+        self.assertEqual(resolve(self.registry, "drvo-erp", "staging")["deployment_route"]["status"], "staging_only_review_required")
+
     def test_all_partial_targets(self):
         for p in self.registry["repositories"]:
             if p["production_mapping"] != "partial":

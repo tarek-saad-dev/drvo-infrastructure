@@ -18,7 +18,7 @@ jobs:
       VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
       VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
     steps:
-      - name: Collect bounded production inventory (read only)
+      - name: Inspect production and fetch fixed reviewed Opal source if absent
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -47,7 +47,7 @@ jobs:
           fi
           echo '=== STORAGE ==='
           df -h /var/www
-          echo '=== OPAL RELEASE PREFLIGHT (READ ONLY) ==='
+          echo '=== OPAL RELEASE PREFLIGHT (SOURCE FETCH ONLY) ==='
           (
           set -euo pipefail
           exec 9>/run/lock/opal-poolside-deploy.lock
@@ -107,6 +107,16 @@ jobs:
             echo 'REVIEWED_TARGET_SOURCE_LOCAL=true'
           else
             echo 'REVIEWED_TARGET_SOURCE_LOCAL=false'
+            # One reviewed Opal revision only; fetch objects without checkout, branch
+            # updates, builds or service changes. Keep the existing deployment lock.
+            test "$(runuser -u opalhotel -- git -C /var/www/opal-hotel rev-parse --show-toplevel)" = /var/www/opal-hotel
+            if timeout 45s runuser -u opalhotel -- env GIT_TERMINAL_PROMPT=0 git -C /var/www/opal-hotel fetch --no-tags --no-recurse-submodules --no-auto-gc --no-write-fetch-head https://github.com/tarek-saad-dev/opal-hotel.git "$target" >/dev/null 2>&1 &&
+               runuser -u opalhotel -- git -C /var/www/opal-hotel cat-file -e "$target^{commit}" 2>/dev/null; then
+              echo 'REVIEWED_TARGET_SOURCE_FETCH=PASS'
+            else
+              echo 'REVIEWED_TARGET_SOURCE_FETCH=FAILED'
+              exit 1
+            fi
           fi
           echo "REVIEWED_TARGET=$target"
           if (( ${#entries[@]} > 2 )); then echo 'NEW_BUILD_RETENTION_GUARD=BLOCKED'; else echo 'NEW_BUILD_RETENTION_GUARD=PASS'; fi

@@ -38,6 +38,11 @@ jobs:
           remote=block(runner,"remote=$(cat <<'REMOTE'","REMOTE")
           for s in (runner,remote):
               subprocess.run(['bash','-n'],input=s,text=True,check=True)
+          assert 'ENVIRONMENT=%s' in remote
+          assert 'drvoerp-*) environment=staging' in remote
+          for service in ('casher.service','cut-client.service','zalina.service','zalina-luxury.service','whatsapp-bot.service','drvowa.service','opal-hotel.service','drvoerp-api.service','drvoerp-web.service'):
+              assert service in remote
+          assert 'REGISTERED_SERVICE_CHECKS_COMPLETE' in remote
           for tag in ('PY','AUDIT'):
               match=re.search(r"<<'"+tag+r"'\n(.*?)\n"+tag+r"\n",remote,re.S)
               assert match
@@ -81,10 +86,31 @@ jobs:
           echo '=== REGISTERED AND DISCOVERED SERVICES ==='
           systemctl list-unit-files --type=service --no-legend --no-pager | awk 'tolower($1) ~ /^(opal|cut|casher|drvo|zalina|whatsapp|hawai|creative)/ {print $1}' | sort -u | head -100
           echo '=== KNOWN ACTIVE RELEASES ==='
-          for unit in opal-hotel.service cut-client.service drvowa.service drvowa-ai-worker.service; do
-            printf '%s\n' "$unit"
-            systemctl show "$unit" -p ActiveState -p WorkingDirectory --no-pager
+          for unit in opal-hotel.service cut-client.service casher.service zalina.service zalina-luxury.service whatsapp-bot.service drvowa.service drvowa-ai-worker.service drvowa-financial-worker.service opal-poolside-queue.service drvoerp-api.service drvoerp-web.service; do
+            case "$unit" in drvoerp-*) environment=staging;; *) environment=production;; esac
+            printf 'SERVICE_CHECK=%s ENVIRONMENT=%s\n' "$unit" "$environment"
+            systemctl show "$unit" -p LoadState -p ActiveState -p SubState -p MainPID -p MemoryCurrent -p TasksCurrent -p NRestarts -p WorkingDirectory --no-pager
           done
+          echo '=== HOST CAPACITY ==='
+          printf 'CPU_CORES=%s\n' "$(getconf _NPROCESSORS_ONLN)"
+          awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ {print}' /proc/meminfo
+          echo '=== REGISTERED LISTENER CHECKS ==='
+          for port in 3000 3002 3100 3300 3310 3400 3418; do
+            if ss -H -ltn "sport = :$port" | grep -q .; then
+              printf 'LISTENER_PORT=%s STATE=present\n' "$port"
+            else
+              printf 'LISTENER_PORT=%s STATE=missing\n' "$port"
+            fi
+          done
+          echo '=== REGISTERED PUBLIC HTTP CHECKS ==='
+          for url in https://ops.cutsaloon.com/ https://cutsaloon.com/ https://app.drvotech.com/ https://zalinaarabianvillage.com/ https://zalinaluxuryhotelcamp.com/; do
+            if code=$(curl --silent --max-time 8 --output /dev/null --write-out '%{http_code}' "$url"); then
+              printf 'HTTP_PROBE=%s STATUS=%s\n' "$url" "$code"
+            else
+              printf 'HTTP_PROBE=%s STATUS=transport_error\n' "$url"
+            fi
+          done
+          echo 'REGISTERED_SERVICE_CHECKS_COMPLETE'
           echo '=== OPAL RELEASE DIRECTORIES ==='
           if test -d /var/www/opal-releases; then
             find /var/www/opal-releases -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | awk '/^[0-9a-f]+$/ && length($0)==40' | sort

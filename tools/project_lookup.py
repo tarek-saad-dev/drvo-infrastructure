@@ -112,6 +112,11 @@ def resolve(registry, name, environment, component="app"):
         if result["database"]:
             result["database"]["credential_reference"] = None
         result["direct_database_access"] = "unverified; resolve owning repository separately"
+    route = p.get("deployment_route")
+    if route and route.get("environment") == environment and route.get("component") == component:
+        result["deployment_route"] = route
+    else:
+        result["deployment_route"] = {"status": "not_registered_for_target"}
     if environment == "production" and component == "app" and app.get("backend"):
         result["backend_available"] = True
     return result

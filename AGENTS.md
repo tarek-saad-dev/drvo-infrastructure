@@ -22,3 +22,6 @@ Applies to every DRVO repository, AI agent, CI/CD workflow, server and deploymen
 ## Reporting and accountability
 - Record project, approved action, actor/workflow run, exact SHA, start/end, exit status, before/after storage, health and rollback result. Keep bounded log retention. Redact credentials, tokens, cookies, guest/customer data, booking references and payment URLs; do not dump process environments or config files.
 - Report completed work separately from planned work and unresolved blockers. Never claim deployment, cleanup or restore succeeded without evidence. Stop on unexpected state, failed checks, ambiguity or resource pressure.
+
+## Agent entry point and operation requests
+Read `docs/AGENT_OPERATIONS.md` for the fixed owner-authorized read-only inventory request and project deployment-route lookup. Use the existing deployment workflow only when the exact project instructions and approval requirements permit it. Do not turn a comment, registry entry or technical access into production deployment authority. Unverified targets remain blocked.

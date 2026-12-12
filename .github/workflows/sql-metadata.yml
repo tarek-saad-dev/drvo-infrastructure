@@ -41,6 +41,12 @@ jobs:
           assert "SERVERPROPERTY('InstanceDefaultLogPath')" in remote
           assert 'SQLSERVER_INSTANCE_PREFLIGHT=COMPLETE_NO_CREATION' in remote
           assert 'SQL_SERVER_PASSWORD' not in remote
+          assert 'candidate=drvo_stg_erp_create_probe' in remote
+          assert 'sys.master_files' in remote
+          assert 'CANDIDATE_PREFLIGHT=COMPLETE_NO_CREATION' in remote
+          assert '2112 * 1048576' in remote
+          assert "github.event.comment.body == 'drvo db sqlserver candidate-preflight'" in job
+          assert 'if [[ "$candidate_check" == yes ]]; then' in remote
           print('SQLSERVER_PREFLIGHT_SYNTAX_AND_SCOPE=PASS')
           CHECK
   verify:
@@ -57,7 +63,8 @@ jobs:
       github.event.comment.author_association == 'OWNER' &&
       github.actor == 'tarek-saad-dev' &&
       github.event.comment.user.login == 'tarek-saad-dev' &&
-      github.event.comment.body == 'drvo db sqlserver create-preflight'))
+      (github.event.comment.body == 'drvo db sqlserver create-preflight' ||
+      github.event.comment.body == 'drvo db sqlserver candidate-preflight')))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:
@@ -72,6 +79,7 @@ jobs:
           SQL_SERVER_PORT: ${{ secrets.SQL_SERVER_PORT }}
           SQL_SERVER_USER: ${{ secrets.SQL_SERVER_USER }}
           SQL_SERVER_PASSWORD: ${{ secrets.SQL_SERVER_PASSWORD }}
+          CANDIDATE_CHECK: ${{ github.event_name == 'issue_comment' && github.event.comment.body == 'drvo db sqlserver candidate-preflight' && 'yes' || 'no' }}
         run: |
           set -Eeuo pipefail
           : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
@@ -94,6 +102,8 @@ jobs:
           IFS= read -r SQLCMDPASSWORD
           test -n "$SQLCMDPASSWORD"
           export SQLCMDPASSWORD
+          IFS= read -r candidate_check
+          [[ "$candidate_check" == yes || "$candidate_check" == no ]]
           trap 'unset SQLCMDPASSWORD' EXIT
           client=$(command -v sqlcmd || true)
           if [[ -z "$client" ]]; then
@@ -120,10 +130,45 @@ jobs:
           report_capacity DATA "SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultDataPath'));"
           report_capacity LOG "SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultLogPath'));"
           echo 'SQLSERVER_INSTANCE_PREFLIGHT=COMPLETE_NO_CREATION'
+          if [[ "$candidate_check" == yes ]]; then
+          # Fixed, hypothetical DRVO ERP staging rehearsal only. This is not an approved CREATE.
+          candidate=drvo_stg_erp_create_probe
+          test "$(sql_metadata "SELECT COUNT(*) FROM sys.databases WHERE name=N'DRVO_ERP_STAGING' AND state=0;")" = 1
+          echo 'STAGING_DATABASE_ONLINE=PASS'
+          test "$(sql_metadata "SELECT COUNT(*) FROM sys.databases WHERE LOWER(name)=N'drvo_stg_erp_create_probe';")" = 0
+          echo 'CANDIDATE_NAME_ABSENT=PASS'
+          data_dir="$(sql_metadata "SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultDataPath'));")"
+          log_dir="$(sql_metadata "SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultLogPath'));")"
+          # Never accept caller-supplied SQL, identifiers or paths. Restrict even engine-reported paths.
+          data_dir="${data_dir%/}"
+          log_dir="${log_dir%/}"
+          for directory in "$data_dir" "$log_dir"; do
+            [[ "$directory" =~ ^/[A-Za-z0-9_./-]{1,180}$ ]] || exit 1
+            [[ "$(realpath -e -- "$directory" 2>/dev/null)" == "$directory" ]] || exit 1
+            runuser -u mssql -- test -w "$directory" || exit 1
+            runuser -u mssql -- test -x "$directory" || exit 1
+            free="$(df -PB1 -- "$directory" 2>/dev/null | awk 'NR==2{print $4}')"
+            [[ "$free" =~ ^[0-9]{1,18}$ ]] || exit 1
+            # 64 MiB proposed file budget plus conservative 2048 MiB free-space floor.
+            (( free >= 2112 * 1048576 )) || { echo 'CANDIDATE_CAPACITY_BLOCKED'; exit 1; }
+          done
+          echo 'CANDIDATE_DIRECTORY_ACCESS=PASS'
+          data_file="$data_dir/$candidate.mdf"
+          log_file="$log_dir/${candidate}_log.ldf"
+          for file in "$data_file" "$log_file"; do
+            [[ ! -e "$file" && ! -L "$file" ]] || { echo 'CANDIDATE_FILE_COLLISION'; exit 1; }
+          done
+          test "$(sql_metadata "SELECT COUNT(*) FROM sys.master_files WHERE LOWER(physical_name) IN (LOWER(N'$data_file'),LOWER(N'$log_file'));")" = 0
+          echo 'CANDIDATE_FILE_ABSENCE=PASS'
+          echo 'CANDIDATE_STORAGE_FLOOR=PASS'
+          echo 'CANDIDATE_BUDGET_MIB=64'
+          echo 'CANDIDATE_PREFLIGHT=COMPLETE_NO_CREATION'
+          fi
           unset SQLCMDPASSWORD
           REMOTE
           )
-          printf '%s\n' "$SQL_SERVER_PASSWORD" | ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+          [[ "$CANDIDATE_CHECK" == yes || "$CANDIDATE_CHECK" == no ]]
+          printf '%s\n%s\n' "$SQL_SERVER_PASSWORD" "$CANDIDATE_CHECK" | ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
             -o ConnectTimeout=10 -i "$tmp/key" \
             "drvo-automation@$VPS_HOST" "admin $remote"

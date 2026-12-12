@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 
 from execution_gateway import (BASE, REPOSITORY, WORKFLOW, WORKFLOW_PATH, GatewayError,
-                               Receipts, dispatch, track, request_id, GitHubTransport)
+                               Receipts, dispatch, track, request_id, GitHubTransport, reconcile)
 
 SHA = "a"*40
 
@@ -18,6 +18,7 @@ class FakeTransport:
                     "head_sha": SHA, "head_branch": "main", "event": "workflow_dispatch",
                     "path": WORKFLOW_PATH + "@main", "display_title": "DRVO gateway " + request_id(SHA),
                     "status": "completed", "conclusion": "success"}
+        self.search = {"total_count": 1, "workflow_runs": [self.run.copy()]}
         self.jobs = {"total_count": 1, "jobs": [{"id": 456, "run_id": 123, "conclusion": "failure",
                       "steps": [{"number": 2, "conclusion": "failure"}]}]}
 
@@ -31,6 +32,8 @@ class FakeTransport:
             if isinstance(self.response, Exception):
                 raise self.response
             return self.response
+        if path == BASE + "/actions/workflows/" + WORKFLOW + "/runs?event=workflow_dispatch&branch=main&head_sha=" + SHA + "&per_page=100":
+            return 200, self.search
         if path == BASE + "/actions/runs/123":
             return 200, self.run
         if path == BASE + "/actions/runs/123/jobs?per_page=100":
@@ -134,6 +137,43 @@ class GatewayTests(unittest.TestCase):
         ):
             with self.subTest(path=path), self.assertRaises(GatewayError):
                 client.call(method, path)
+
+    def test_reconcile_unknown_receipt_without_second_post(self):
+        self.transport.response = (204, None)
+        dispatch(self.transport, self.receipts, SHA)
+        result = reconcile(self.transport, self.receipts, SHA)
+        self.assertEqual(result["run_id"], 123)
+        self.assertEqual(result["state"], "VERIFYING")
+        self.assertEqual(self.receipts.get(request_id(SHA))["state"], "SUBMITTED")
+        self.assertEqual(len(self.transport.posts), 1)
+        self.assertEqual(dispatch(self.transport, self.receipts, SHA)["run_id"], 123)
+
+    def test_reconcile_blocks_missing_ambiguous_and_incomplete_results(self):
+        self.transport.response = GatewayError("lost response")
+        dispatch(self.transport, self.receipts, SHA)
+        for search, reason in (
+            ({"total_count": 0, "workflow_runs": []}, "RUN_NOT_FOUND"),
+            ({"total_count": 1, "workflow_runs": [{**self.transport.run, "display_title": "wrong"}]}, "RUN_NOT_FOUND"),
+            ({"total_count": 2, "workflow_runs": [self.transport.run, {**self.transport.run, "id": 124}]}, "MULTIPLE_MATCHING_RUNS"),
+            ({"total_count": 101, "workflow_runs": [self.transport.run]}, "RUN_SEARCH_INCOMPLETE"),
+        ):
+            with self.subTest(reason=reason):
+                self.transport.search = search
+                result = reconcile(self.transport, self.receipts, SHA)
+                self.assertEqual(result["reason"], reason)
+                self.assertFalse(result["retry_allowed"])
+                self.assertIsNone(self.receipts.get(request_id(SHA))["run_id"])
+        self.assertEqual(len(self.transport.posts), 1)
+
+    def test_reconcile_requires_existing_receipt_and_confirmed_identity(self):
+        with self.assertRaises(GatewayError):
+            reconcile(self.transport, self.receipts, SHA)
+        self.receipts.reserve(request_id(SHA), SHA)
+        self.transport.run["head_sha"] = "b"*40
+        result = reconcile(self.transport, self.receipts, SHA)
+        self.assertEqual(result["reason"], "RUN_IDENTITY_MISMATCH")
+        self.assertIsNone(self.receipts.get(request_id(SHA))["run_id"])
+        self.assertEqual(self.transport.posts, [])
 
     def test_invalid_sha_and_receipt_reservation(self):
         for sha in ("main", "a"*39, "A"*40, "../main"):

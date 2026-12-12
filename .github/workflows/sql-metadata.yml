@@ -1,16 +1,63 @@
 name: DRVO SQL Server metadata verification
 on:
   workflow_dispatch:
+  issue_comment:
+    types: [created]
+  pull_request:
+    paths: ['.github/workflows/sql-metadata.yml']
   push:
     branches: [main]
     paths: ['.github/workflows/sql-metadata.yml']
 permissions: {}
-concurrency:
-  group: drvo-production-admin
-  cancel-in-progress: false
 jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate read-only SQL preflight without server access
+        shell: bash
+        run: |
+          python3 - <<'CHECK'
+          from pathlib import Path
+          import subprocess
+          s=Path('.github/workflows/sql-metadata.yml').read_text()
+          job=s.split('\n  verify:\n',1)[1]
+          body=job.split('        run: |\n',1)[1]
+          runner='\n'.join(l[10:] for l in body.splitlines())+'\n'
+          remote=runner.split("<<'REMOTE'\n",1)[1].split('\nREMOTE\n',1)[0]+'\n'
+          for script in (runner,remote):
+              subprocess.run(['bash','-n'], input=script,text=True,check=True)
+          for marker in ('github.event.issue.number == 35', "!github.event.issue.pull_request", "github.event.issue.state == 'open'", "github.event.comment.author_association == 'OWNER'", "github.actor == 'tarek-saad-dev'", "github.event.comment.user.login == 'tarek-saad-dev'", "github.event.comment.body == 'drvo db sqlserver create-preflight'"):
+              assert marker in job
+          for statement in ('CREATE DATABASE ', 'DROP DATABASE ', 'ALTER DATABASE ', 'CREATE LOGIN ', 'GRANT ', 'RESTORE DATABASE ', 'BACKUP DATABASE '):
+              assert statement not in remote.upper()
+          assert "SERVERPROPERTY('InstanceDefaultDataPath')" in remote
+          assert "SERVERPROPERTY('InstanceDefaultLogPath')" in remote
+          assert 'SQLSERVER_INSTANCE_PREFLIGHT=COMPLETE_NO_CREATION' in remote
+          assert 'SQL_SERVER_PASSWORD' not in remote
+          print('SQLSERVER_PREFLIGHT_SYNTAX_AND_SCOPE=PASS')
+          CHECK
   verify:
-    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'push' ||
+      (github.event_name == 'issue_comment' &&
+      github.event.issue.number == 35 && !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo db sqlserver create-preflight'))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:
@@ -56,6 +103,37 @@ jobs:
           fi
           test -n "$client"
           "$client" -S 127.0.0.1,1433 -U sa -C -b -l 8 -t 15 -h -1 -W -Q "SET NOCOUNT ON; SELECT N'SQL_CONNECTION_VERIFIED'; SELECT N'DATABASE=' + name FROM sys.databases WHERE database_id > 4 AND state = 0 ORDER BY name; SELECT N'last132_BASE_TABLE_COUNT=' + CONVERT(nvarchar(20),COUNT_BIG(*)) FROM [last132].sys.tables WHERE is_ms_shipped=0; SELECT N'DRVOWA_BASE_TABLE_COUNT=' + CONVERT(nvarchar(20),COUNT_BIG(*)) FROM [DRVOWA].sys.tables WHERE is_ms_shipped=0; SELECT N'last132_agent_BASE_TABLE_COUNT=' + CONVERT(nvarchar(20),COUNT_BIG(*)) FROM [last132_agent].sys.tables WHERE is_ms_shipped=0; SELECT N'DRVO_ERP_STAGING_BASE_TABLE_COUNT=' + CONVERT(nvarchar(20),COUNT_BIG(*)) FROM [DRVO_ERP_STAGING].sys.tables WHERE is_ms_shipped=0;"
+          # Fixed server-level metadata only. No candidate name or arbitrary SQL is accepted.
+          sql_metadata() {
+            timeout 20s "$client" -S 127.0.0.1,1433 -U sa -d master -C -b -l 5 -t 12 -h -1 -W -x -Q "SET NOCOUNT ON; $1"
+          }
+          sql_metadata "SELECT N'SQLSERVER_ENGINE_EDITION='+CONVERT(nvarchar(12),SERVERPROPERTY('EngineEdition')); SELECT N'SQLSERVER_PRODUCT_MAJOR='+CONVERT(nvarchar(12),SERVERPROPERTY('ProductMajorVersion')); SELECT N'SQLSERVER_ADMIN_CREATE_CAPABILITY='+CONVERT(nvarchar(1),COALESCE(HAS_PERMS_BY_NAME(NULL,NULL,'CREATE ANY DATABASE'),0)); SELECT N'SQLSERVER_USER_DATABASE_COUNT='+CONVERT(nvarchar(20),COUNT_BIG(*)) FROM sys.databases WHERE database_id>4;"
+          # Determine available bytes for the actual configured default directories, never log paths.
+          report_capacity() {
+            local kind="$1" query="$2" directory bytes
+            directory="$(sql_metadata "$query" 2>/dev/null)" || { echo 'SQLSERVER_DEFAULT_PATH_REVIEW_REQUIRED'; return 1; }
+            [[ "$directory" == /* && "$directory" != *
+          )
+          printf '%s\n' "$SQL_SERVER_PASSWORD" | ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"
+          unset SQL_SERVER_PASSWORD
+\n'* && "$directory" != *
+          )
+          printf '%s\n' "$SQL_SERVER_PASSWORD" | ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"
+          unset SQL_SERVER_PASSWORD
+\r'* && -d "$directory" ]] || { echo 'SQLSERVER_DEFAULT_PATH_REVIEW_REQUIRED'; return 1; }
+            bytes="$(df -PB1 -- "$directory" 2>/dev/null | awk 'NR==2 {print $4}')" || return 1
+            [[ "$bytes" =~ ^[0-9]{1,18}$ ]] || { echo 'SQLSERVER_CAPACITY_REVIEW_REQUIRED'; return 1; }
+            printf 'SQLSERVER_%s_AVAILABLE_MIB=%s\n' "$kind" "$((bytes / 1048576))"
+          }
+          report_capacity DATA "SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultDataPath'));"
+          report_capacity LOG "SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultLogPath'));"
+          echo 'SQLSERVER_INSTANCE_PREFLIGHT=COMPLETE_NO_CREATION'
           unset SQLCMDPASSWORD
           REMOTE
           )

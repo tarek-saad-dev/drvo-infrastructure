@@ -51,7 +51,7 @@ sql() {
       -S 127.0.0.1 -U "$login" -d "$database" -C -b -l 5 -t 60 -h -1 -W -r 1
 }
 admin() { sql sa "$password" "$1"; }
-reader() { sql drvo_fixture_reader "$reader_password" drvo_fixture; }
+reader() { sql drvo_stg_fixture_reader "$reader_password" drvo_stg_fixture; }
 # Cap the entire readiness phase; preserve diagnostic evidence on failure.
 ready=false
 deadline=$((SECONDS + 150))
@@ -88,24 +88,24 @@ else
   [[ "$?" == 73 ]]
 fi
 echo 'CREATE_DUPLICATE_REFUSAL=PASS'
-admin drvo_fixture <<'SQL'
+admin drvo_stg_fixture <<'SQL'
 CREATE TABLE dbo.migration_history(version INT PRIMARY KEY);
 CREATE TABLE dbo.items(id INT PRIMARY KEY, label NVARCHAR(64) NOT NULL);
 INSERT dbo.items VALUES(1,N'fixture-only');
 SQL
-[[ "$(admin master <<< "SELECT COUNT(*) FROM sys.databases WHERE name=N'drvo_fixture' AND state_desc=N'ONLINE';")" == 1 ]]
+[[ "$(admin master <<< "SELECT COUNT(*) FROM sys.databases WHERE name=N'drvo_stg_fixture' AND state_desc=N'ONLINE';")" == 1 ]]
 echo 'DATABASE_CREATE=PASS'
 # A real backup of the fixture, taken before any migration.
 admin master <<'SQL'
-BACKUP DATABASE drvo_fixture TO DISK='/var/opt/mssql/data/drvo_fixture_pre.bak' WITH COPY_ONLY, CHECKSUM, INIT;
-RESTORE VERIFYONLY FROM DISK='/var/opt/mssql/data/drvo_fixture_pre.bak' WITH CHECKSUM;
+BACKUP DATABASE drvo_stg_fixture TO DISK='/var/opt/mssql/data/drvo_stg_fixture_pre.bak' WITH COPY_ONLY, CHECKSUM, INIT;
+RESTORE VERIFYONLY FROM DISK='/var/opt/mssql/data/drvo_stg_fixture_pre.bak' WITH CHECKSUM;
 SQL
 echo 'FIXTURE_BACKUP_VERIFY=PASS'
-[[ "$(admin drvo_fixture <<< 'SELECT COUNT(*) FROM dbo.migration_history WHERE version=1;')" == 0 ]]
-[[ "$(admin drvo_fixture <<< "SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.items') AND name=N'quantity';")" == 0 ]]
+[[ "$(admin drvo_stg_fixture <<< 'SELECT COUNT(*) FROM dbo.migration_history WHERE version=1;')" == 0 ]]
+[[ "$(admin drvo_stg_fixture <<< "SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.items') AND name=N'quantity';")" == 0 ]]
 echo 'MIGRATION_PLAN=PASS'
 apply_migration() {
-  admin drvo_fixture <<'SQL'
+  admin drvo_stg_fixture <<'SQL'
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;
 IF NOT EXISTS(SELECT 1 FROM dbo.migration_history WHERE version=1)
@@ -119,16 +119,16 @@ COMMIT TRANSACTION;
 SQL
 }
 [[ "$(apply_migration)" == applied ]]
-[[ "$(admin drvo_fixture <<< 'SELECT quantity FROM dbo.items WHERE id=1;')" == 1 ]]
+[[ "$(admin drvo_stg_fixture <<< 'SELECT quantity FROM dbo.items WHERE id=1;')" == 1 ]]
 [[ "$(apply_migration)" == skipped ]]
-[[ "$(admin drvo_fixture <<< 'SELECT COUNT(*) FROM dbo.migration_history WHERE version=1;')" == 1 ]]
+[[ "$(admin drvo_stg_fixture <<< 'SELECT COUNT(*) FROM dbo.migration_history WHERE version=1;')" == 1 ]]
 echo 'MIGRATION_APPLY_AND_REPEAT=PASS'
 admin master <<SQL
-CREATE LOGIN drvo_fixture_reader WITH PASSWORD='$reader_password', DEFAULT_DATABASE=drvo_fixture, CHECK_POLICY=ON;
+CREATE LOGIN drvo_stg_fixture_reader WITH PASSWORD='$reader_password', DEFAULT_DATABASE=drvo_stg_fixture, CHECK_POLICY=ON;
 SQL
-admin drvo_fixture <<'SQL'
-CREATE USER drvo_fixture_reader FOR LOGIN drvo_fixture_reader;
-GRANT SELECT ON OBJECT::dbo.items(quantity) TO drvo_fixture_reader;
+admin drvo_stg_fixture <<'SQL'
+CREATE USER drvo_stg_fixture_reader FOR LOGIN drvo_stg_fixture_reader;
+GRANT SELECT ON OBJECT::dbo.items(quantity) TO drvo_stg_fixture_reader;
 SQL
 [[ "$(reader <<< 'SELECT SUM(quantity) FROM dbo.items;')" == 1 ]]
 if reader <<< 'UPDATE dbo.items SET quantity=99 WHERE id=1;' >/dev/null 2>&1; then exit 1; fi
@@ -137,19 +137,19 @@ if reader <<< 'SELECT version FROM dbo.migration_history;' >/dev/null 2>&1; then
 echo 'SCOPED_READ_AND_WRITE_DENIAL=PASS'
 # Restore to a DIFFERENT database; never overwrite even the migrated fixture.
 admin master <<'SQL'
-RESTORE DATABASE drvo_fixture_recovered FROM DISK='/var/opt/mssql/data/drvo_fixture_pre.bak'
- WITH MOVE 'drvo_fixture_data' TO '/var/opt/mssql/data/drvo_fixture_recovered.mdf',
- MOVE 'drvo_fixture_log' TO '/var/opt/mssql/data/drvo_fixture_recovered_log.ldf',
+RESTORE DATABASE drvo_stg_fixture_recovered FROM DISK='/var/opt/mssql/data/drvo_stg_fixture_pre.bak'
+ WITH MOVE 'drvo_stg_fixture_data' TO '/var/opt/mssql/data/drvo_stg_fixture_recovered.mdf',
+ MOVE 'drvo_stg_fixture_log' TO '/var/opt/mssql/data/drvo_stg_fixture_recovered_log.ldf',
  CHECKSUM, RECOVERY;
 SQL
-[[ "$(admin drvo_fixture_recovered <<< 'SELECT label FROM dbo.items WHERE id=1;')" == fixture-only ]]
-[[ "$(admin drvo_fixture_recovered <<< 'SELECT COUNT(*) FROM dbo.migration_history;')" == 0 ]]
-[[ "$(admin drvo_fixture_recovered <<< "SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.items') AND name=N'quantity';")" == 0 ]]
-[[ "$(admin drvo_fixture <<< 'SELECT quantity FROM dbo.items WHERE id=1;')" == 1 ]]
-if reader <<< 'SELECT label FROM drvo_fixture_recovered.dbo.items;' >/dev/null 2>&1; then exit 1; fi
+[[ "$(admin drvo_stg_fixture_recovered <<< 'SELECT label FROM dbo.items WHERE id=1;')" == fixture-only ]]
+[[ "$(admin drvo_stg_fixture_recovered <<< 'SELECT COUNT(*) FROM dbo.migration_history;')" == 0 ]]
+[[ "$(admin drvo_stg_fixture_recovered <<< "SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.items') AND name=N'quantity';")" == 0 ]]
+[[ "$(admin drvo_stg_fixture <<< 'SELECT quantity FROM dbo.items WHERE id=1;')" == 1 ]]
+if reader <<< 'SELECT label FROM drvo_stg_fixture_recovered.dbo.items;' >/dev/null 2>&1; then exit 1; fi
 echo 'FIXTURE_RESTORE_AND_DATABASE_ISOLATION=PASS'
 # Reverse only the known fixture change; actual backup restore has been tested independently.
-admin drvo_fixture <<'SQL'
+admin drvo_stg_fixture <<'SQL'
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;
 ALTER TABLE dbo.items DROP CONSTRAINT DF_fixture_quantity;
@@ -157,7 +157,7 @@ ALTER TABLE dbo.items DROP COLUMN quantity;
 DELETE dbo.migration_history WHERE version=1;
 COMMIT TRANSACTION;
 SQL
-[[ "$(admin drvo_fixture <<< 'SELECT label FROM dbo.items WHERE id=1;')" == fixture-only ]]
-[[ "$(admin drvo_fixture <<< 'SELECT COUNT(*) FROM dbo.migration_history;')" == 0 ]]
+[[ "$(admin drvo_stg_fixture <<< 'SELECT label FROM dbo.items WHERE id=1;')" == fixture-only ]]
+[[ "$(admin drvo_stg_fixture <<< 'SELECT COUNT(*) FROM dbo.migration_history;')" == 0 ]]
 echo 'FIXTURE_MIGRATION_REVERSE=PASS'
 echo 'SQLSERVER_LIFECYCLE_ACCEPTANCE=PASS'

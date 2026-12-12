@@ -1,16 +1,70 @@
 name: DRVO MySQL verification
 on:
   workflow_dispatch:
+  issue_comment:
+    types: [created]
+  pull_request:
+    paths: ['.github/workflows/opal-mysql.yml']
   push:
     branches: [main]
     paths: ['.github/workflows/opal-mysql.yml']
 permissions: {}
-concurrency:
-  group: drvo-production-admin
-  cancel-in-progress: false
 jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate metadata preflight without server access
+        shell: bash
+        run: |
+          python3 - <<'CHECK'
+          import subprocess
+          from pathlib import Path
+          text=Path('.github/workflows/opal-mysql.yml').read_text()
+          job=text.split('\n  verify:\n',1)[1]
+          body=job.split('        run: |\n',1)[1]
+          runner='\n'.join(l[10:] for l in body.splitlines())+'\n'
+          remote=runner.split("<<'REMOTE'\n",1)[1].split('\nREMOTE\n',1)[0]+'\n'
+          for script in (runner,remote):
+              subprocess.run(['bash','-n'],input=script,text=True,check=True)
+          blocks=remote.split("<<'PHP'\n")[1:]
+          assert len(blocks)==2
+          for block in blocks:
+              php=block.split('\nPHP\n',1)[0]+'\n'
+              subprocess.run(['php','-l'],input=php,text=True,check=True)
+          assert "github.event.comment.body == 'drvo db mysql create-preflight'" in job
+          assert "github.event.comment.user.login == 'tarek-saad-dev'" in job
+          assert "github.event.comment.author_association == 'OWNER'" in job
+          assert "github.event.issue.number == 35" in job
+          assert "!github.event.issue.pull_request" in job
+          assert "github.event.issue.state == 'open'" in job
+          assert 'MYSQL_INSTANCE_PREFLIGHT=COMPLETE_NO_CREATION' in remote
+          assert 'MYSQL_ADMIN_CREATE_CAPABILITY=NOT_VERIFIED' in remote
+          for forbidden in ('CREATE DATABASE ', 'DROP DATABASE ', 'ALTER DATABASE ', 'CREATE USER ', 'GRANT ', 'DELETE FROM ', 'UPDATE ', 'INSERT INTO '):
+              assert forbidden not in remote.upper()
+          print('MYSQL_PREFLIGHT_SYNTAX_AND_SCOPE=PASS')
+          CHECK
   verify:
-    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'push' ||
+      (github.event_name == 'issue_comment' &&
+      github.event.issue.number == 35 && !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo db mysql create-preflight'))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:
@@ -34,7 +88,7 @@ jobs:
           remote=$(cat <<'REMOTE'
           set -Eeuo pipefail
           cd /home/opalpoolside-api/releases/opal-poolside-backend
-          timeout 25s runuser -u opalpoolside-api -- /usr/bin/php8.5 -d display_errors=0 -d log_errors=0 <<'PHP'
+          opal_result=$(timeout 25s runuser -u opalpoolside-api -- /usr/bin/php8.5 -d display_errors=0 -d log_errors=0 <<'PHP'
           <?php
           try {
               require getcwd().'/vendor/autoload.php';
@@ -52,11 +106,20 @@ jobs:
               if ($pdo->query('SELECT DATABASE()')->fetchColumn() !== 'opal-poolside') throw new RuntimeException('Unexpected active database');
               $count = $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'")->fetchColumn();
               echo "OPAL_MYSQL_CONNECTION_VERIFIED\nBASE_TABLE_COUNT=".(int)$count."\n";
+              $meta = $pdo->query("SELECT @@version AS version, @@datadir AS datadir")->fetch(PDO::FETCH_ASSOC);
+              if (!is_array($meta) || !preg_match('/^([0-9]+)\.([0-9]+)/D', (string)$meta['version'], $version)) throw new RuntimeException('Unexpected server version');
+              $family = stripos((string)$meta['version'], 'MariaDB') !== false ? 'MariaDB' : 'MySQL-compatible';
+              $local = ($socket !== '' || in_array($host, ['127.0.0.1', 'localhost', '::1'], true));
+              $standard = $local && rtrim((string)$meta['datadir'], '/') === '/var/lib/mysql';
+              echo "OPAL_MYSQL_FAMILY=".$family."\nOPAL_MYSQL_VERSION=".$version[1].'.'.$version[2]."\n";
+              echo "OPAL_MYSQL_STANDARD_LOCAL_STORAGE=".($standard ? 'yes' : 'no')."\n";
           } catch (Throwable $e) {
               fwrite(STDERR, "OPAL_MYSQL_VERIFICATION_FAILED (details suppressed)\n");
               exit(1);
           }
           PHP
+          )
+          printf '%s\n' "$opal_result"
           echo '=== ZALINA MYSQL ==='
           ZROOT=/home/zalina/releases/automatic-qr-checkin-8f63a55
           test "$(realpath -e "$ZROOT")" = "$ZROOT"
@@ -66,7 +129,7 @@ jobs:
           test "$(id -u zalina)" != 0
           runuser -u zalina -- test -r "$ZROOT/.env"
           cd "$ZROOT"
-          timeout 25s runuser -u zalina -- /usr/bin/php8.5 -d display_errors=0 -d log_errors=0 <<'PHP'
+          zalina_result=$(timeout 25s runuser -u zalina -- /usr/bin/php8.5 -d display_errors=0 -d log_errors=0 <<'PHP'
           <?php
           try {
               require getcwd().'/vendor/autoload.php';
@@ -84,11 +147,32 @@ jobs:
               if ($pdo->query('SELECT DATABASE()')->fetchColumn() !== 'zalina') throw new RuntimeException('Unexpected active database');
               $count = $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'")->fetchColumn();
               echo "ZALINA_MYSQL_CONNECTION_VERIFIED\nZALINA_BASE_TABLE_COUNT=".(int)$count."\n";
+              $meta = $pdo->query("SELECT @@version AS version, @@datadir AS datadir")->fetch(PDO::FETCH_ASSOC);
+              if (!is_array($meta) || !preg_match('/^([0-9]+)\.([0-9]+)/D', (string)$meta['version'], $version)) throw new RuntimeException('Unexpected server version');
+              $family = stripos((string)$meta['version'], 'MariaDB') !== false ? 'MariaDB' : 'MySQL-compatible';
+              $local = ($socket !== '' || in_array($host, ['127.0.0.1', 'localhost', '::1'], true));
+              $standard = $local && rtrim((string)$meta['datadir'], '/') === '/var/lib/mysql';
+              echo "ZALINA_MYSQL_FAMILY=".$family."\nZALINA_MYSQL_VERSION=".$version[1].'.'.$version[2]."\n";
+              echo "ZALINA_MYSQL_STANDARD_LOCAL_STORAGE=".($standard ? 'yes' : 'no')."\n";
           } catch (Throwable $e) {
               fwrite(STDERR, "ZALINA_MYSQL_VERIFICATION_FAILED (details suppressed)\n");
               exit(1);
           }
           PHP
+          )
+          printf '%s\n' "$zalina_result"
+          # Do not infer global database visibility or creation rights from application grants.
+          echo 'MYSQL_ADMIN_CREATE_CAPABILITY=NOT_VERIFIED'
+          if grep -Fxq 'OPAL_MYSQL_STANDARD_LOCAL_STORAGE=yes' <<< "$opal_result" &&
+             grep -Fxq 'ZALINA_MYSQL_STANDARD_LOCAL_STORAGE=yes' <<< "$zalina_result" &&
+             [[ -d /var/lib/mysql && "$(realpath -e /var/lib/mysql)" == /var/lib/mysql ]]; then
+            bytes=$(df -PB1 -- /var/lib/mysql 2>/dev/null | awk 'NR==2 {print $4}')
+            [[ "$bytes" =~ ^[0-9]{1,18}$ ]] || { echo 'MYSQL_CAPACITY_REVIEW_REQUIRED'; exit 1; }
+            printf 'MYSQL_DATA_AVAILABLE_MIB=%s\n' "$((bytes / 1048576))"
+          else
+            echo 'MYSQL_DATA_AVAILABLE_MIB=NOT_VERIFIED'
+          fi
+          echo 'MYSQL_INSTANCE_PREFLIGHT=COMPLETE_NO_CREATION'
           REMOTE
           )
           ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \

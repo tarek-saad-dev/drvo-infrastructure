@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 
 from execution_gateway import (BASE, REPOSITORY, WORKFLOW, WORKFLOW_PATH, GatewayError,
-                               Receipts, dispatch, track, request_id)
+                               Receipts, dispatch, track, request_id, GitHubTransport)
 
 SHA = "a"*40
 
@@ -16,7 +16,10 @@ class FakeTransport:
         self.response = (200, {"workflow_run_id": 123})
         self.run = {"id": 123, "repository": {"full_name": REPOSITORY},
                     "head_sha": SHA, "head_branch": "main", "event": "workflow_dispatch",
-                    "path": WORKFLOW_PATH, "status": "completed", "conclusion": "success"}
+                    "path": WORKFLOW_PATH + "@main", "display_title": "DRVO gateway " + request_id(SHA),
+                    "status": "completed", "conclusion": "success"}
+        self.jobs = {"total_count": 1, "jobs": [{"id": 456, "run_id": 123, "conclusion": "failure",
+                      "steps": [{"number": 2, "conclusion": "failure"}]}]}
 
     def call(self, method, path, payload=None):
         self.calls.append((method, path, payload))
@@ -30,6 +33,10 @@ class FakeTransport:
             return self.response
         if path == BASE + "/actions/runs/123":
             return 200, self.run
+        if path == BASE + "/actions/runs/123/jobs?per_page=100":
+            if isinstance(self.jobs, Exception):
+                raise self.jobs
+            return 200, self.jobs
         raise AssertionError("Unexpected endpoint")
 
     @property
@@ -94,11 +101,39 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(track(self.transport, self.receipts, SHA)["state"], expected)
         for field, wrong in (("head_sha", "b"*40), ("head_branch", "other"),
                              ("event", "push"), ("path", ".github/workflows/other.yml"),
+                             ("display_title", "DRVO gateway wrong-request"),
                              ("repository", {"full_name": "other/repo"})):
             original = self.transport.run[field]
             self.transport.run[field] = wrong
             self.assertEqual(track(self.transport, self.receipts, SHA)["reason"], "RUN_IDENTITY_MISMATCH")
             self.transport.run[field] = original
+
+    def test_failed_without_steps_is_blocked_and_not_retried(self):
+        dispatch(self.transport, self.receipts, SHA)
+        self.transport.run.update(status="completed", conclusion="failure")
+        result = track(self.transport, self.receipts, SHA)
+        self.assertEqual(result["state"], "FAILED")
+        self.assertEqual(result["failed_steps"], [{"job_id": 456, "step_number": 2, "conclusion": "failure"}])
+        self.assertFalse(result["retry_allowed"])
+        self.transport.jobs["jobs"][0]["steps"] = None
+        result = track(self.transport, self.receipts, SHA)
+        self.assertEqual(result["state"], "BLOCKED")
+        self.assertEqual(result["reason"], "FAILED_WITHOUT_STEP_EVIDENCE")
+        self.transport.jobs = GatewayError("unavailable")
+        self.assertEqual(track(self.transport, self.receipts, SHA)["reason"], "JOB_METADATA_UNAVAILABLE")
+        self.assertEqual(len(self.transport.posts), 1)
+
+    def test_transport_rejects_unregistered_operations_before_network(self):
+        client = GitHubTransport("ghs_fixture-only")
+        for method, path in (
+            ("DELETE", BASE + "/actions/runs/123"),
+            ("POST", BASE + "/actions/runs/123/rerun"),
+            ("GET", BASE + "/../other"),
+            ("GET", "/repos/other/repo/actions/runs/123"),
+            ("POST", BASE + "/actions/workflows/other.yml/dispatches"),
+        ):
+            with self.subTest(path=path), self.assertRaises(GatewayError):
+                client.call(method, path)
 
     def test_invalid_sha_and_receipt_reservation(self):
         for sha in ("main", "a"*39, "A"*40, "../main"):

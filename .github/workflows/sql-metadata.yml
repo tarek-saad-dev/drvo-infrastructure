@@ -112,21 +112,7 @@ jobs:
           report_capacity() {
             local kind="$1" query="$2" directory bytes
             directory="$(sql_metadata "$query" 2>/dev/null)" || { echo 'SQLSERVER_DEFAULT_PATH_REVIEW_REQUIRED'; return 1; }
-            [[ "$directory" == /* && "$directory" != *
-          )
-          printf '%s\n' "$SQL_SERVER_PASSWORD" | ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
-            -o ConnectTimeout=10 -i "$tmp/key" \
-            "drvo-automation@$VPS_HOST" "admin $remote"
-          unset SQL_SERVER_PASSWORD
-\n'* && "$directory" != *
-          )
-          printf '%s\n' "$SQL_SERVER_PASSWORD" | ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
-            -o ConnectTimeout=10 -i "$tmp/key" \
-            "drvo-automation@$VPS_HOST" "admin $remote"
-          unset SQL_SERVER_PASSWORD
-\r'* && -d "$directory" ]] || { echo 'SQLSERVER_DEFAULT_PATH_REVIEW_REQUIRED'; return 1; }
+            [[ "$directory" == /* && "$directory" != *$'\n'* && "$directory" != *$'\r'* && -d "$directory" ]] || { echo 'SQLSERVER_DEFAULT_PATH_REVIEW_REQUIRED'; return 1; }
             bytes="$(df -PB1 -- "$directory" 2>/dev/null | awk 'NR==2 {print $4}')" || return 1
             [[ "$bytes" =~ ^[0-9]{1,18}$ ]] || { echo 'SQLSERVER_CAPACITY_REVIEW_REQUIRED'; return 1; }
             printf 'SQLSERVER_%s_AVAILABLE_MIB=%s\n' "$kind" "$((bytes / 1048576))"

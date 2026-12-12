@@ -12,10 +12,10 @@ on:
         required: true
         type: string
   pull_request:
-    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', 'tools/database_create_plan.py', 'tools/test_database_create_plan.py', 'tools/sqlserver_create_spec.py', 'tools/test_sqlserver_create_spec.py', 'tools/execution_gateway.py', 'tools/test_execution_gateway.py', '.github/workflows/registry-validation.yml']
+    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', 'tools/database_create_plan.py', 'tools/test_database_create_plan.py', 'tools/sqlserver_create_spec.py', 'tools/test_sqlserver_create_spec.py', 'tools/execution_gateway.py', 'tools/test_execution_gateway.py', 'tools/gateway_routes.py', 'tools/test_gateway_routes.py', '.github/workflows/registry-validation.yml']
   push:
     branches: [main]
-    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', 'tools/database_create_plan.py', 'tools/test_database_create_plan.py', 'tools/sqlserver_create_spec.py', 'tools/test_sqlserver_create_spec.py', 'tools/execution_gateway.py', 'tools/test_execution_gateway.py', '.github/workflows/registry-validation.yml']
+    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', 'tools/database_create_plan.py', 'tools/test_database_create_plan.py', 'tools/sqlserver_create_spec.py', 'tools/test_sqlserver_create_spec.py', 'tools/execution_gateway.py', 'tools/test_execution_gateway.py', 'tools/gateway_routes.py', 'tools/test_gateway_routes.py', '.github/workflows/registry-validation.yml']
 permissions:
   contents: read
 jobs:
@@ -50,3 +50,4 @@ jobs:
       - run: python3 -B -m unittest discover -s tools -p test_database_create_plan.py -v
       - run: python3 -B -m unittest discover -s tools -p test_sqlserver_create_spec.py -v
       - run: python3 -B -m unittest discover -s tools -p test_execution_gateway.py -v
+      - run: python3 -B -m unittest discover -s tools -p test_gateway_routes.py -v

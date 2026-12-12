@@ -7,9 +7,6 @@ on:
       - '.github/workflows/opal-fixed-isolated-probe.yml'
       - 'ops/opal-fixed-isolated-probe.sh'
 permissions: {}
-concurrency:
-  group: drvo-production-admin
-  cancel-in-progress: false
 jobs:
   validate:
     if: github.event_name == 'pull_request'
@@ -35,6 +32,9 @@ jobs:
           print('Fixed probe syntax and scope: PASS')
           PY
   verify:
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
     if: >-
       github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
       github.ref == 'refs/heads/main' &&

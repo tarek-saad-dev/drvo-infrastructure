@@ -45,6 +45,8 @@ class GitHubTransport:
             method == "GET" and (
                 path in (BASE + "/git/ref/heads/main", BASE + "/actions/workflows/" + WORKFLOW)
                 or re.fullmatch(re.escape(BASE) + r"/actions/runs/[1-9][0-9]*(?:/jobs\?per_page=100)?", path)
+                or re.fullmatch(re.escape(BASE + "/actions/workflows/" + WORKFLOW)
+                                + r"/runs\?event=workflow_dispatch&branch=main&head_sha=[0-9a-f]{40}&per_page=100", path)
             )
         ) or (method == "POST" and path == BASE + "/actions/workflows/" + WORKFLOW + "/dispatches")
         if not allowed:
@@ -149,6 +151,52 @@ def dispatch(transport, receipts, sha):
     return receipts.record_run(key, run_id)
 
 
+def matches_run(run, run_id, sha):
+    return (isinstance(run, dict) and type(run_id) is int and 0 < run_id < 2**63
+            and type(run.get("id")) is int and run["id"] == run_id
+            and isinstance(run.get("repository"), dict)
+            and run["repository"].get("full_name") == REPOSITORY
+            and run.get("head_sha") == sha and run.get("head_branch") == "main"
+            and run.get("event") == "workflow_dispatch"
+            and run.get("path") in (WORKFLOW_PATH, WORKFLOW_PATH + "@main", WORKFLOW_PATH + "@refs/heads/main")
+            and run.get("display_title") == "DRVO gateway " + request_id(sha))
+
+
+def reconcile(transport, receipts, sha):
+    """Recover an unknown receipt using read-only correlation; never submit again."""
+    key = request_id(sha)
+    receipt = receipts.get(key)
+    if receipt is None:
+        raise GatewayError("No prior submission reservation")
+    if receipt["run_id"] is not None:
+        return track(transport, receipts, sha)
+    blocked = {**receipt, "state": "BLOCKED", "retry_allowed": False}
+    try:
+        status, payload = transport.call(
+            "GET", BASE + "/actions/workflows/" + WORKFLOW
+            + "/runs?event=workflow_dispatch&branch=main&head_sha=" + sha + "&per_page=100")
+    except GatewayError:
+        return {**blocked, "reason": "RUN_SEARCH_UNAVAILABLE"}
+    runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+    if (status != 200 or not isinstance(runs, list)
+            or type(payload.get("total_count")) is not int
+            or payload["total_count"] != len(runs) or len(runs) > 100
+            or any(not isinstance(run, dict) for run in runs)):
+        return {**blocked, "reason": "RUN_SEARCH_INCOMPLETE"}
+    candidates = [run for run in runs if matches_run(run, run.get("id"), sha)]
+    if len(candidates) != 1:
+        return {**blocked, "reason": "RUN_NOT_FOUND" if not candidates else "MULTIPLE_MATCHING_RUNS"}
+    run_id = candidates[0]["id"]
+    try:
+        status, run = transport.call("GET", BASE + "/actions/runs/" + str(run_id))
+    except GatewayError:
+        return {**blocked, "reason": "RUN_CONFIRMATION_UNAVAILABLE"}
+    if status != 200 or not matches_run(run, run_id, sha):
+        return {**blocked, "reason": "RUN_IDENTITY_MISMATCH"}
+    receipts.record_run(key, run_id)
+    return track(transport, receipts, sha)
+
+
 def track(transport, receipts, sha):
     key = request_id(sha)
     receipt = receipts.get(key)
@@ -157,12 +205,7 @@ def track(transport, receipts, sha):
     if receipt["run_id"] is None:
         return {**receipt, "state": "BLOCKED", "reason": "UNKNOWN_SUBMISSION_NO_RETRY"}
     status, run = transport.call("GET", BASE + "/actions/runs/" + str(receipt["run_id"]))
-    if (status != 200 or run.get("id") != receipt["run_id"]
-            or run.get("repository", {}).get("full_name") != REPOSITORY
-            or run.get("head_sha") != sha or run.get("head_branch") != "main"
-            or run.get("event") != "workflow_dispatch"
-            or run.get("path") not in (WORKFLOW_PATH, WORKFLOW_PATH + "@main", WORKFLOW_PATH + "@refs/heads/main")
-            or run.get("display_title") != "DRVO gateway " + key):
+    if status != 200 or not matches_run(run, receipt["run_id"], sha):
         return {**receipt, "state": "BLOCKED", "reason": "RUN_IDENTITY_MISMATCH"}
     phase = run.get("status")
     conclusion = run.get("conclusion")
@@ -210,7 +253,7 @@ def diagnose_failure(transport, run_id):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["dispatch", "track"])
+    parser.add_argument("operation", choices=["dispatch", "track", "reconcile"])
     parser.add_argument("--expected-sha", required=True)
     parser.add_argument("--receipts", required=True)
     args = parser.parse_args(argv)
@@ -219,7 +262,7 @@ def main(argv=None):
         token = os.environ.pop("DRVO_GITHUB_INSTALLATION_TOKEN", "")
         transport = GitHubTransport(token)
         with closing(Receipts(args.receipts)) as receipts:
-            result = (dispatch if args.operation == "dispatch" else track)(
+            result = {"dispatch": dispatch, "track": track, "reconcile": reconcile}[args.operation](
                 transport, receipts, args.expected_sha)
         print(json.dumps(result, indent=2))
         return 2 if result["state"] in ("BLOCKED", "FAILED", "SUBMISSION_UNKNOWN") else 0

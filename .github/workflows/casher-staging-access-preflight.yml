@@ -129,6 +129,15 @@ jobs:
           else
             echo 'EXISTING_GH_AUTH=unavailable'
           fi
+          # Public SSH host identity only, obtained through the pinned central connection.
+          # Never print the hostname, key file contents, private keys or known_hosts.
+          if test -r /etc/ssh/ssh_host_ed25519_key.pub; then
+            fp=$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256 | awk 'NR==1{print $2}')
+            [[ "$fp" =~ ^SHA256:[A-Za-z0-9+/]{43}$ ]] || exit 1
+            printf 'STAGING_SSH_HOST_FINGERPRINT=%s\n' "$fp"
+          else
+            echo 'STAGING_SSH_HOST_FINGERPRINT=unavailable'
+          fi
           echo 'CASHER_STAGING_ACCESS_PREFLIGHT_COMPLETE_NO_MUTATIONS'
           REMOTE
           )

@@ -208,7 +208,7 @@ jobs:
           SELECT N'REFERRAL_CREDIT_RESTORATION=' + CASE WHEN OBJECT_ID(N'dbo.ReferralProgramCreditRestoration',N'U') IS NOT NULL THEN N'present' ELSE N'absent' END;
           SELECT N'MIGRATION_LEDGER_SCHEMA=' + CASE WHEN OBJECT_ID(N'dbo.DrvoSchemaMigration',N'U') IS NOT NULL THEN N'present' ELSE N'absent' END;
           IF OBJECT_ID(N'dbo.DrvoSchemaMigration',N'U') IS NULL THROW 50002, 'Migration ledger unavailable', 1;
-          SELECT CONCAT(N'MIGRATION_',e.Id,N'=',CASE WHEN a.N=0 THEN N'missing' WHEN a.N=1 AND a.ExactN=1 THEN N'match' ELSE N'mismatch' END)
+          SELECT CONCAT(N'MIGRATION_',e.Id,N'=',CASE WHEN a.N=0 THEN N'missing' WHEN a.N=1 AND b.ExactN=1 THEN N'match' ELSE N'mismatch' END)
           FROM (VALUES
             (30,N'partners-financial-overrides',N'446f96db120b3afb66cc764435ec99686b05ca97e6328fb11213b3a143d13ce7'),
             (31,N'pos-sale-invoice-history',N'497c1488df7f0f0532f2e2deedd935bfe116033a5ecefca8b83a08e2618dc90f'),
@@ -220,10 +220,11 @@ jobs:
             (37,N'referral-program-credit',N'd2658bbcd658ae3d2b734160c4ac3df98847a23c18117c9b628380a0f137ff7c'),
             (38,N'referral-credit-restoration',N'3bca293046988a6f537761148b261a1dc2aabdd78c40503dd70c7715c5f2637b')
           ) e(Id,MigrationKey,Checksum)
-          CROSS APPLY (SELECT COUNT_BIG(*) N,COALESCE(SUM(CASE WHEN m.MigrationId=e.Id AND m.MigrationKey COLLATE Latin1_General_100_BIN2=e.MigrationKey AND m.Checksum COLLATE Latin1_General_100_BIN2=e.Checksum THEN 1 ELSE 0 END),0) ExactN FROM dbo.DrvoSchemaMigration m WHERE m.MigrationId=e.Id OR m.MigrationKey=e.MigrationKey) a
+          CROSS APPLY (SELECT COUNT_BIG(*) N FROM dbo.DrvoSchemaMigration m WHERE m.MigrationId=e.Id OR m.MigrationKey=e.MigrationKey) a
+          CROSS APPLY (SELECT COUNT_BIG(*) ExactN FROM dbo.DrvoSchemaMigration m WHERE m.MigrationId=e.Id AND m.MigrationKey COLLATE Latin1_General_100_BIN2=e.MigrationKey AND m.Checksum COLLATE Latin1_General_100_BIN2=e.Checksum) b
           ORDER BY e.Id;
           SELECT N'UNEXPECTED_LATER_MIGRATIONS='+CASE WHEN EXISTS(SELECT 1 FROM dbo.DrvoSchemaMigration WHERE MigrationId>38) THEN N'present' ELSE N'absent' END;
-          " 2>/dev/null) || { echo 'STAGING_METADATA_QUERY_FAILED'; exit 1; }
+          " 2>&1) || { echo 'STAGING_METADATA_QUERY_FAILED'; printf '%s\n' "$result" | sed -nE 's/^Msg ([0-9]+), Level ([0-9]+), State ([0-9]+).*/SQL_ERROR_NUMBER=\1 LEVEL=\2 STATE=\3/p' | head -5; exit 1; }
           unset SQLCMDPASSWORD
           # Fixed keys and values only. Never print arbitrary SQL output.
           mapfile -t lines < <(printf '%s\n' "$result" | tr -d '\r' | sed '/^$/d')

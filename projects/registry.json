@@ -721,7 +721,10 @@
             "grant_inspection_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48674036497",
             "manual_workflow": ".github/workflows/scoped-plan-reader.yml",
             "administrator_secret_used_for_routine_query": false,
-            "limits": "One pilot only; no customer data or broad SQL. New grants require approval."
+            "limits": "One pilot only; no customer data or broad SQL. New grants require approval.",
+            "direct_request": "drvo db drvowa plan-count",
+            "direct_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/49000157680",
+            "direct_verified_at": "2026-12-12T16:52:15Z"
           }
         },
         "source_path": "/home/drvowa/app",
@@ -775,11 +778,15 @@
           "name": "plan-count",
           "environment": "production",
           "component": "app",
-          "status": "verified_manual_workflow",
+          "status": "verified_direct_request_and_manual_workflow",
           "repository": "tarek-saad-dev/drvo-infrastructure",
           "workflow": ".github/workflows/scoped-plan-reader.yml",
           "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48674302997",
-          "mutates_production": false
+          "mutates_production": false,
+          "direct_request": "drvo db drvowa plan-count",
+          "issue_number": 35,
+          "direct_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/49000157680",
+          "direct_verified_at": "2026-12-12T16:52:15Z"
         }
       ]
     },

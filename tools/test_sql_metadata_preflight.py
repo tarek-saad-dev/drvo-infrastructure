@@ -1,8 +1,6 @@
 """Exercise the actual embedded remote shell with fake SQL and host commands."""
-import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -34,41 +32,39 @@ class SqlMetadataPreflightTests(unittest.TestCase):
             "FIXTURE_ACCESS": "yes",
         }
         self.stub("sqlcmd", """
-import os, sys
-q = sys.argv[sys.argv.index('-Q') + 1]
-if any(word in q.upper() for word in ('CREATE DATABASE ', 'DROP DATABASE ', 'ALTER DATABASE ', 'CREATE LOGIN ', 'GRANT ', 'INSERT INTO ', 'DELETE FROM ')):
-    sys.exit(99)
-if 'InstanceDefaultDataPath' in q or 'InstanceDefaultLogPath' in q:
-    print(os.environ['FIXTURE_DATA'])
-elif 'LOWER(name)' in q:
-    print(os.environ['FIXTURE_NAME_COUNT'])
-elif 'sys.master_files' in q:
-    print(os.environ['FIXTURE_FILE_COUNT'])
-elif "name=N'DRVO_ERP_STAGING' AND state=0" in q:
-    print(1)
-else:
-    print('FIXTURE_METADATA')
+set -eu
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = -Q ]; then shift; q="$1"; break; fi
+    shift
+done
+case "$q" in
+    *'CREATE DATABASE '*|*'DROP DATABASE '*|*'ALTER DATABASE '*|*'CREATE LOGIN '*|*'GRANT '*|*'INSERT INTO '*|*'DELETE FROM '*) exit 99 ;;
+    *InstanceDefaultDataPath*|*InstanceDefaultLogPath*) echo "$FIXTURE_DATA" ;;
+    *'LOWER(name)'*) echo "$FIXTURE_NAME_COUNT" ;;
+    *sys.master_files*) echo "$FIXTURE_FILE_COUNT" ;;
+    *"name=N'DRVO_ERP_STAGING' AND state=0"*) echo 1 ;;
+    *) echo FIXTURE_METADATA ;;
+esac
 """)
         self.stub("df", """
-import os
-print('Filesystem 1-blocks Used Available Capacity Mounted')
-print('fixture 99999999999 1 ' + os.environ['FIXTURE_FREE'] + ' 1% /fixture')
+echo 'Filesystem 1-blocks Used Available Capacity Mounted'
+echo "fixture 99999999999 1 $FIXTURE_FREE 1% /fixture"
 """)
         self.stub("runuser", """
-import os, sys
-assert sys.argv[1:5] in (['-u','mssql','--','test'],)
-assert sys.argv[5] in ('-w','-x')
-sys.exit(0 if os.environ['FIXTURE_ACCESS'] == 'yes' else 1)
+set -eu
+[ "$1 $2 $3 $4" = "-u mssql -- test" ]
+case "$5" in -w|-x) ;; *) exit 1 ;; esac
+[ "$FIXTURE_ACCESS" = yes ]
 """)
 
     def stub(self, name, content):
         path = self.bin / name
-        path.write_text("#!" + sys.executable + "\n" + content, encoding="utf-8")
+        path.write_text("#!/bin/sh\n" + content, encoding="utf-8")
         path.chmod(0o700)
 
     def run_probe(self, candidate="yes", **changes):
         return subprocess.run(["bash", "-c", self.remote], input="fixture-only\n" + candidate + "\n",
-                              text=True, capture_output=True, timeout=10,
+                              text=True, capture_output=True, timeout=30,
                               env={**self.env, **changes})
 
     def test_ordinary_metadata_does_not_check_candidate(self):

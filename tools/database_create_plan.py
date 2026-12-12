@@ -97,7 +97,73 @@ def create_plan(registry, repository, environment, component, name, engine,
     return {**plan, "plan_sha256": digest(plan)}
 
 
+def verify_plan(registry, plan, expected_sha256, *, today=None):
+    """Validate a previously reviewed digest against the current registry; never authorize execution."""
+    if not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+        raise MappingError("Exact separately reviewed SHA256 required")
+    if not isinstance(plan, dict) or plan.get("plan_sha256") != expected_sha256:
+        raise MappingError("Plan digest does not match reviewed digest")
+    if plan.get("registry_digest") != digest(registry):
+        raise MappingError("Registry changed; generate and review a fresh plan")
+    try:
+        rebuilt = create_plan(
+            registry, plan["repository"], plan["environment"], plan["component"],
+            plan["database"], plan["engine"], plan["requested_storage_budget_mib"],
+            plan["purpose"], plan["expires_on"], today=today)
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise MappingError("Invalid creation plan fields") from exc
+    # Canonical JSON comparison also rejects extra keys and bool/int substitutions.
+    if digest(plan) != digest(rebuilt) or rebuilt["plan_sha256"] != expected_sha256:
+        raise MappingError("Plan content differs from the reviewed, reconstructed plan")
+    return rebuilt
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise MappingError("Duplicate JSON key in plan")
+        result[key] = value
+    return result
+
+
+def verify_cli(argv):
+    parser = argparse.ArgumentParser(description="Verify an offline plan; no SQL execution")
+    parser.add_argument("--verify-plan", required=True)
+    parser.add_argument("--expected-sha256", required=True)
+    args = parser.parse_args(argv)
+    try:
+        registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
+        with open(args.verify_plan, "rb") as source:
+            raw = source.read(16385)
+        if len(raw) > 16384:
+            raise MappingError("Creation plan exceeds 16 KiB")
+        plan = json.loads(raw, object_pairs_hook=_unique_object)
+        verified = verify_plan(registry, plan, args.expected_sha256)
+    except (MappingError, OSError, KeyError, TypeError, ValueError, UnicodeError, RecursionError) as exc:
+        print(f"Creation plan verification blocked: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps({
+        "status": "verified_offline_plan_only",
+        "plan_sha256": verified["plan_sha256"],
+        "repository": verified["repository"],
+        "environment": verified["environment"],
+        "component": verified["component"],
+        "engine": verified["engine"],
+        "database": verified["database"],
+        "requested_storage_budget_mib": verified["requested_storage_budget_mib"],
+        "expires_on": verified["expires_on"],
+        "execution_allowed": False,
+        "mutates_production": False,
+        "required_checks": verified["required_checks"],
+    }, indent=2))
+    return 0
+
+
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "--verify-plan":
+        return verify_cli(argv)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repository")
     parser.add_argument("--environment", required=True, choices=["production", "staging"])

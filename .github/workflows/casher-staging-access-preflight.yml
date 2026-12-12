@@ -46,6 +46,10 @@ jobs:
           assert "DB_NAME() <> N'last132_agent'" in sql_remote
           assert 'sys.server_principals' in sql_remote and 'sys.database_principals' in sql_remote
           assert 'ReferralProgramCreditRestoration' in sql_remote
+          assert 'EXACT_CANDIDATE_LEDGER=41759f5d49e0bb10fa0732cc0656e1b06c15b808' in sql_remote
+          assert 'DEDICATED_CONFIG_AUTH=' in sql_remote
+          assert '-d last132_agent' in sql_remote and "'drvo_agent','-d','last132_agent'" in sql_remote
+          assert sql_remote.count('unset SQLCMDPASSWORD')>=2
           import re
           assert not re.search(r'\b(INSERT|UPDATE|DELETE|MERGE|ALTER|DROP|CREATE|TRUNCATE|GRANT|REVOKE|DENY|BACKUP|RESTORE)\b',sql_remote,re.I)
           assert "github.event.comment.body == 'drvo casher staging metadata'" in text
@@ -203,18 +207,72 @@ jobs:
           SELECT N'REFERRAL_CREDIT_SPEND=' + CASE WHEN OBJECT_ID(N'dbo.ReferralProgramCreditSpend',N'U') IS NOT NULL THEN N'present' ELSE N'absent' END;
           SELECT N'REFERRAL_CREDIT_RESTORATION=' + CASE WHEN OBJECT_ID(N'dbo.ReferralProgramCreditRestoration',N'U') IS NOT NULL THEN N'present' ELSE N'absent' END;
           SELECT N'MIGRATION_LEDGER_SCHEMA=' + CASE WHEN OBJECT_ID(N'dbo.DrvoSchemaMigration',N'U') IS NOT NULL THEN N'present' ELSE N'absent' END;
+          IF OBJECT_ID(N'dbo.DrvoSchemaMigration',N'U') IS NULL THROW 50002, 'Migration ledger unavailable', 1;
+          SELECT CONCAT(N'MIGRATION_',e.Id,N'=',CASE WHEN a.N=0 THEN N'missing' WHEN a.N=1 AND a.ExactN=1 THEN N'match' ELSE N'mismatch' END)
+          FROM (VALUES
+            (30,N'partners-financial-overrides',N'446f96db120b3afb66cc764435ec99686b05ca97e6328fb11213b3a143d13ce7'),
+            (31,N'pos-sale-invoice-history',N'497c1488df7f0f0532f2e2deedd935bfe116033a5ecefca8b83a08e2618dc90f'),
+            (32,N'cut-club-member-moderation',N'55eb07664cdb212d6b5f5d68eafb02b8b0c4dbe33a3812205cc94a8838caa5e4'),
+            (33,N'referral-program-drafts',N'1f7b9b82c437314b504c46460a7527219e204e52d46926f7a20e565e843c33da'),
+            (34,N'referral-program-lifecycle',N'43551bda207a14805a1a4a6f9882fc5ec27eb3dd256030629060b884b9392486'),
+            (35,N'referral-program-allocation',N'1da674df120119863c9e484da3e82f6151bab44a7bd0a74a34c907389be13f91'),
+            (36,N'referral-program-vouchers',N'1359fc4cdff016855d3bacfa979532a8780782474ad0e65c1fe51418c7f1a8b1'),
+            (37,N'referral-program-credit',N'd2658bbcd658ae3d2b734160c4ac3df98847a23c18117c9b628380a0f137ff7c'),
+            (38,N'referral-credit-restoration',N'3bca293046988a6f537761148b261a1dc2aabdd78c40503dd70c7715c5f2637b')
+          ) e(Id,MigrationKey,Checksum)
+          CROSS APPLY (SELECT COUNT_BIG(*) N,COALESCE(SUM(CASE WHEN m.MigrationId=e.Id AND m.MigrationKey COLLATE Latin1_General_100_BIN2=e.MigrationKey AND m.Checksum COLLATE Latin1_General_100_BIN2=e.Checksum THEN 1 ELSE 0 END),0) ExactN FROM dbo.DrvoSchemaMigration m WHERE m.MigrationId=e.Id OR m.MigrationKey=e.MigrationKey) a
+          ORDER BY e.Id;
+          SELECT N'UNEXPECTED_LATER_MIGRATIONS='+CASE WHEN EXISTS(SELECT 1 FROM dbo.DrvoSchemaMigration WHERE MigrationId>38) THEN N'present' ELSE N'absent' END;
           " 2>/dev/null) || { echo 'STAGING_METADATA_QUERY_FAILED'; exit 1; }
           unset SQLCMDPASSWORD
           # Fixed keys and values only. Never print arbitrary SQL output.
           mapfile -t lines < <(printf '%s\n' "$result" | tr -d '\r' | sed '/^$/d')
-          (( ${#lines[@]} == 10 ))
+          (( ${#lines[@]} == 20 ))
           [[ "${lines[0]}" == STAGING_METADATA_IDENTITY=verified ]]
           [[ "${lines[1]}" =~ ^DEDICATED_LOGIN=(enabled|not_enabled_sql_login|absent)$ ]]
           keys=(DEDICATED_DB_MAPPING REFERRAL_DRAFT REFERRAL_LIFECYCLE REFERRAL_ALLOCATION REFERRAL_VOUCHER_BINDING REFERRAL_CREDIT_SPEND REFERRAL_CREDIT_RESTORATION MIGRATION_LEDGER_SCHEMA)
           for i in "${!keys[@]}"; do
             [[ "${lines[i+2]}" == "${keys[i]}=present" || "${lines[i+2]}" == "${keys[i]}=absent" ]]
           done
+          for id in {30..38}; do
+            [[ "${lines[id-20]}" =~ ^MIGRATION_${id}=(match|missing|mismatch)$ ]]
+          done
+          [[ "${lines[19]}" =~ ^UNEXPECTED_LATER_MIGRATIONS=(present|absent)$ ]]
           printf '%s\n' "${lines[@]}"
+          echo 'EXACT_CANDIDATE_LEDGER=41759f5d49e0bb10fa0732cc0656e1b06c15b808'
+          # Probe only the documented, existing staging config as its owning project user.
+          # No production file, token, login change or credential output. The admin password is unset.
+          if command -v node >/dev/null 2>&1 && id casher >/dev/null 2>&1; then
+            probe=$(timeout 20s runuser -u casher -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 node - "$client" <<'NODE'
+          const fs=require('node:fs'),{parseEnv}=require('node:util'),{spawnSync}=require('node:child_process');
+          let status='unavailable';
+          try {
+            const p='/home/casher/.config/drvo-staging.env';
+            if(typeof parseEnv!=='function')throw Error();
+            const fd=fs.openSync(p,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+            let e;
+            try {const st=fs.fstatSync(fd);if(!st.isFile()||st.size>65536)throw Error();e=parseEnv(fs.readFileSync(fd,'utf8'));}finally{fs.closeSync(fd);}
+            const vals=(keys)=>keys.map(k=>e[k]).filter(v=>typeof v==='string'&&v.length);
+            const db=vals(['DB_DATABASE','DB_NAME','CLOUD_DB_NAME','LOCAL_DB_NAME']);
+            const user=vals(['DB_USER','DB_USERNAME','CLOUD_DB_USER','LOCAL_DB_USER']);
+            const host=vals(['DB_SERVER','DB_HOST','CLOUD_DB_SERVER','LOCAL_DB_SERVER']);
+            const ports=vals(['DB_PORT','CLOUD_DB_PORT','LOCAL_DB_PORT']);
+            const pass=vals(['DB_PASSWORD','CLOUD_DB_PASSWORD','LOCAL_DB_PASSWORD']);
+            if(!db.length||!user.length||!host.length||!pass.length||!db.every(v=>v==='last132_agent')||!user.every(v=>v==='drvo_agent')||!host.every(v=>['127.0.0.1','localhost','::1'].includes(v))||!ports.every(v=>v==='1433')||!pass.every(v=>v===pass[0])||/[\r\n\0]/.test(pass[0])||/\$\{|\$[A-Za-z_]/.test(pass[0])){
+              status='config_not_dedicated';
+            } else {
+              const r=spawnSync(process.argv[2],['-S','tcp:127.0.0.1,1433','-U','drvo_agent','-d','last132_agent','-C','-b','-l','5','-t','5','-h','-1','-W','-Q',"SET NOCOUNT ON; SELECT CASE WHEN DB_NAME()=N'last132_agent' AND SUSER_SNAME()=N'drvo_agent' THEN N'verified' ELSE N'mismatch' END;"],{env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',SQLCMDPASSWORD:pass[0]},encoding:'utf8',timeout:10000,maxBuffer:8192});
+              status=r.status===0&&r.stdout.trim()==='verified'?'verified':'not_verified';
+            }
+          }catch{status='unavailable';}
+          console.log(status);
+          NODE
+            ) || probe=unavailable
+          else
+            probe=unavailable
+          fi
+          [[ "$probe" =~ ^(verified|config_not_dedicated|not_verified|unavailable)$ ]] || exit 1
+          printf 'DEDICATED_CONFIG_AUTH=%s\n' "$probe"
           echo 'STAGING_METADATA_COMPLETE_NO_WRITES'
           REMOTE
           )

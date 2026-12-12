@@ -41,6 +41,10 @@ jobs:
           assert "SERVERPROPERTY('InstanceDefaultLogPath')" in remote
           assert 'SQLSERVER_INSTANCE_PREFLIGHT=COMPLETE_NO_CREATION' in remote
           assert 'SQL_SERVER_PASSWORD' not in remote
+          assert 'candidate=drvo_stg_erp_create_probe' in remote
+          assert 'sys.master_files' in remote
+          assert 'CANDIDATE_PREFLIGHT=COMPLETE_NO_CREATION' in remote
+          assert '2112 * 1048576' in remote
           print('SQLSERVER_PREFLIGHT_SYNTAX_AND_SCOPE=PASS')
           CHECK
   verify:
@@ -120,6 +124,38 @@ jobs:
           report_capacity DATA "SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultDataPath'));"
           report_capacity LOG "SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultLogPath'));"
           echo 'SQLSERVER_INSTANCE_PREFLIGHT=COMPLETE_NO_CREATION'
+          # Fixed, hypothetical DRVO ERP staging rehearsal only. This is not an approved CREATE.
+          candidate=drvo_stg_erp_create_probe
+          test "$(sql_metadata "SELECT COUNT(*) FROM sys.databases WHERE name=N'DRVO_ERP_STAGING' AND state=0;")" = 1
+          echo 'STAGING_DATABASE_ONLINE=PASS'
+          test "$(sql_metadata "SELECT COUNT(*) FROM sys.databases WHERE LOWER(name)=N'drvo_stg_erp_create_probe';")" = 0
+          echo 'CANDIDATE_NAME_ABSENT=PASS'
+          data_dir="$(sql_metadata "SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultDataPath'));")"
+          log_dir="$(sql_metadata "SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultLogPath'));")"
+          # Never accept caller-supplied SQL, identifiers or paths. Restrict even engine-reported paths.
+          data_dir="${data_dir%/}"
+          log_dir="${log_dir%/}"
+          for directory in "$data_dir" "$log_dir"; do
+            [[ "$directory" =~ ^/[A-Za-z0-9_./-]{1,180}$ ]] || exit 1
+            [[ "$(realpath -e -- "$directory" 2>/dev/null)" == "$directory" ]] || exit 1
+            runuser -u mssql -- test -w "$directory" || exit 1
+            runuser -u mssql -- test -x "$directory" || exit 1
+            free="$(df -PB1 -- "$directory" 2>/dev/null | awk 'NR==2{print $4}')"
+            [[ "$free" =~ ^[0-9]{1,18}$ ]] || exit 1
+            # 64 MiB proposed file budget plus conservative 2048 MiB free-space floor.
+            (( free >= 2112 * 1048576 )) || { echo 'CANDIDATE_CAPACITY_BLOCKED'; exit 1; }
+          done
+          echo 'CANDIDATE_DIRECTORY_ACCESS=PASS'
+          data_file="$data_dir/$candidate.mdf"
+          log_file="$log_dir/${candidate}_log.ldf"
+          for file in "$data_file" "$log_file"; do
+            [[ ! -e "$file" && ! -L "$file" ]] || { echo 'CANDIDATE_FILE_COLLISION'; exit 1; }
+          done
+          test "$(sql_metadata "SELECT COUNT(*) FROM sys.master_files WHERE LOWER(physical_name) IN (LOWER(N'$data_file'),LOWER(N'$log_file'));")" = 0
+          echo 'CANDIDATE_FILE_ABSENCE=PASS'
+          echo 'CANDIDATE_STORAGE_FLOOR=PASS'
+          echo 'CANDIDATE_BUDGET_MIB=64'
+          echo 'CANDIDATE_PREFLIGHT=COMPLETE_NO_CREATION'
           unset SQLCMDPASSWORD
           REMOTE
           )

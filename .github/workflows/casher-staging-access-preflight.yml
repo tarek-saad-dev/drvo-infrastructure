@@ -23,8 +23,11 @@ jobs:
           from pathlib import Path
           import subprocess
           text=Path('.github/workflows/casher-staging-access-preflight.yml').read_text()
-          start=text.index('          set -Eeuo pipefail',text.index('  verify:'))
-          runner='\n'.join(line[10:] for line in text[start:].splitlines())+'\n'
+          verify,metadata=text.split('\n  verify:\n',1)[1].split('\n  metadata:\n',1)
+          def script(job):
+              body=job.split('\n        run: |\n',1)[1]
+              return '\n'.join(line[10:] for line in body.splitlines())+'\n'
+          runner=script(verify)
           remote=runner.split("remote=$(cat <<'REMOTE'\n",1)[1].split('\nREMOTE\n',1)[0]+'\n'
           for code in (runner,remote):
               subprocess.run(['bash','-n'],input=code,text=True,check=True)
@@ -35,7 +38,18 @@ jobs:
               assert forbidden not in remote
           py=remote.split("<<'PY'\n",1)[1].split('\nPY\n',1)[0]
           compile(py,'stage-env-probe','exec')
-          print('Fixed staging preflight syntax and scope: PASS')
+          meta=script(metadata)
+          sql_remote=meta.split("remote=$(cat <<'REMOTE'\n",1)[1].split('\nREMOTE\n',1)[0]+'\n'
+          for code in (meta,sql_remote):
+              subprocess.run(['bash','-n'],input=code,text=True,check=True)
+          assert '-d last132_agent' in sql_remote
+          assert "DB_NAME() <> N'last132_agent'" in sql_remote
+          assert 'sys.server_principals' in sql_remote and 'sys.database_principals' in sql_remote
+          assert 'ReferralProgramCreditRestoration' in sql_remote
+          import re
+          assert not re.search(r'\b(INSERT|UPDATE|DELETE|MERGE|ALTER|DROP|CREATE|TRUNCATE|GRANT|REVOKE|DENY|BACKUP|RESTORE)\b',sql_remote,re.I)
+          assert "github.event.comment.body == 'drvo casher staging metadata'" in text
+          print('Fixed staging access and metadata syntax and scope: PASS')
           CHECK
   verify:
     if: >-
@@ -118,3 +132,94 @@ jobs:
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
             -o ConnectTimeout=10 -i "$tmp/key" \
             "drvo-automation@$VPS_HOST" "admin $remote"
+  metadata:
+    # One fixed metadata diagnostic using the existing private central SQL exception.
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'issue_comment' &&
+      github.event.issue.number == 35 &&
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo casher staging metadata'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    concurrency:
+      group: drvo-casher-staging-metadata-readonly
+      cancel-in-progress: false
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Inspect only staging login and referral schema metadata
+        shell: bash
+        env:
+          SQL_SERVER_HOST: ${{ secrets.SQL_SERVER_HOST }}
+          SQL_SERVER_PORT: ${{ secrets.SQL_SERVER_PORT }}
+          SQL_SERVER_USER: ${{ secrets.SQL_SERVER_USER }}
+          SQL_SERVER_PASSWORD: ${{ secrets.SQL_SERVER_PASSWORD }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}" "${SQL_SERVER_PASSWORD:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$SQL_SERVER_HOST" == 127.0.0.1 && "$SQL_SERVER_PORT" == 1433 && "$SQL_SERVER_USER" == sa ]]
+          [[ "$SQL_SERVER_PASSWORD" != *$'\n'* && "$SQL_SERVER_PASSWORD" != *$'\r'* ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          remote=$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          set +x
+          umask 077
+          IFS= read -r SQLCMDPASSWORD
+          test -n "$SQLCMDPASSWORD"
+          export SQLCMDPASSWORD
+          trap 'unset SQLCMDPASSWORD' EXIT
+          client=$(command -v sqlcmd || true)
+          if [[ -z "$client" ]]; then
+            for p in /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd; do
+              if [[ -x "$p" ]]; then client="$p"; break; fi
+            done
+          fi
+          test -n "$client"
+          result=$("$client" -S 127.0.0.1,1433 -U sa -d last132_agent -C -b -l 8 -t 15 -h -1 -W -Q "
+          SET NOCOUNT ON;
+          IF DB_NAME() <> N'last132_agent' THROW 50001, 'Unexpected database', 1;
+          SELECT N'STAGING_METADATA_IDENTITY=verified';
+          SELECT N'DEDICATED_LOGIN=' + CASE WHEN EXISTS(SELECT 1 FROM sys.server_principals WHERE name=N'drvo_agent' AND type='S' AND is_disabled=0) THEN N'enabled' WHEN EXISTS(SELECT 1 FROM sys.server_principals WHERE name=N'drvo_agent') THEN N'not_enabled_sql_login' ELSE N'absent' END;
+          SELECT N'DEDICATED_DB_MAPPING=' + CASE WHEN EXISTS(SELECT 1 FROM sys.database_principals WHERE sid=SUSER_SID(N'drvo_agent') AND type='S') THEN N'present' ELSE N'absent' END;
+          SELECT N'REFERRAL_DRAFT=' + CASE WHEN OBJECT_ID(N'dbo.ReferralProgramDraftVersion',N'U') IS NOT NULL THEN N'present' ELSE N'absent' END;
+          SELECT N'REFERRAL_LIFECYCLE=' + CASE WHEN OBJECT_ID(N'dbo.ReferralProgramLifecycleEvent',N'U') IS NOT NULL THEN N'present' ELSE N'absent' END;
+          SELECT N'REFERRAL_ALLOCATION=' + CASE WHEN OBJECT_ID(N'dbo.ReferralProgramAllocation',N'U') IS NOT NULL THEN N'present' ELSE N'absent' END;
+          SELECT N'REFERRAL_VOUCHER_BINDING=' + CASE WHEN COL_LENGTH(N'dbo.TblReferralDiscountVoucher',N'AllocationClaimID') IS NOT NULL THEN N'present' ELSE N'absent' END;
+          SELECT N'REFERRAL_CREDIT_SPEND=' + CASE WHEN OBJECT_ID(N'dbo.ReferralProgramCreditSpend',N'U') IS NOT NULL THEN N'present' ELSE N'absent' END;
+          SELECT N'REFERRAL_CREDIT_RESTORATION=' + CASE WHEN OBJECT_ID(N'dbo.ReferralProgramCreditRestoration',N'U') IS NOT NULL THEN N'present' ELSE N'absent' END;
+          SELECT N'MIGRATION_LEDGER_SCHEMA=' + CASE WHEN OBJECT_ID(N'dbo.DrvoSchemaMigration',N'U') IS NOT NULL THEN N'present' ELSE N'absent' END;
+          " 2>/dev/null) || { echo 'STAGING_METADATA_QUERY_FAILED'; exit 1; }
+          unset SQLCMDPASSWORD
+          # Fixed keys and values only. Never print arbitrary SQL output.
+          mapfile -t lines < <(printf '%s\n' "$result" | tr -d '\r' | sed '/^$/d')
+          (( ${#lines[@]} == 10 ))
+          [[ "${lines[0]}" == STAGING_METADATA_IDENTITY=verified ]]
+          [[ "${lines[1]}" =~ ^DEDICATED_LOGIN=(enabled|not_enabled_sql_login|absent)$ ]]
+          keys=(DEDICATED_DB_MAPPING REFERRAL_DRAFT REFERRAL_LIFECYCLE REFERRAL_ALLOCATION REFERRAL_VOUCHER_BINDING REFERRAL_CREDIT_SPEND REFERRAL_CREDIT_RESTORATION MIGRATION_LEDGER_SCHEMA)
+          for i in "${!keys[@]}"; do
+            [[ "${lines[i+2]}" == "${keys[i]}=present" || "${lines[i+2]}" == "${keys[i]}=absent" ]]
+          done
+          printf '%s\n' "${lines[@]}"
+          echo 'STAGING_METADATA_COMPLETE_NO_WRITES'
+          REMOTE
+          )
+          printf '%s\n' "$SQL_SERVER_PASSWORD" | ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"
+          unset SQL_SERVER_PASSWORD

@@ -1,7 +1,7 @@
 name: Isolated SQL Server lifecycle acceptance
 on:
   pull_request:
-    paths: ['tools/sqlserver-lifecycle-smoke.sh', '.github/workflows/sqlserver-lifecycle-smoke.yml']
+    paths: ['tools/sqlserver-lifecycle-smoke.sh', 'tools/database-create-fixture.sh', '.github/workflows/sqlserver-lifecycle-smoke.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,4 +20,6 @@ jobs:
         run: bash -n tools/sqlserver-lifecycle-smoke.sh
       - name: Exercise disposable SQL Server database and recovery
         shell: bash
-        run: bash tools/sqlserver-lifecycle-smoke.sh
+        run: |
+          bash -n tools/database-create-fixture.sh
+          bash tools/sqlserver-lifecycle-smoke.sh

@@ -259,6 +259,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         request_id(args.expected_sha)
+        from gateway_routes import pilot_route
+        from project_lookup import REGISTRY
+        pilot_route(json.loads(REGISTRY.read_text(encoding="utf-8")))
         token = os.environ.pop("DRVO_GITHUB_INSTALLATION_TOKEN", "")
         transport = GitHubTransport(token)
         with closing(Receipts(args.receipts)) as receipts:

@@ -1,10 +1,10 @@
 name: DRVO registry validation
 on:
   pull_request:
-    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', 'tools/database_create_plan.py', 'tools/test_database_create_plan.py', '.github/workflows/registry-validation.yml']
+    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', 'tools/database_create_plan.py', 'tools/test_database_create_plan.py', 'tools/sqlserver_create_spec.py', 'tools/test_sqlserver_create_spec.py', '.github/workflows/registry-validation.yml']
   push:
     branches: [main]
-    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', 'tools/database_create_plan.py', 'tools/test_database_create_plan.py', '.github/workflows/registry-validation.yml']
+    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', 'tools/database_create_plan.py', 'tools/test_database_create_plan.py', 'tools/sqlserver_create_spec.py', 'tools/test_sqlserver_create_spec.py', '.github/workflows/registry-validation.yml']
 permissions:
   contents: read
 jobs:
@@ -17,3 +17,4 @@ jobs:
           persist-credentials: false
       - run: python3 -B -m unittest discover -s tools -p test_project_lookup.py -v
       - run: python3 -B -m unittest discover -s tools -p test_database_create_plan.py -v
+      - run: python3 -B -m unittest discover -s tools -p test_sqlserver_create_spec.py -v

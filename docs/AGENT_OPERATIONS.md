@@ -31,3 +31,9 @@ The intended production credential source is a separately owner-approved, narrow
 ### P0 incident diagnosis
 
 On 2026-12-12 SQL metadata candidate preflight and registry validation failed without visible job steps or retrievable job logs (runs 49003271824 and 49003271655). The precise reason, runner admission, account billing limits and App Actions permissions remain unverified. Treat this as a separate BLOCKED incident; do not repeatedly rerun or change VPS settings without evidence. Check account Actions usage/budget and run annotations in the authorized GitHub UI; do not invent a successful run. Validate the smallest credential-free pilot first. Existing deploy and migration routes remain unchanged.
+
+### Lost dispatch recovery and local acceptance
+
+`reconcile` is read-only: it searches at most one page of the registered workflow's dispatch runs for the exact main SHA and request fingerprint, requires a unique matching run and independently retrieves that run before attaching its ID to the existing durable receipt. Missing, multiple, incomplete or unconfirmed candidates remain blocked. It never sends another POST. The run title is correlation metadata, not a signature or independent authorization; do not extend this pilot to production writes without stronger authenticated request provenance and centralized storage.
+
+On 2026-12-12 the isolated Python gateway suite passed 11/11 tests (0.120 s) against Git blobs a631c57a1199ce16e68891808d769d902d00168f (implementation) and 07d4c11248ebb075eb38135f827ed0ab9c6ae3dc (tests), both verified using git hash-object. Temporary test workspace removed. This tests a mocked transport and real local SQLite receipt behavior, not GitHub App dispatch or hosted CI. The Actions incident remains unresolved: prior run 49011542571 had failure, no steps and BlobNotFound logs. Do not merge on this evidence alone.

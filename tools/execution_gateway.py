@@ -41,8 +41,14 @@ class GitHubTransport:
         self.opener = build_opener(NoRedirect())
 
     def call(self, method, path, payload=None):
-        if not path.startswith(BASE + "/"):
-            raise GatewayError("Repository boundary")
+        allowed = (
+            method == "GET" and (
+                path in (BASE + "/git/ref/heads/main", BASE + "/actions/workflows/" + WORKFLOW)
+                or re.fullmatch(re.escape(BASE) + r"/actions/runs/[1-9][0-9]*(?:/jobs\?per_page=100)?", path)
+            )
+        ) or (method == "POST" and path == BASE + "/actions/workflows/" + WORKFLOW + "/dispatches")
+        if not allowed:
+            raise GatewayError("Unregistered API operation")
         req = Request("https://api.github.com" + path,
                       data=None if payload is None else json.dumps(payload).encode(),
                       headers={"Authorization": "Bearer " + self.token,
@@ -154,7 +160,9 @@ def track(transport, receipts, sha):
     if (status != 200 or run.get("id") != receipt["run_id"]
             or run.get("repository", {}).get("full_name") != REPOSITORY
             or run.get("head_sha") != sha or run.get("head_branch") != "main"
-            or run.get("event") != "workflow_dispatch" or run.get("path") != WORKFLOW_PATH):
+            or run.get("event") != "workflow_dispatch"
+            or run.get("path") not in (WORKFLOW_PATH, WORKFLOW_PATH + "@main", WORKFLOW_PATH + "@refs/heads/main")
+            or run.get("display_title") != "DRVO gateway " + key):
         return {**receipt, "state": "BLOCKED", "reason": "RUN_IDENTITY_MISMATCH"}
     phase = run.get("status")
     conclusion = run.get("conclusion")
@@ -163,9 +171,41 @@ def track(transport, receipts, sha):
     if phase == "completed":
         # Completion of CI is not completion of an application deployment.
         state = "VERIFYING" if conclusion == "success" else "FAILED"
-    return {**receipt, "state": state, "github_status": phase,
-            "github_conclusion": conclusion,
-            "run_url": "https://github.com/" + REPOSITORY + "/actions/runs/" + str(receipt["run_id"])}
+    result = {**receipt, "state": state, "github_status": phase,
+              "github_conclusion": conclusion,
+              "run_url": "https://github.com/" + REPOSITORY + "/actions/runs/" + str(receipt["run_id"])}
+    if phase == "completed" and conclusion != "success":
+        result.update(diagnose_failure(transport, receipt["run_id"]))
+    return result
+
+
+def diagnose_failure(transport, run_id):
+    """Return bounded failure evidence, not raw potentially sensitive logs."""
+    try:
+        status, payload = transport.call("GET", BASE + "/actions/runs/" + str(run_id) + "/jobs?per_page=100")
+    except GatewayError:
+        return {"state": "BLOCKED", "reason": "JOB_METADATA_UNAVAILABLE", "retry_allowed": False}
+    jobs = payload.get("jobs") if isinstance(payload, dict) else None
+    if status != 200 or not isinstance(jobs, list) or not jobs or payload.get("total_count") != len(jobs):
+        return {"state": "BLOCKED", "reason": "JOB_METADATA_INCOMPLETE", "retry_allowed": False}
+    failed = [j for j in jobs if j.get("conclusion") in ("failure", "timed_out", "startup_failure")]
+    if not failed:
+        return {"state": "BLOCKED", "reason": "NO_FAILED_JOB_EVIDENCE", "retry_allowed": False}
+    if any(j.get("run_id") != run_id or not isinstance(j.get("steps"), list) or not j["steps"]
+           for j in failed):
+        return {"state": "BLOCKED", "reason": "FAILED_WITHOUT_STEP_EVIDENCE", "retry_allowed": False}
+    evidence = []
+    for job in failed:
+        for step in job["steps"]:
+            if step.get("conclusion") in ("failure", "timed_out", "startup_failure"):
+                if type(job.get("id")) is int and type(step.get("number")) is int:
+                    evidence.append({"job_id": job["id"], "step_number": step["number"],
+                                     "conclusion": step["conclusion"]})
+    if not evidence:
+        return {"state": "BLOCKED", "reason": "FAILED_STEP_NOT_IDENTIFIED", "retry_allowed": False}
+    return {"state": "FAILED", "reason": "STEP_FAILURE_REVIEW_REQUIRED",
+            "failed_steps": evidence[:20], "retry_allowed": False}
+
 
 
 def main(argv=None):

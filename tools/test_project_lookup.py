@@ -88,7 +88,12 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(resolve(self.registry, "casher", "staging")["operations"], [])
         self.assertEqual(resolve(self.registry, "opal-hotel", "production", "backend")["operations"], [])
         reader = resolve(self.registry, "drvowa-autoresponse", "production")["operations"][0]
-        self.assertEqual(reader["status"], "verified_manual_workflow")
+        self.assertEqual(reader["status"], "verified_direct_request_and_manual_workflow")
+        self.assertEqual(reader["direct_request"], "drvo db drvowa plan-count")
+        self.assertEqual(reader["issue_number"], 35)
+        self.assertEqual(reader["direct_evidence"], "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/49000157680")
+        self.assertEqual(reader["direct_verified_at"], "2026-12-12T16:52:15Z")
+        self.assertEqual(reader["evidence"], "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48674302997")
         self.assertFalse(reader["mutates_production"])
         self.assertEqual(casher["central_inventory"]["status"], "verified_direct_request")
 

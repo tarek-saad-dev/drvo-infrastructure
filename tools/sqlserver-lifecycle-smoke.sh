@@ -80,11 +80,14 @@ echo 'FIXTURE_READINESS=PASS'
 [[ "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$name")" == none ]]
 [[ -z "$(docker port "$name")" ]]
 echo 'FIXTURE_ISOLATION=PASS'
-admin master <<'SQL'
-CREATE DATABASE drvo_fixture
- ON PRIMARY (NAME=drvo_fixture_data, FILENAME='/var/opt/mssql/data/drvo_fixture.mdf')
- LOG ON (NAME=drvo_fixture_log, FILENAME='/var/opt/mssql/data/drvo_fixture_log.ldf');
-SQL
+source "$(dirname -- "${BASH_SOURCE[0]}")/database-create-fixture.sh"
+create_fixture_database sqlserver
+if create_fixture_database sqlserver; then
+  echo 'CREATE_DUPLICATE_REFUSAL=FAIL'; exit 1
+else
+  [[ "$?" == 73 ]]
+fi
+echo 'CREATE_DUPLICATE_REFUSAL=PASS'
 admin drvo_fixture <<'SQL'
 CREATE TABLE dbo.migration_history(version INT PRIMARY KEY);
 CREATE TABLE dbo.items(id INT PRIMARY KEY, label NVARCHAR(64) NOT NULL);

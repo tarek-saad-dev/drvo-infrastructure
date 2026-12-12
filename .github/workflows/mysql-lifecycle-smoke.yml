@@ -1,7 +1,7 @@
 name: Isolated MySQL lifecycle acceptance
 on:
   pull_request:
-    paths: ['tools/mysql-lifecycle-smoke.sh', '.github/workflows/mysql-lifecycle-smoke.yml']
+    paths: ['tools/mysql-lifecycle-smoke.sh', 'tools/database-create-fixture.sh', '.github/workflows/mysql-lifecycle-smoke.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,4 +15,6 @@ jobs:
           persist-credentials: false
       - name: Exercise disposable MySQL database lifecycle
         shell: bash
-        run: bash tools/mysql-lifecycle-smoke.sh
+        run: |
+          bash -n tools/database-create-fixture.sh
+          bash tools/mysql-lifecycle-smoke.sh

@@ -3,7 +3,7 @@ import json
 import unittest
 from datetime import date
 
-from database_create_plan import create_plan, digest
+from database_create_plan import create_plan, digest, verify_plan, _unique_object
 from project_lookup import REGISTRY, MappingError
 
 
@@ -70,6 +70,42 @@ class DatabaseCreatePlanTests(unittest.TestCase):
         registry = copy.deepcopy(self.registry)
         registry["infrastructure"]["operation_catalog"]["notes"] += " reviewed"
         self.assertNotEqual(self.plan()["plan_sha256"], self.plan(registry=registry)["plan_sha256"])
+
+
+    def test_verify_reviewed_plan(self):
+        plan = self.plan()
+        self.assertEqual(verify_plan(self.registry, plan, plan["plan_sha256"]), plan)
+        for field, value in (("execution_allowed", True), ("mutates_production", True),
+                             ("database", "drvo_prod_other"), ("engine", "mysql"),
+                             ("requested_storage_budget_mib", 512), ("unknown", "field"),
+                             ("schema_version", True)):
+            changed = {**plan, field: value}
+            with self.subTest(field=field), self.assertRaises(MappingError):
+                verify_plan(self.registry, changed, plan["plan_sha256"])
+        changed = self.plan(name="drvo_prod_other")
+        with self.assertRaises(MappingError):
+            verify_plan(self.registry, changed, plan["plan_sha256"])
+        for invalid in (None, "", "0"*64):
+            with self.subTest(digest=invalid), self.assertRaises(MappingError):
+                verify_plan(self.registry, plan, invalid)
+
+    def test_verify_stale_registry_and_expiry(self):
+        plan = self.plan()
+        registry = copy.deepcopy(self.registry)
+        registry["infrastructure"]["operation_catalog"]["notes"] += " changed"
+        with self.assertRaises(MappingError):
+            verify_plan(registry, plan, plan["plan_sha256"])
+        plan = self.plan(repository="drvo-erp", environment="staging",
+                         name="drvo_stg_rehearsal", purpose="migration-rehearsal",
+                         expires_on="2026-12-19")
+        self.assertEqual(verify_plan(self.registry, plan, plan["plan_sha256"],
+                                     today=date(2026, 12, 18)), plan)
+        with self.assertRaises(MappingError):
+            verify_plan(self.registry, plan, plan["plan_sha256"], today=date(2026, 12, 19))
+
+    def test_duplicate_json_keys_blocked(self):
+        with self.assertRaises(MappingError):
+            json.loads('{"database":"one","database":"two"}', object_pairs_hook=_unique_object)
 
 
 if __name__ == "__main__":

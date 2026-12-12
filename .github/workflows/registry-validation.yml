@@ -1,10 +1,20 @@
 name: DRVO registry validation
 on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact reviewed main commit
+        required: true
+        type: string
+      request_id:
+        description: Gateway request fingerprint
+        required: true
+        type: string
   pull_request:
-    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', 'tools/database_create_plan.py', 'tools/test_database_create_plan.py', 'tools/sqlserver_create_spec.py', 'tools/test_sqlserver_create_spec.py', '.github/workflows/registry-validation.yml']
+    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', 'tools/database_create_plan.py', 'tools/test_database_create_plan.py', 'tools/sqlserver_create_spec.py', 'tools/test_sqlserver_create_spec.py', 'tools/execution_gateway.py', 'tools/test_execution_gateway.py', '.github/workflows/registry-validation.yml']
   push:
     branches: [main]
-    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', 'tools/database_create_plan.py', 'tools/test_database_create_plan.py', 'tools/sqlserver_create_spec.py', 'tools/test_sqlserver_create_spec.py', '.github/workflows/registry-validation.yml']
+    paths: ['projects/registry.json', 'tools/project_lookup.py', 'tools/test_project_lookup.py', 'tools/database_create_plan.py', 'tools/test_database_create_plan.py', 'tools/sqlserver_create_spec.py', 'tools/test_sqlserver_create_spec.py', 'tools/execution_gateway.py', 'tools/test_execution_gateway.py', '.github/workflows/registry-validation.yml']
 permissions:
   contents: read
 jobs:
@@ -12,9 +22,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      - name: Bind manual dispatch to exact main commit
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          REQUEST_ID: ${{ inputs.request_id }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_REPOSITORY" == tarek-saad-dev/drvo-infrastructure ]]
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$REQUEST_ID" =~ ^[0-9a-f]{64}$ ]]
+          echo "GATEWAY_REQUEST=$REQUEST_ID"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - run: python3 -B -m unittest discover -s tools -p test_project_lookup.py -v
       - run: python3 -B -m unittest discover -s tools -p test_database_create_plan.py -v
       - run: python3 -B -m unittest discover -s tools -p test_sqlserver_create_spec.py -v
+      - run: python3 -B -m unittest discover -s tools -p test_execution_gateway.py -v

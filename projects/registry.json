@@ -1238,6 +1238,14 @@
         "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/48712957321",
         "mutates_production": false
       },
+      "registry_validation": {
+        "status": "gateway_pilot_pending_live_acceptance",
+        "repository": "tarek-saad-dev/drvo-infrastructure",
+        "workflow": ".github/workflows/registry-validation.yml",
+        "ref": "main",
+        "inputs": ["expected_sha", "request_id"],
+        "mutates_production": false
+      },
       "database_create": {
         "status": "no_verified_adapter",
         "isolated_acceptance": {

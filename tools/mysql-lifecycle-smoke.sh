@@ -54,9 +54,15 @@ done
 [[ "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$name")" == none ]]
 [[ -z "$(docker port "$name")" ]]
 echo 'FIXTURE_ISOLATION=PASS'
-admin <<'SQL'
-CREATE DATABASE drvo_fixture CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-USE drvo_fixture;
+source "$(dirname -- "${BASH_SOURCE[0]}")/database-create-fixture.sh"
+create_fixture_database mysql
+if create_fixture_database mysql; then
+  echo 'CREATE_DUPLICATE_REFUSAL=FAIL'; exit 1
+else
+  [[ "$?" == 73 ]]
+fi
+echo 'CREATE_DUPLICATE_REFUSAL=PASS'
+admin drvo_fixture <<'SQL'
 CREATE TABLE migration_history (version INT PRIMARY KEY);
 CREATE TABLE items (id INT PRIMARY KEY, label VARCHAR(64) NOT NULL);
 INSERT INTO items VALUES (1,'fixture-only');

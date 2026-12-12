@@ -23,9 +23,11 @@ jobs:
           from pathlib import Path
           import subprocess
           text=Path('.github/workflows/casher-staging-access-preflight.yml').read_text()
-          start=text.index('          set -Eeuo pipefail',text.index('  verify:'))
-          end=text.index('\n  metadata:',start)
-          runner='\n'.join(line[10:] for line in text[start:end].splitlines())+'\n'
+          verify,metadata=text.split('\n  verify:\n',1)[1].split('\n  metadata:\n',1)
+          def script(job):
+              body=job.split('\n        run: |\n',1)[1]
+              return '\n'.join(line[10:] for line in body.splitlines())+'\n'
+          runner=script(verify)
           remote=runner.split("remote=$(cat <<'REMOTE'\n",1)[1].split('\nREMOTE\n',1)[0]+'\n'
           for code in (runner,remote):
               subprocess.run(['bash','-n'],input=code,text=True,check=True)
@@ -36,8 +38,7 @@ jobs:
               assert forbidden not in remote
           py=remote.split("<<'PY'\n",1)[1].split('\nPY\n',1)[0]
           compile(py,'stage-env-probe','exec')
-          start=text.index('          set -Eeuo pipefail',text.index('  metadata:'))
-          meta='\n'.join(line[10:] for line in text[start:].splitlines())+'\n'
+          meta=script(metadata)
           sql_remote=meta.split("remote=$(cat <<'REMOTE'\n",1)[1].split('\nREMOTE\n',1)[0]+'\n'
           for code in (meta,sql_remote):
               subprocess.run(['bash','-n'],input=code,text=True,check=True)

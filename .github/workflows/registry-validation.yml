@@ -1,4 +1,5 @@
 name: DRVO registry validation
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('DRVO gateway {0}', inputs.request_id) || 'DRVO registry validation' }}
 on:
   workflow_dispatch:
     inputs:
@@ -38,6 +39,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Verify dispatch fingerprint against checked-out gateway
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          REQUEST_ID: ${{ inputs.request_id }}
+        run: |
+          python3 -B -c 'import os,sys; sys.path.insert(0,"tools"); from execution_gateway import request_id; assert request_id(os.environ["EXPECTED_SHA"]) == os.environ["REQUEST_ID"]'
       - run: python3 -B -m unittest discover -s tools -p test_project_lookup.py -v
       - run: python3 -B -m unittest discover -s tools -p test_database_create_plan.py -v
       - run: python3 -B -m unittest discover -s tools -p test_sqlserver_create_spec.py -v

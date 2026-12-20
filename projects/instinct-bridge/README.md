@@ -17,3 +17,6 @@ Live textual messages only. Messages from anyone other than the configured owner
 
 ## Private admin and shared account
 The owner can add or remove authorized WhatsApp senders in the authenticated admin page. The primary number is permanent. Added senders share the same Instinct account and its connected capabilities; this is not a tenant boundary. A Telegram reply with a provider-supplied matching reply ID is delivered to its original sender; uncorrelated messages are delivered to the primary owner. No guessing from message text or last active sender. The admin credential is independent of account sessions, stored only as a hash.
+
+## Voice notes
+Authorized direct WhatsApp push-to-talk voice notes are downloaded as bounded Ogg/Opus streams and sent as Telegram voice notes with the existing SDK. Maximum 16 MiB and 15 minutes; no permanent media storage, external transcription, or dependency changes. View-once media and unsupported formats are not forwarded.

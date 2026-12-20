@@ -34,3 +34,10 @@ test('proxy prefix scopes forms, cookie and redirects',async()=>{
   a.equal(r.headers.get('location'),basePath);a.match(r.headers.get('set-cookie'),/Path=\/_drvo-instinct-setup\//);
  }finally{p.server.close()}
 });
+test('diagnostics allow only approved errors, never raw account values',()=>{
+ const {failure,errorCode}=require('./portal.cjs');
+ a.equal(failure('TELEGRAM_AUTH',{errorMessage:'API_ID_INVALID'}),'TELEGRAM_AUTH_API_ID_INVALID');
+ a.equal(errorCode({errorMessage:'FLOOD_WAIT_123'}),'FLOOD_WAIT');
+ a.equal(failure('TELEGRAM_AUTH',new Error('private-value')),'TELEGRAM_AUTH_UNKNOWN');
+ a.equal(failure('private-phase',{code:'EACCES'}),'UNKNOWN_EACCES');
+});

@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+set +x
+umask 077
+cd /
+((EUID==0 && $#==0))
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+root=/opt/drvo-instinct-bridge
+release="$root/release"
+rollback="$root/.rollback-admin"
+route="$root/.admin-route"
+state=/var/lib/drvo-instinct-bridge
+user=drvo-instinct
+service=drvo-instinct-bridge.service
+old=5a33d8aa5f851aa8bc8dbad644e029960f0de93b
+sha=8e3a242d7d7820baec33bc3c06aae7da0ec0f7d4
+digest=b6aa084fde54c99824d4ab7b46e429355b7f9b29109e17fb4b18e5121bbc78c9
+exec 9>/run/lock/drvo-instinct-stage.lock
+flock -n 9
+[[ "$(cat "$release/.release-sha")" == "$old" && "$(stat -c %U "$release")" == root ]]
+systemctl is-active --quiet "$service"
+systemctl is-enabled --quiet "$service"
+[[ "$(systemctl show "$service" -p User --value)" == "$user" ]]
+[[ -f "$state/setup-complete" && -s "$state/telegram.session" && -s "$state/whatsapp/creds.json" ]]
+[[ ! -e "$rollback" && ! -L "$rollback" && ! -e "$route" && ! -L "$route" ]]
+if ss -H -ltn 'sport = :18440' | grep -q .;then echo ADMIN_PORT_IN_USE;exit 1;fi
+df -Pk /opt | awk 'NR==2 {print "DISK_AVAILABLE_KIB_BEFORE="$4;if($4<524288)exit 1}'
+awk '/^MemAvailable:/ {print "MEM_AVAILABLE_KIB="$2;if($2<524288)exit 1}' /proc/meminfo
+stage=$(mktemp -d "$root/.candidate-admin.XXXXXXXX")
+chown "$user:$user" "$stage"
+switched=false
+route_added=false
+stopped=false
+ready(){
+ local inv
+ for _ in $(seq 1 25);do
+  if systemctl is-active --quiet "$service";then
+   inv=$(systemctl show "$service" -p InvocationID --value)
+   if [[ "$inv" =~ ^[0-9a-f]{32}$ ]] && journalctl "_SYSTEMD_INVOCATION_ID=$inv" --no-pager -o cat | grep -Fx '[bridge] ready' >/dev/null;then return 0;fi
+  fi
+  sleep 2
+ done
+ return 1
+}
+cleanup(){
+ local rc=$?
+ trap - EXIT
+ if [[ "$rc" != 0 ]];then
+  if [[ "$route_added" == true ]];then
+   if ! python3 "$release/admin-route.py" remove;then echo ADMIN_ROUTE_ROLLBACK_FAILED;exit 1;fi
+  fi
+  if [[ "$switched" == true ]];then
+   systemctl stop "$service" || true
+   mv "$release" "$stage/failed-app"
+   mv "$rollback" "$release"
+   systemctl reset-failed "$service" || true
+   systemctl start "$service"
+   ready || { echo ADMIN_RUNTIME_ROLLBACK_FAILED;exit 1; }
+   echo ADMIN_RUNTIME_ROLLBACK_VERIFIED
+  elif [[ "$stopped" == true ]];then
+   systemctl start "$service";ready || { echo ADMIN_RUNTIME_ROLLBACK_FAILED;exit 1; }
+  fi
+  if [[ -d "$route" && ! -L "$route" ]];then rm -f "$route/target";rmdir "$route";fi
+ fi
+ if [[ -d "$stage" && ! -L "$stage" && "$stage" == "$root"/.candidate-admin.* ]];then rm -rf -- "$stage";fi
+ exit "$rc"
+}
+trap cleanup EXIT
+runuser -u "$user" -- env HOME="$stage" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C "$stage" init -q src
+timeout 90s runuser -u "$user" -- env HOME="$stage" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C "$stage/src" fetch -q --depth=1 --no-tags https://github.com/tarek-saad-dev/drvo-infrastructure.git "$sha"
+[[ "$(runuser -u "$user" -- git -C "$stage/src" rev-parse FETCH_HEAD)" == "$sha" ]]
+runuser -u "$user" -- mkdir "$stage/app"
+runuser -u "$user" -- bash -c 'set -euo pipefail;git -C "$1/src" archive "$2:projects/instinct-bridge" | tar -xf - -C "$1/app"' _ "$stage" "$sha"
+# Unchanged lockfile, immutable root-owned dependency tree; hardlinks avoid duplicating packages.
+cmp -s "$release/package-lock.json" "$stage/app/package-lock.json"
+cp -al "$release/node_modules" "$stage/app/node_modules"
+runuser -u "$user" -- node --check "$stage/app/bridge.cjs"
+runuser -u "$user" -- node --test "$stage/app/relay.test.cjs" "$stage/app/admin.test.cjs"
+runuser -u "$user" -- python3 -B -c 'import ast,sys;ast.parse(open(sys.argv[1]).read())' "$stage/app/admin-route.py"
+# Root-own only new source and directories; do not change hardlinked dependency inode metadata.
+find "$stage/app" -path "$stage/app/node_modules" -prune -o -exec chown root:"$user" {} +
+find "$stage/app" -path "$stage/app/node_modules" -prune -o -type d -exec chmod 0750 {} +
+find "$stage/app" -path "$stage/app/node_modules" -prune -o -type f -exec chmod 0640 {} +
+printf '%s\n' "$sha" > "$stage/app/.release-sha"
+printf '%s\n' "$digest" > "$stage/app/admin-key.sha256"
+chown root:"$user" "$stage/app/.release-sha" "$stage/app/admin-key.sha256"
+chmod 0640 "$stage/app/.release-sha" "$stage/app/admin-key.sha256"
+# Switch only the existing service, preserving private state and retaining one temporary rollback.
+systemctl stop "$service"
+stopped=true
+mv "$release" "$rollback"
+if ! mv "$stage/app" "$release";then mv "$rollback" "$release";exit 1;fi
+switched=true
+systemctl start "$service"
+ready || { echo ADMIN_BRIDGE_NOT_READY;exit 1; }
+curl -fsS --max-time 5 http://127.0.0.1:18440/ | grep -q 'DRVO Connect'
+install -d -m 0700 -o root -g root "$route"
+python3 "$release/admin-route.py" add
+route_added=true
+verified=false
+for _ in $(seq 1 12);do
+ if curl -fsS --max-time 5 --resolve agents.drvotech.com:443:127.0.0.1 https://agents.drvotech.com/_drvo-instinct-admin/ 2>/dev/null | grep -q 'DRVO Connect';then verified=true;break;fi
+ sleep 2
+done
+[[ "$verified" == true ]]
+systemctl is-active --quiet "$service"
+systemctl is-enabled --quiet "$service"
+echo ADMIN_HTTPS_VERIFIED
+echo ADMIN_BRIDGE_READY
+printf 'ADMIN_ACTIVE_SHA=%s\n' "$sha"
+# Temporary rollback retained only until functional owner acceptance; shared package inodes.
+echo ADMIN_ROLLBACK_RETAINED_UNTIL_FUNCTIONAL_ACCEPTANCE_REVIEW_WITHIN_7_DAYS
+df -Pk /opt | awk 'NR==2 {print "DISK_AVAILABLE_KIB_AFTER="$4}'

@@ -1,0 +1,16 @@
+# DRVO Instinct Bridge — text-only experimental prototype
+
+This is a standalone process, not part of the existing DRVO WhatsApp service. It has no HTTP endpoint, tunnel, public listener, or database. It uses only outbound messaging connections. Do not add this to a production workflow until the deployment route and account permissions have been reviewed.
+
+**Risk:** Instinct's terms restrict unauthorized automation, and WhatsApp restricts general personal assistant integrations. Unofficial clients may be blocked or suspended. Use only with authorization from the respective services and explicitly accepted account risk. Do not use a third-party Telegram account or a shared account. The Instinct account can access connected applications, so protect its session as a credential.
+
+## Setup on an isolated Linux service user
+- Use Node 22+ and a private server checkout, separate from existing applications.
+- Run `npm ci --ignore-scripts --no-audit --no-fund` and `npm test`.
+- Copy `.env.example` to `.env`; set permissions 0600. Fill in both international phone numbers (digits only), Telegram application credentials obtained at https://my.telegram.org/apps, and a private state directory. Never commit this file.
+- Run `npm run setup` in a private interactive terminal, not CI or any recording service. Sign in to your own Telegram account privately. The WhatsApp pairing code is shown locally and entered using the designated bot account's Linked Devices. No codes or passwords should be sent through messaging or GitHub.
+- Run `npm start` only after successful setup. An approved service manager can later supervise it with limited restart rate and bounded logs. No root service required.
+- Test only with the permitted owner number. Send a short text; check that Instinct receives it and that the response appears on the bot's WhatsApp thread. Verify no message from a second account is delivered. Unlink the device in WhatsApp and revoke the Telegram session if necessary.
+
+## Design limits
+Live textual messages only. Messages from anyone other than the configured owner or Instinct peer are ignored. There is no historical import or durable replay. The bounded in-memory queue deduplicates events during one process lifetime. If a send is uncertain it does not automatically retry. Session data is stored privately, not chat content. Messages arriving while disconnected, long messages, attachment forwarding, edited Telegram responses, restarts, actual device linking and end-to-end delivery require live acceptance testing. The test suite uses simulated events rather than either live account.

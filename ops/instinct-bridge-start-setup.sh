@@ -28,10 +28,29 @@ diagnose
 [[ "$(cat "$root/release/.release-sha")" == 5a33d8aa5f851aa8bc8dbad644e029960f0de93b ]]
 [[ "$(stat -c %U "$root/release")" == root ]]
 getent passwd "$user" >/dev/null
-[[ ! -e "$run" && ! -L "$run" ]]
-[[ ! -e "$bin_dir" && ! -L "$bin_dir" ]]
-[[ ! -e "$state" && ! -L "$state" ]] || { echo 'SETUP_STATE_EXISTS_REVIEW_REQUIRED'; exit 1; }
-[[ "$(systemctl show "$unit" -p LoadState --value)" == not-found ]]
+load=$(systemctl show "$unit" -p LoadState --value || true)
+active=$(systemctl show "$unit" -p ActiveState --value || true)
+transient=$(systemctl show "$unit" -p Transient --value || true)
+printf 'SETUP_PREFLIGHT_UNIT_LOAD=%s ACTIVE=%s TRANSIENT=%s\n' "$load" "$active" "$transient"
+if [[ "$load" != not-found ]];then
+ if [[ "$transient" == yes && "$active" == failed ]];then
+   systemctl reset-failed "$unit"
+ else
+   echo 'SETUP_EXISTING_UNIT_REVIEW_REQUIRED';exit 1
+ fi
+fi
+if pgrep -u "$user" >/dev/null;then echo 'SETUP_USER_PROCESS_PRESENT';exit 1;fi
+# Only stale directories from the failed setup can be removed; never erase session data.
+if [[ -d "$state" && ! -L "$state" ]];then
+  rmdir -- "$state" 2>/dev/null || { echo 'SETUP_STATE_EXISTS_REVIEW_REQUIRED';exit 1; }
+fi
+[[ ! -e "$state" && ! -L "$state" ]] || { echo 'SETUP_STATE_UNEXPECTED';exit 1; }
+for stale in "$run" "$bin_dir";do
+  if [[ -d "$stale" && ! -L "$stale" && "$(stat -c %U "$stale")" == "$user" ]];then
+    rm -rf -- "$stale"
+  fi
+  [[ ! -e "$stale" && ! -L "$stale" ]] || { echo 'SETUP_TEMP_DIRECTORY_REVIEW_REQUIRED';exit 1; }
+done
 if ss -H -ltn 'sport = :18439' | grep -q .; then echo 'SETUP_PORT_IN_USE'; exit 1; fi
 df -Pk /run | awk 'NR==2 {if($4<131072)exit 1}'
 awk '/^MemAvailable:/ {if($2<524288)exit 1}' /proc/meminfo

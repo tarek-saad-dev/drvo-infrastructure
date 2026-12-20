@@ -10,6 +10,7 @@ export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 root=/opt/drvo-instinct-bridge
 state=/var/lib/drvo-instinct-bridge
 run=/run/drvo-instinct-setup
+bin_dir="$root/.setup-bin"
 user=drvo-instinct
 unit=drvo-instinct-setup.service
 digest=26adf1d9b94e8166c029c6b100f014a04db16adb1b1e0fd34b2a9e5adf97aac1
@@ -28,6 +29,7 @@ diagnose
 [[ "$(stat -c %U "$root/release")" == root ]]
 getent passwd "$user" >/dev/null
 [[ ! -e "$run" && ! -L "$run" ]]
+[[ ! -e "$bin_dir" && ! -L "$bin_dir" ]]
 [[ ! -e "$state" && ! -L "$state" ]] || { echo 'SETUP_STATE_EXISTS_REVIEW_REQUIRED'; exit 1; }
 [[ "$(systemctl show "$unit" -p LoadState --value)" == not-found ]]
 if ss -H -ltn 'sport = :18439' | grep -q .; then echo 'SETUP_PORT_IN_USE'; exit 1; fi
@@ -38,6 +40,7 @@ started=false
 cleanup(){
  if [[ "$started" == true ]];then systemctl stop "$unit" >/dev/null 2>&1 || true;fi
  if [[ -d "$run" && ! -L "$run" ]];then rm -rf -- "$run";fi
+ if [[ -d "$bin_dir" && ! -L "$bin_dir" ]];then rm -rf -- "$bin_dir";fi
  rmdir "$state" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -46,16 +49,21 @@ printf '%s  %s\n' "$portal_sha" "$run/portal.cjs" | sha256sum -c --status
 node --check "$run/portal.cjs"
 # Reuse the system binary when present. Otherwise use a verified, disposable vendor binary.
 cf=$(command -v cloudflared || true)
+temporary_cf=false
 if [[ -z "$cf" ]];then
  case "$(uname -m)" in
   x86_64) arch=amd64; cf_sha=758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2;;
   aarch64) arch=arm64; cf_sha=4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947;;
   *) echo 'UNSUPPORTED_TUNNEL_ARCH'; exit 1;;
  esac
- cf="$run/cloudflared"
+ if findmnt -no OPTIONS --target "$root" | tr "," "\n" | grep -qx noexec; then echo "SETUP_PROJECT_NOEXEC"; exit 1; fi
+ install -d -m 0700 -o "$user" -g "$user" "$bin_dir"
+ cf="$bin_dir/cloudflared"
+ temporary_cf=true
  timeout 60s runuser -u "$user" -- curl -fsSL --retry 1 --max-time 50 "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-$arch" -o "$cf"
  printf '%s  %s\n' "$cf_sha" "$cf" | sha256sum -c --status
  chmod 0700 "$cf"
+ runuser -u "$user" -- "$cf" --version >/dev/null
 fi
 node_bin=$(command -v node)
 # Both processes share one transient unit and are stopped by the time limit or portal exit.
@@ -64,7 +72,7 @@ systemd-run --quiet --unit=drvo-instinct-setup --property="User=$user" --propert
  --property=RuntimeMaxSec=1500 --property=NoNewPrivileges=yes --property=KillMode=control-group \
  --property=PrivateTmp=yes --property=WorkingDirectory="$run" \
  --setenv="SETUP_TOKEN_HASH=$digest" --setenv="HOME=$run" \
- /bin/bash -c 'set -eu; "$1" "$2/portal.cjs" & p=$!; "$3" tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:18439 & c=$!; trap "kill $p $c 2>/dev/null || true" EXIT; wait -n "$p" "$c"' _ "$node_bin" "$run" "$cf"
+ /bin/bash -c 'set -eu; "$1" "$2/portal.cjs" & p=$!; "$3" tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:18439 & c=$!; cleanup(){ kill "$p" "$c" 2>/dev/null || true; if [[ "$4" == true ]];then rm -f -- "$3";fi; }; trap cleanup EXIT; trap "exit 0" TERM INT; wait -n "$p" "$c"' _ "$node_bin" "$run" "$cf" "$temporary_cf"
 started=true
 url=
 for _ in $(seq 1 18); do

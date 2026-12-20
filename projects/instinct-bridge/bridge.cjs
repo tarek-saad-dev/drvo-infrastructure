@@ -6,6 +6,7 @@ const {execFileSync} = require('node:child_process');
 const {phoneJid,pn,waText,tgText,createRelay} = require('./relay.cjs');
 const {createAllowlist,createAdmin}=require('./admin.cjs');
 const {incoming,createRouting}=require('./number-routing.cjs');
+const {forwardVoice}=require('./voice.cjs');
 const setup = process.argv.includes('--setup');
 process.umask(0o077);
 const error = (code) => console.error('[bridge]', code); // no credentials, IDs or message payloads
@@ -32,10 +33,11 @@ async function main() {
   fs.mkdirSync(dir, {recursive:true,mode:0o700});
   fs.chmodSync(dir,0o700);
   const sessionFile=path.join(dir,'telegram.session');
-  const {TelegramClient}=require('teleproto');
+  const {TelegramClient,Api}=require('teleproto');
   const {StringSession}=require('teleproto/sessions');
   const {NewMessage}=require('teleproto/events');
-  const {default:makeWASocket,useMultiFileAuthState}=await import('@whiskeysockets/baileys');
+  const {default:makeWASocket,useMultiFileAuthState,downloadMediaMessage}=await import('@whiskeysockets/baileys');
+  if(typeof downloadMediaMessage!=='function'||typeof Api?.DocumentAttributeAudio!=='function')throw Error('voice-sdk-unavailable');
   const pino=require('pino');
   const session=new StringSession(fs.existsSync(sessionFile)?fs.readFileSync(sessionFile,'utf8').trim():'');
   const telegram=new TelegramClient(session,apiId,apiHash,{connectionRetries:5});
@@ -81,7 +83,25 @@ async function main() {
     sendTelegram:async (text,message)=>{
       if(!ready)throw Error('not-ready');
       if(!allowlist.has(message.sender||owner))throw Error('sender-removed');
-      const sent=await telegram.sendMessage(peer,{message:text,parseMode:undefined});
+      let sent;
+      if(message.kind==='voice'){
+        try{
+          sent=await forwardVoice({
+            message:message.media,peer,
+            download:m=>downloadMediaMessage(m,'stream',{}, {logger:pino({level:'silent'}),reuploadRequest:socket.updateMediaMessage}),
+            sendFile:(target,options)=>{if(!ready||!allowlist.has(message.sender))throw Error('sender-removed');return telegram.sendFile(target,options)},
+            makeAudioAttribute:duration=>new Api.DocumentAttributeAudio({duration,voice:true})
+          });
+          console.log('[bridge] voice forwarded');
+        }catch(e){
+          error('voice-delivery-uncertain');
+          if(ready&&allowlist.has(message.sender)){
+            const note=e?.message==='voice-too-large'?'الرسالة الصوتية أكبر من الحد المدعوم (16 ميجابايت أو 15 دقيقة).':'تعذر تأكيد إرسال الرسالة الصوتية. حاول تسجيل رسالة جديدة قصيرة.';
+            await socket.sendMessage(message.sender,{text:note}).catch(()=>{});
+          }
+          throw e;
+        }
+      }else sent=await telegram.sendMessage(peer,{message:text,parseMode:undefined});
       routing.remember(sent?.id,message.sender||owner);
     },
     sendWhatsApp:async (text,message)=>{

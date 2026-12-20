@@ -1,0 +1,26 @@
+name: Instinct bridge prototype CI
+on:
+  pull_request:
+    paths:
+      - 'projects/instinct-bridge/**'
+      - '.github/workflows/instinct-bridge-ci.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: projects/instinct-bridge
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --version
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - run: node --check bridge.cjs
+      - name: Check SDK imports without sign-in
+        run: |
+          node -e "require('teleproto');require('teleproto/sessions');require('teleproto/events');import('@whiskeysockets/baileys').then(x=>{if(typeof x.default!=='function')process.exit(1);console.log('SDK imports OK')})"

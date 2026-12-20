@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixed temporary portal and quick tunnel. Public source contains only a
+# Fixed temporary portal on the existing HTTPS virtual host. Public source contains only a
 # SHA-256 digest of a high-entropy single-use token, never the token.
 set -Eeuo pipefail
 set +x
@@ -14,7 +14,7 @@ bin_dir="$root/.setup-bin"
 user=drvo-instinct
 unit=drvo-instinct-setup.service
 digest=26adf1d9b94e8166c029c6b100f014a04db16adb1b1e0fd34b2a9e5adf97aac1
-portal_sha=2c882fb95c42f8fe8272422a33b6fe5e144cb28b3039730a9c2eb16b931aca5e
+portal_sha=afb2d33cca6f3d2141eec144c6a92bfd7eb862f9ffcdbdc306049ac2e7f7a924
 # Prior portal has never accepted a user until a verified URL is delivered.
 # Report narrowly-scoped service errors, with URLs, UUIDs and network addresses redacted.
 diagnose(){
@@ -56,7 +56,16 @@ df -Pk /run | awk 'NR==2 {if($4<131072)exit 1}'
 awk '/^MemAvailable:/ {if($2<524288)exit 1}' /proc/meminfo
 install -d -m 0700 -o "$user" -g "$user" "$run" "$state"
 started=false
+route_verified=false
+https_run=/run/drvo-instinct-https
+[[ ! -e "$https_run" && ! -L "$https_run" ]] || { echo SETUP_EXISTING_HTTPS_ROUTE_REVIEW_REQUIRED; exit 1; }
+install -d -m 0700 -o root -g root "$https_run"
 cleanup(){
+ if [[ "$route_verified" == true ]];then
+   if python3 "$https_run/route.py" remove; then systemctl stop drvo-instinct-https-cleanup.timer >/dev/null 2>&1 || true; rm -f "$https_run/route.py" "$https_run/target" "$https_run/cleanup.sh"; rmdir "$https_run" || true; fi
+ else
+   rm -f "$https_run/route.py"; rmdir "$https_run" || true
+ fi
  if [[ "$started" == true ]];then systemctl stop "$unit" >/dev/null 2>&1 || true;fi
  if [[ -d "$run" && ! -L "$run" ]];then rm -rf -- "$run";fi
  if [[ -d "$bin_dir" && ! -L "$bin_dir" ]];then rm -rf -- "$bin_dir";fi
@@ -66,42 +75,39 @@ trap cleanup EXIT
 timeout 30s runuser -u "$user" -- curl -fsSL --retry 1 --max-time 25 'https://raw.githubusercontent.com/tarek-saad-dev/drvo-infrastructure/main/projects/instinct-bridge/setup/portal.cjs' -o "$run/portal.cjs"
 printf '%s  %s\n' "$portal_sha" "$run/portal.cjs" | sha256sum -c --status
 node --check "$run/portal.cjs"
-# Reuse the system binary when present. Otherwise use a verified, disposable vendor binary.
-cf=$(command -v cloudflared || true)
-temporary_cf=false
-if [[ -z "$cf" ]];then
- case "$(uname -m)" in
-  x86_64) arch=amd64; cf_sha=758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2;;
-  aarch64) arch=arm64; cf_sha=4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947;;
-  *) echo 'UNSUPPORTED_TUNNEL_ARCH'; exit 1;;
- esac
- if findmnt -no OPTIONS --target "$root" | tr "," "\n" | grep -qx noexec; then echo "SETUP_PROJECT_NOEXEC"; exit 1; fi
- install -d -m 0700 -o "$user" -g "$user" "$bin_dir"
- cf="$bin_dir/cloudflared"
- temporary_cf=true
- timeout 60s runuser -u "$user" -- curl -fsSL --retry 1 --max-time 50 "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-$arch" -o "$cf"
- printf '%s  %s\n' "$cf_sha" "$cf" | sha256sum -c --status
- chmod 0700 "$cf"
- runuser -u "$user" -- "$cf" --version >/dev/null
-fi
+
+# Root-owned route helper, exact content verified before execution.
+route_sha=2d89dc2129dd149ad23acb58b3fea56fc74736e4b93896eae5239cbf61211b10
+curl -fsSL --max-time 25 'https://raw.githubusercontent.com/tarek-saad-dev/drvo-infrastructure/main/projects/instinct-bridge/setup/route.py' -o "$https_run/route.py"
+printf '%s  %s\n' "$route_sha" "$https_run/route.py" | sha256sum -c --status
+route_verified=true
+# Automatic removal independently of the SSH connection and Node process.
+cat > "$https_run/cleanup.sh" <<'CLEAN'
+#!/bin/bash
+set -eu
+d=/run/drvo-instinct-https
+python3 "$d/route.py" remove
+rm -f "$d/route.py" "$d/target" "$d/cleanup.sh"
+rmdir "$d"
+CLEAN
+chmod 0700 "$https_run/cleanup.sh"
+systemd-run --quiet --unit=drvo-instinct-https-cleanup --on-active=25m /bin/bash "$https_run/cleanup.sh"
 node_bin=$(command -v node)
-# Both processes share one transient unit and are stopped by the time limit or portal exit.
 systemd-run --quiet --unit=drvo-instinct-setup --property="User=$user" --property="Group=$user" \
  --property=RuntimeDirectory=drvo-instinct-setup --property=RuntimeDirectoryMode=0700 \
  --property=RuntimeMaxSec=1500 --property=NoNewPrivileges=yes --property=KillMode=control-group \
  --property=PrivateTmp=yes --property=WorkingDirectory="$run" \
- --setenv="SETUP_TOKEN_HASH=$digest" --setenv="HOME=$run" \
- /bin/bash -c 'set -eu; "$1" "$2/portal.cjs" & p=$!; "$3" tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:18439 & c=$!; cleanup(){ kill "$p" "$c" 2>/dev/null || true; if [[ "$4" == true ]];then rm -f -- "$3";fi; }; trap cleanup EXIT; trap "exit 0" TERM INT; wait -n "$p" "$c"' _ "$node_bin" "$run" "$cf" "$temporary_cf"
+ --setenv="SETUP_TOKEN_HASH=$digest" --setenv="SETUP_BASE_PATH=/_drvo-instinct-setup/" --setenv="HOME=$run" \
+ "$node_bin" "$run/portal.cjs"
 started=true
-url=
-for _ in $(seq 1 18); do
- systemctl is-active --quiet "$unit" || { echo 'SETUP_UNIT_STOPPED'; diagnose; exit 1; }
- url=$(journalctl -u "$unit" -n 80 --no-pager -o cat | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true)
- if [[ -n "$url" ]] && curl -fsS --max-time 5 http://127.0.0.1:18439/ | grep -q 'DRVO |' && journalctl -u "$unit" -n 100 --no-pager -o cat | grep -qi "registered tunnel connection"; then break; fi
- url=
- sleep 3
+for _ in $(seq 1 10); do
+ if curl -fsS --max-time 2 http://127.0.0.1:18439/ 2>/dev/null | grep -q 'DRVO |'; then break; fi
+ sleep 1
 done
-[[ -n "$url" ]] || { echo 'SETUP_TUNNEL_UNVERIFIED'; diagnose; exit 1; }
+curl -fsS --max-time 3 http://127.0.0.1:18439/ | grep -q 'DRVO |'
+python3 "$https_run/route.py" add
+url=https://agents.drvotech.com/_drvo-instinct-setup/
+curl -fsS --max-time 10 --resolve agents.drvotech.com:443:127.0.0.1 "$url" | grep -q 'DRVO |'
 trap - EXIT
 printf 'SETUP_PUBLIC_URL=%s\n' "$url"
-echo 'SETUP_LOCAL_PORTAL_READY_TUNNEL_REGISTERED_TOKEN_NOT_LOGGED_EXPIRES_25_MIN'
+echo 'SETUP_LOCAL_HTTPS_READY_TOKEN_NOT_LOGGED_EXPIRES_25_MIN'

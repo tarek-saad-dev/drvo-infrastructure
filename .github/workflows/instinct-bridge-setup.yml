@@ -30,7 +30,7 @@ jobs:
           s=Path('ops/instinct-bridge-start-setup.sh').read_text()
           h=hashlib.sha256(Path('projects/instinct-bridge/setup/portal.cjs').read_bytes()).hexdigest()
           assert h in s
-          for required in ('RuntimeMaxSec=1500','127.0.0.1:18439','SETUP_PORTAL_VERIFIED_TOKEN_NOT_LOGGED_EXPIRES_25_MIN','NoNewPrivileges=yes'):
+          for required in ('RuntimeMaxSec=1500','127.0.0.1:18439','SETUP_LOCAL_PORTAL_READY_TUNNEL_REGISTERED_TOKEN_NOT_LOGGED_EXPIRES_25_MIN','NoNewPrivileges=yes'):
               assert required in s
           for forbidden in ('systemctl restart','systemctl enable','/etc/ssh','/var/www','sqlcmd','mysql'):
               assert forbidden not in s
@@ -80,7 +80,24 @@ jobs:
           unset VPS_SSH_KEY VPS_KNOWN_HOSTS
           bash -n ops/instinct-bridge-start-setup.sh
           remote=$(cat ops/instinct-bridge-start-setup.sh)
-          timeout 360 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+          if ! result=$(timeout 360 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
             -o ConnectTimeout=25 -i "$tmp/key" \
-            "drvo-automation@$VPS_HOST" "admin $remote"
+            "drvo-automation@$VPS_HOST" "admin $remote"); then
+            printf '%s\n' "$result"
+            exit 1
+          fi
+          printf '%s\n' "$result"
+          url=$(printf '%s\n' "$result" | sed -n 's/^SETUP_PUBLIC_URL=//p' | tail -1)
+          [[ "$url" =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]]
+          verified=false
+          for attempt in $(seq 1 15); do
+            if curl -fsS --max-time 8 "$url/" | grep -q 'DRVO |'; then verified=true; break; fi
+            sleep 5
+          done
+          if [[ "$verified" != true ]]; then
+            echo SETUP_EXTERNAL_HTTPS_UNVERIFIED
+            ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=25 -i "$tmp/key" "drvo-automation@$VPS_HOST" "admin systemctl stop drvo-instinct-setup.service" || true
+            exit 1
+          fi
+          echo SETUP_EXTERNAL_HTTPS_VERIFIED

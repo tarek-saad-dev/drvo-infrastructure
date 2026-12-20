@@ -97,11 +97,11 @@ url=
 for _ in $(seq 1 18); do
  systemctl is-active --quiet "$unit" || { echo 'SETUP_UNIT_STOPPED'; diagnose; exit 1; }
  url=$(journalctl -u "$unit" -n 80 --no-pager -o cat | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true)
- if [[ -n "$url" ]] && curl -fsS --max-time 5 "$url/" | grep -q 'DRVO |'; then break; fi
+ if [[ -n "$url" ]] && curl -fsS --max-time 5 http://127.0.0.1:18439/ | grep -q 'DRVO |' && journalctl -u "$unit" -n 100 --no-pager -o cat | grep -qi "registered tunnel connection"; then break; fi
  url=
  sleep 3
 done
 [[ -n "$url" ]] || { echo 'SETUP_TUNNEL_UNVERIFIED'; diagnose; exit 1; }
 trap - EXIT
 printf 'SETUP_PUBLIC_URL=%s\n' "$url"
-echo 'SETUP_PORTAL_VERIFIED_TOKEN_NOT_LOGGED_EXPIRES_25_MIN'
+echo 'SETUP_LOCAL_PORTAL_READY_TUNNEL_REGISTERED_TOKEN_NOT_LOGGED_EXPIRES_25_MIN'

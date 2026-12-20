@@ -13,14 +13,12 @@ run=/run/drvo-instinct-setup
 bin_dir="$root/.setup-bin"
 user=drvo-instinct
 unit=drvo-instinct-setup.service
-digest=26adf1d9b94e8166c029c6b100f014a04db16adb1b1e0fd34b2a9e5adf97aac1
-portal_sha=afb2d33cca6f3d2141eec144c6a92bfd7eb862f9ffcdbdc306049ac2e7f7a924
+digest=ae680b49de4e44ac7452d5cdf8ff0acd8d0d60a2c0dd918d2fa110e42e0edd20
+portal_sha=f0f17517cc56bb4eac751bf60919cd10726236557b3c46a63b30104c6125b25f
 # Prior portal has never accepted a user until a verified URL is delivered.
 # Report narrowly-scoped service errors, with URLs, UUIDs and network addresses redacted.
 diagnose(){
-  journalctl -u "$unit" -n 35 --no-pager -o cat 2>/dev/null |
-  sed -E 's#https?://[^[:space:]]+#[url]#g; s/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[id]/g; s/([0-9]{1,3}\.){3}[0-9]{1,3}/[ip]/g' |
-  grep -Ei 'error|failed|unknown flag|unrecognized|not found|denied|exit|exception|stopped|cannot|ready|timeout|invalid|EADDR|ENOENT|EACCES|SyntaxError|TypeError' | tail -15 || true
+ journalctl -u "$unit" -n 50 --no-pager -o cat 2>/dev/null | grep -E '^SETUP_(DIAGNOSTIC=[A-Z_]{1,80}|PORTAL_READY|SDK_PREFLIGHT_PASS)$' | tail -8 || true
 }
 exec 9>/run/lock/drvo-instinct-stage.lock
 flock -n 9 || exit 1
@@ -32,6 +30,14 @@ load=$(systemctl show "$unit" -p LoadState --value || true)
 active=$(systemctl show "$unit" -p ActiveState --value || true)
 transient=$(systemctl show "$unit" -p Transient --value || true)
 printf 'SETUP_PREFLIGHT_UNIT_LOAD=%s ACTIVE=%s TRANSIENT=%s\n' "$load" "$active" "$transient"
+if [[ "$load" != not-found ]];then
+ if [[ "$transient" == yes && "$active" == active && -d "$state" && ! -L "$state" && -z "$(find "$state" -mindepth 1 -maxdepth 1 -print -quit)" && -f /run/drvo-instinct-https/route.py && -f /run/drvo-instinct-https/cleanup.sh ]];then
+   systemctl stop "$unit"
+   systemctl stop drvo-instinct-https-cleanup.timer
+   systemctl start drvo-instinct-https-cleanup.service || exit 1
+   load=$(systemctl show "$unit" -p LoadState --value || true)
+ fi
+fi
 if [[ "$load" != not-found ]];then
  if [[ "$transient" == yes && "$active" == failed ]];then
    systemctl reset-failed "$unit"
@@ -75,6 +81,7 @@ trap cleanup EXIT
 timeout 30s runuser -u "$user" -- curl -fsSL --retry 1 --max-time 25 'https://raw.githubusercontent.com/tarek-saad-dev/drvo-infrastructure/main/projects/instinct-bridge/setup/portal.cjs' -o "$run/portal.cjs"
 printf '%s  %s\n' "$portal_sha" "$run/portal.cjs" | sha256sum -c --status
 node --check "$run/portal.cjs"
+timeout 20s runuser -u "$user" -- env HOME="$run" node "$run/portal.cjs" --self-test
 
 # Root-owned route helper, exact content verified before execution.
 route_sha=2d89dc2129dd149ad23acb58b3fea56fc74736e4b93896eae5239cbf61211b10

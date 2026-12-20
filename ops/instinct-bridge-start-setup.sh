@@ -14,8 +14,16 @@ user=drvo-instinct
 unit=drvo-instinct-setup.service
 digest=26adf1d9b94e8166c029c6b100f014a04db16adb1b1e0fd34b2a9e5adf97aac1
 portal_sha=2c882fb95c42f8fe8272422a33b6fe5e144cb28b3039730a9c2eb16b931aca5e
+# Prior portal has never accepted a user until a verified URL is delivered.
+# Report narrowly-scoped service errors, with URLs, UUIDs and network addresses redacted.
+diagnose(){
+  journalctl -u "$unit" -n 35 --no-pager -o cat 2>/dev/null |
+  sed -E 's#https?://[^[:space:]]+#[url]#g; s/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[id]/g; s/([0-9]{1,3}\.){3}[0-9]{1,3}/[ip]/g' |
+  grep -Ei 'error|failed|unknown flag|unrecognized|not found|denied|exit|exception|stopped|cannot|ready|timeout|invalid|EADDR|ENOENT|EACCES|SyntaxError|TypeError' | tail -15 || true
+}
 exec 9>/run/lock/drvo-instinct-stage.lock
 flock -n 9 || exit 1
+diagnose
 [[ "$(cat "$root/release/.release-sha")" == 5a33d8aa5f851aa8bc8dbad644e029960f0de93b ]]
 [[ "$(stat -c %U "$root/release")" == root ]]
 getent passwd "$user" >/dev/null
@@ -60,13 +68,13 @@ systemd-run --quiet --unit=drvo-instinct-setup --property="User=$user" --propert
 started=true
 url=
 for _ in $(seq 1 18); do
- systemctl is-active --quiet "$unit" || { echo 'SETUP_UNIT_STOPPED'; exit 1; }
+ systemctl is-active --quiet "$unit" || { echo 'SETUP_UNIT_STOPPED'; diagnose; exit 1; }
  url=$(journalctl -u "$unit" -n 80 --no-pager -o cat | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true)
  if [[ -n "$url" ]] && curl -fsS --max-time 5 "$url/" | grep -q 'DRVO |'; then break; fi
  url=
  sleep 3
 done
-[[ -n "$url" ]] || { echo 'SETUP_TUNNEL_UNVERIFIED'; exit 1; }
+[[ -n "$url" ]] || { echo 'SETUP_TUNNEL_UNVERIFIED'; diagnose; exit 1; }
 trap - EXIT
 printf 'SETUP_PUBLIC_URL=%s\n' "$url"
 echo 'SETUP_PORTAL_VERIFIED_TOKEN_NOT_LOGGED_EXPIRES_25_MIN'

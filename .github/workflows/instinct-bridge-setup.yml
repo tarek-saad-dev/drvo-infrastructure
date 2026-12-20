@@ -82,5 +82,5 @@ jobs:
           remote=$(cat ops/instinct-bridge-start-setup.sh)
           timeout 360 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
-            -o ConnectTimeout=10 -i "$tmp/key" \
+            -o ConnectTimeout=25 -i "$tmp/key" \
             "drvo-automation@$VPS_HOST" "admin $remote"

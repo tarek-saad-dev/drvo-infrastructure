@@ -12,6 +12,7 @@ state=/var/lib/drvo-instinct-bridge
 run=/run/drvo-instinct-setup
 bin_dir="$root/.setup-bin"
 user=drvo-instinct
+route_sha=2d89dc2129dd149ad23acb58b3fea56fc74736e4b93896eae5239cbf61211b10
 unit=drvo-instinct-setup.service
 digest=ae680b49de4e44ac7452d5cdf8ff0acd8d0d60a2c0dd918d2fa110e42e0edd20
 portal_sha=f0f17517cc56bb4eac751bf60919cd10726236557b3c46a63b30104c6125b25f
@@ -33,8 +34,6 @@ printf 'SETUP_PREFLIGHT_UNIT_LOAD=%s ACTIVE=%s TRANSIENT=%s\n' "$load" "$active"
 if [[ "$load" != not-found ]];then
  if [[ "$transient" == yes && "$active" == active && -d "$state" && ! -L "$state" && -z "$(find "$state" -mindepth 1 -maxdepth 1 -print -quit)" && -f /run/drvo-instinct-https/route.py && -f /run/drvo-instinct-https/cleanup.sh ]];then
    systemctl stop "$unit"
-   systemctl stop drvo-instinct-https-cleanup.timer
-   systemctl start drvo-instinct-https-cleanup.service || exit 1
    load=$(systemctl show "$unit" -p LoadState --value || true)
  fi
 fi
@@ -46,6 +45,17 @@ if [[ "$load" != not-found ]];then
  fi
 fi
 if pgrep -u "$user" >/dev/null;then echo 'SETUP_USER_PROCESS_PRESENT';exit 1;fi
+# Recover only the exact previously installed temporary route when no session data exists.
+old_https=/run/drvo-instinct-https
+if [[ -d "$old_https" && ! -L "$old_https" && "$(stat -c %U "$old_https")" == root ]];then
+ [[ ! -e "$state" || ( -d "$state" && ! -L "$state" && -z "$(find "$state" -mindepth 1 -maxdepth 1 -print -quit)" ) ]] || { echo 'SETUP_STATE_EXISTS_REVIEW_REQUIRED';exit 1; }
+ [[ -f "$old_https/route.py" && ! -L "$old_https/route.py" && "$(stat -c %U "$old_https/route.py")" == root ]]
+ printf '%s  %s\n' "$route_sha" "$old_https/route.py" | sha256sum -c --status
+ systemctl stop drvo-instinct-https-cleanup.timer >/dev/null 2>&1 || true
+ python3 "$old_https/route.py" remove
+ rm -f -- "$old_https/route.py" "$old_https/target" "$old_https/cleanup.sh"
+ rmdir "$old_https"
+fi
 # Only stale directories from the failed setup can be removed; never erase session data.
 if [[ -d "$state" && ! -L "$state" ]];then
   rmdir -- "$state" 2>/dev/null || { echo 'SETUP_STATE_EXISTS_REVIEW_REQUIRED';exit 1; }
@@ -84,7 +94,6 @@ node --check "$run/portal.cjs"
 timeout 20s runuser -u "$user" -- env HOME="$run" node "$run/portal.cjs" --self-test
 
 # Root-owned route helper, exact content verified before execution.
-route_sha=2d89dc2129dd149ad23acb58b3fea56fc74736e4b93896eae5239cbf61211b10
 curl -fsSL --max-time 25 'https://raw.githubusercontent.com/tarek-saad-dev/drvo-infrastructure/main/projects/instinct-bridge/setup/route.py' -o "$https_run/route.py"
 printf '%s  %s\n' "$route_sha" "$https_run/route.py" | sha256sum -c --status
 route_verified=true

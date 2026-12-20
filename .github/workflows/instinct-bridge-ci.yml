@@ -4,11 +4,6 @@ on:
     paths:
       - 'projects/instinct-bridge/**'
       - '.github/workflows/instinct-bridge-ci.yml'
-  push:
-    branches: [feature/instinct-bridge-prototype]
-    paths:
-      - 'projects/instinct-bridge/**'
-      - '.github/workflows/instinct-bridge-ci.yml'
 permissions:
   contents: read
 jobs:

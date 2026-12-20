@@ -18,7 +18,8 @@ function tgText(event, botId, since = 0) {
   const m = event?.message;
   const ts = m?.date instanceof Date ? Math.floor(m.date.getTime()/1000) : Number(m?.date);
   if (!event.isPrivate || m?.out || event.isGroup || !m?.id || !Number.isFinite(ts) || ts < since || String(m.senderId) !== String(botId) || String(m.chatId) !== String(botId)) return null;
-  return typeof m.message === 'string' && m.message.trim() ? {id:String(m.id), text:m.message} : null;
+  const replyId=m?.replyTo?.replyToMsgId;
+  return typeof m.message === 'string' && m.message.trim() ? {id:String(m.id), text:m.message,...(replyId!=null?{replyId:String(replyId)}:{})} : null;
 }
 function createRelay({sendTelegram, sendWhatsApp, maxPending=32, maxSeen=1024, onError=()=>{}}) {
   const seen = new Set();
@@ -33,7 +34,7 @@ function createRelay({sendTelegram, sendWhatsApp, maxPending=32, maxSeen=1024, o
     pending++;
     const work = queue.then(async () => {
       try {
-        await (direction === 'wa' ? sendTelegram : sendWhatsApp)(message.text);
+        await (direction === 'wa' ? sendTelegram : sendWhatsApp)(message.text,message);
         return 'sent';
       } catch {
         onError('delivery-uncertain');

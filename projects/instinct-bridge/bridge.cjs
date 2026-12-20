@@ -4,6 +4,8 @@ const path = require('node:path');
 const readline = require('node:readline/promises');
 const {execFileSync} = require('node:child_process');
 const {phoneJid,pn,waText,tgText,createRelay} = require('./relay.cjs');
+const {createAllowlist,createAdmin}=require('./admin.cjs');
+const {incoming,createRouting}=require('./number-routing.cjs');
 const setup = process.argv.includes('--setup');
 process.umask(0o077);
 const error = (code) => console.error('[bridge]', code); // no credentials, IDs or message payloads
@@ -56,9 +58,19 @@ async function main() {
   if(!peer?.bot||!peer.id) throw Error('instinct-peer-not-verified');
   const botId=String(peer.id);
   const authDir=path.join(dir,'whatsapp');
+  const allowlist=createAllowlist({dir,owner,bot});
+  const routing=createRouting({owner,allowlist});
   let socket, ready=false, started=0, stopping=false;
+  let adminServer;
+  const adminKey=path.join(__dirname,'admin-key.sha256');
+  if(!setup&&fs.existsSync(adminKey)){
+    adminServer=createAdmin({allowlist,owner,tokenHash:fs.readFileSync(adminKey,'utf8').trim(),status:()=>ready});
+    adminServer.on('error',()=>{error('admin-listener-failed');void stop(1)});
+    adminServer.listen(18440,'127.0.0.1',()=>console.log('[bridge] admin ready'));
+  }
   async function stop(status=0) {
     if(stopping)return;stopping=true;ready=false;
+    try{adminServer?.close();}catch{}
     try{socket?.end(undefined);}catch{}
     try{await telegram.disconnect();}catch{}
     process.exit(status);
@@ -66,13 +78,15 @@ async function main() {
   process.on('SIGTERM',()=>void stop());
   process.on('SIGINT',()=>void stop());
   const relay=createRelay({
-    sendTelegram:async text=>{
+    sendTelegram:async (text,message)=>{
       if(!ready)throw Error('not-ready');
-      await telegram.sendMessage(peer,{message:text,parseMode:undefined});
+      if(!allowlist.has(message.sender||owner))throw Error('sender-removed');
+      const sent=await telegram.sendMessage(peer,{message:text,parseMode:undefined});
+      routing.remember(sent?.id,message.sender||owner);
     },
-    sendWhatsApp:async text=>{
+    sendWhatsApp:async (text,message)=>{
       if(!ready)throw Error('not-ready');
-      await socket.sendMessage(owner,{text});
+      await socket.sendMessage(routing.destination(message.replyId),{text});
     },
     onError:error
   });
@@ -88,7 +102,7 @@ async function main() {
     s.ev.on('creds.update',()=>{saves=saves.then(()=>saveCreds()).catch(()=>{error('session-save-failed');void stop(1);});});
     s.ev.on('messages.upsert',event=>{
       if(s!==socket||!ready||setup||event.type!=='notify') return;
-      for(const m of event.messages||[])void relay.fromWhatsApp(waText(m,owner,started));
+      for(const m of event.messages||[])void relay.fromWhatsApp(incoming(m,allowlist,started));
     });
     s.ev.on('connection.update',async ({connection,qr,lastDisconnect})=>{
       if(s!==socket||stopping)return;

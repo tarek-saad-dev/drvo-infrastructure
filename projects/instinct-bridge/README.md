@@ -14,3 +14,6 @@ This is a standalone process, not part of the existing DRVO WhatsApp service. It
 
 ## Design limits
 Live textual messages only. Messages from anyone other than the configured owner or Instinct peer are ignored. There is no historical import or durable replay. The bounded in-memory queue deduplicates events during one process lifetime. If a send is uncertain it does not automatically retry. Session data is stored privately, not chat content. Messages arriving while disconnected, long messages, attachment forwarding, edited Telegram responses, restarts, actual device linking and end-to-end delivery require live acceptance testing. The test suite uses simulated events rather than either live account.
+
+## Private admin and shared account
+The owner can add or remove authorized WhatsApp senders in the authenticated admin page. The primary number is permanent. Added senders share the same Instinct account and its connected capabilities; this is not a tenant boundary. A Telegram reply with a provider-supplied matching reply ID is delivered to its original sender; uncorrelated messages are delivered to the primary owner. No guessing from message text or last active sender. The admin credential is independent of account sessions, stored only as a hash.

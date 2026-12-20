@@ -7,6 +7,7 @@ const {phoneJid,pn,waText,tgText,createRelay} = require('./relay.cjs');
 const {createAllowlist,createAdmin}=require('./admin.cjs');
 const {incoming,createRouting}=require('./number-routing.cjs');
 const {forwardVoice}=require('./voice.cjs');
+const {forwardWhatsAppMedia,forwardTelegramMedia}=require('./media.cjs');
 const setup = process.argv.includes('--setup');
 process.umask(0o077);
 const error = (code) => console.error('[bridge]', code); // no credentials, IDs or message payloads
@@ -101,12 +102,38 @@ async function main() {
           }
           throw e;
         }
+      }else if(message.kind==='media'){
+        try{
+          sent=await forwardWhatsAppMedia({
+            message:message.media,peer,
+            download:m=>downloadMediaMessage(m,'stream',{}, {logger:pino({level:'silent'}),reuploadRequest:socket.updateMediaMessage}),
+            sendFile:(target,options)=>{if(!ready||!allowlist.has(message.sender))throw Error('sender-removed');return telegram.sendFile(target,options)}
+          });
+          console.log('[bridge] media forwarded to telegram');
+        }catch(e){
+          error('media-delivery-uncertain');
+          if(ready&&allowlist.has(message.sender))await socket.sendMessage(message.sender,{text:e?.message==='media-size-unsupported'?'الملف أكبر من الحد الحالي (32 ميجابايت).':'تعذر تأكيد إرسال المرفق. حاول إرساله مرة أخرى.'}).catch(()=>{});
+          throw e;
+        }
       }else sent=await telegram.sendMessage(peer,{message:text,parseMode:undefined});
       routing.remember(sent?.id,message.sender||owner);
     },
     sendWhatsApp:async (text,message)=>{
       if(!ready)throw Error('not-ready');
-      await socket.sendMessage(routing.destination(message.replyId),{text});
+      if(message.kind==='media'){
+        try{
+          await forwardTelegramMedia({
+            message:message.media, target:routing.destination(message.replyId),
+            download:m=>telegram.downloadMedia(m,{}),
+            send:(_target,content)=>{if(!ready)throw Error('not-ready');return socket.sendMessage(routing.destination(message.replyId),content)}
+          });
+          console.log('[bridge] media forwarded to whatsapp');
+        }catch(e){
+          error('media-delivery-uncertain');
+          if(ready)await socket.sendMessage(routing.destination(message.replyId),{text:e?.message==='media-size-unsupported'?'تعذر نقل المرفق: أكبر من 32 ميجابايت أو حجمه غير معروف.':'تعذر تأكيد استلام المرفق من تيليجرام.'}).catch(()=>{});
+          throw e;
+        }
+      }else await socket.sendMessage(routing.destination(message.replyId),{text});
     },
     onError:error
   });

@@ -1,4 +1,5 @@
 'use strict';
+const {describeTelegramMedia}=require('./media.cjs');
 const phoneJid = phone => {
   if (!/^[1-9][0-9]{7,14}$/.test(phone)) throw new Error('Expected international digits only');
   return phone + '@s.whatsapp.net';
@@ -19,6 +20,8 @@ function tgText(event, botId, since = 0) {
   const ts = m?.date instanceof Date ? Math.floor(m.date.getTime()/1000) : Number(m?.date);
   if (!event.isPrivate || m?.out || event.isGroup || !m?.id || !Number.isFinite(ts) || ts < since || String(m.senderId) !== String(botId) || String(m.chatId) !== String(botId)) return null;
   const replyId=m?.replyTo?.replyToMsgId;
+  if(m.noforwards||m.media?.ttlSeconds)return null;
+  if(describeTelegramMedia(m))return {id:String(m.id),kind:'media',media:m,...(replyId!=null?{replyId:String(replyId)}:{})};
   return typeof m.message === 'string' && m.message.trim() ? {id:String(m.id), text:m.message,...(replyId!=null?{replyId:String(replyId)}:{})} : null;
 }
 function createRelay({sendTelegram, sendWhatsApp, maxPending=32, maxSeen=1024, onError=()=>{}}) {

@@ -1,6 +1,7 @@
 'use strict';
 const {pn}=require('./relay.cjs');
 const {describeVoice}=require('./voice.cjs');
+const {describeWhatsAppMedia}=require('./media.cjs');
 // Only provider-authenticated direct chats can nominate a sender.
 function incoming(msg,allowlist,since=0){
  const k=msg?.key;
@@ -10,6 +11,7 @@ function incoming(msg,allowlist,since=0){
  const text=msg.message?.conversation??msg.message?.extendedTextMessage?.text;
  if(typeof text==='string'&&text.trim())return {id:k.id,text,sender};
  if(describeVoice(msg))return {id:k.id,kind:'voice',media:msg,sender};
+ if(describeWhatsAppMedia(msg))return {id:k.id,kind:'media',media:msg,sender};
  return null;
 }
 // Telegram replies have reliable routing only when the provider supplies a reply ID.

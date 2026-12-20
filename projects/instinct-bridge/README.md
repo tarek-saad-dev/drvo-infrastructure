@@ -20,3 +20,6 @@ The owner can add or remove authorized WhatsApp senders in the authenticated adm
 
 ## Voice notes
 Authorized direct WhatsApp push-to-talk voice notes are downloaded as bounded Ogg/Opus streams and sent as Telegram voice notes with the existing SDK. Maximum 16 MiB and 15 minutes; no permanent media storage, external transcription, or dependency changes. View-once media and unsupported formats are not forwarded.
+
+## Attachments
+Normal images, MP4 videos and documents, with filenames and captions, are supported in both directions (32 MiB per attachment). Media transfers are serialized, bounded and not stored permanently. Telegram voice replies with known Ogg size are also supported. Protected/view-once or disappearing media are not transferred; unsupported formats may be sent as documents. Existing sender and reply routing is unchanged.

@@ -107,7 +107,12 @@ done
 curl -fsS --max-time 3 http://127.0.0.1:18439/ | grep -q 'DRVO |'
 python3 "$https_run/route.py" add
 url=https://agents.drvotech.com/_drvo-instinct-setup/
-curl -fsS --max-time 10 --resolve agents.drvotech.com:443:127.0.0.1 "$url" | grep -q 'DRVO |'
+verified=false
+for _ in $(seq 1 12); do
+  if curl -fsS --max-time 5 --resolve agents.drvotech.com:443:127.0.0.1 "$url" 2>/dev/null | grep -q 'DRVO |';then verified=true;break;fi
+  sleep 2
+done
+[[ "$verified" == true ]] || { echo 'SETUP_LOCAL_HTTPS_UNVERIFIED'; exit 1; }
 trap - EXIT
 printf 'SETUP_PUBLIC_URL=%s\n' "$url"
 echo 'SETUP_LOCAL_HTTPS_READY_TOKEN_NOT_LOGGED_EXPIRES_25_MIN'

@@ -1,0 +1,80 @@
+name: Instinct bridge production activation
+on:
+  pull_request:
+    paths:
+      - 'ops/instinct-bridge-activate.sh'
+      - '.github/workflows/instinct-bridge-activate.yml'
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash -n ops/instinct-bridge-activate.sh
+      - name: Validate fixed scope without production access
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('ops/instinct-bridge-activate.sh').read_text()
+          for required in ('5a33d8aa5f851aa8bc8dbad644e029960f0de93b','BRIDGE_BOTH_ACCOUNT_SESSIONS_VERIFIED','BRIDGE_ACTIVE_AND_ENABLED','BRIDGE_ACTIVATION_ROLLED_BACK_SESSIONS_PRESERVED','NoNewPrivileges=yes','ProtectSystem=strict'):
+              assert required in s
+          for forbidden in ('systemctl restart','sudoers','/etc/ssh','/var/www','sqlcmd','mysql','source "$state'):
+              assert forbidden not in s
+          print('Fixed activation scope: PASS')
+          PY
+  stage:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'issue_comment' &&
+      github.event.issue.number == 35 &&
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo instinct activate'
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Activate verified isolated bridge only
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          bash -n ops/instinct-bridge-activate.sh
+          remote=$(cat ops/instinct-bridge-activate.sh)
+          timeout 360 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"

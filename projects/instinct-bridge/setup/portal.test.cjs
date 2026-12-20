@@ -22,3 +22,15 @@ test('short-lived single-use authentication and private configuration',async()=>
 });
 test('expiry denies even a correct token',async()=>{let n=0;const p=createPortal({tokenHash:hash('a'),now:()=>n,ttl:10,begin:()=>{}});await new Promise(r=>p.server.listen(0,'127.0.0.1',r));try{n=11;a.equal((await fetch('http://127.0.0.1:'+p.server.address().port)).status,410)}finally{p.server.close()}});
 test('phone numbers must differ and API credentials valid',()=>{const c={owner:'15550101010',bot:'15550101010',telegram:'15550101012',apiId:'1234',apiHash:'b'.repeat(32)};a.equal(validConfig(c),false);a.equal(validConfig({...c,bot:'15550101011'}),true)});
+
+test('proxy prefix scopes forms, cookie and redirects',async()=>{
+ const token='a'.repeat(64),basePath='/_drvo-instinct-setup/';
+ const p=createPortal({tokenHash:hash(token),basePath,begin:()=>{}});
+ await new Promise(r=>p.server.listen(0,'127.0.0.1',r));
+ const url='http://127.0.0.1:'+p.server.address().port;
+ try{
+  a.match(await(await fetch(url)).text(),/action="\/_drvo-instinct-setup\/login"/);
+  const r=await fetch(url+'/login',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});
+  a.equal(r.headers.get('location'),basePath);a.match(r.headers.get('set-cookie'),/Path=\/_drvo-instinct-setup\//);
+ }finally{p.server.close()}
+});

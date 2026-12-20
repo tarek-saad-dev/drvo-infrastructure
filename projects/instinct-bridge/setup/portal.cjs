@@ -8,15 +8,16 @@ const safe=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const validPhone=s=>/^[1-9][0-9]{7,14}$/.test(s||'');
 const validConfig=f=> validPhone(f.owner)&&validPhone(f.bot)&&f.owner!==f.bot&&validPhone(f.telegram)&&/^[1-9][0-9]{0,9}$/.test(f.apiId||'')&&Number(f.apiId)<=2147483647&&/^[0-9a-f]{32}$/i.test(f.apiHash||'');
-function createPortal({tokenHash,begin,now=Date.now,ttl=25*60*1000}){
+function createPortal({tokenHash,begin,now=Date.now,ttl=25*60*1000,basePath='/'}){
  if(!/^[a-f0-9]{64}$/.test(tokenHash))throw Error('Invalid token hash');
+ if(!/^\/(?:[a-z0-9_-]+\/)?$/.test(basePath))throw Error('Invalid base path');
  const until=now()+ttl; let session=null,used=false,failures=0,stage='config',pairing='',decision=null,closed=false;
  const nonce=random(), csrf=random();
  function page(body,refresh=false){return '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DRVO | ربط Instinct</title>'+(refresh?'<meta http-equiv="refresh" content="3">':'')+'<style nonce="'+nonce+'">body{font:17px system-ui;background:#f4f6f8;color:#17232d;margin:0;padding:22px}main{max-width:490px;margin:30px auto;background:white;padding:22px;border-radius:18px}h1{font-size:26px}p{line-height:1.8}label{display:block;margin:12px 0}input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #b6c3c7;border-radius:10px;font-size:17px;direction:ltr}button{background:#176646;color:white;border:0;padding:14px;width:100%;border-radius:10px;font-size:17px;margin-top:14px}code{font-size:26px;display:block;text-align:center;direction:ltr;letter-spacing:2px}small{color:#53616a}</style><main><h1>ربط Instinct</h1>'+body+'</main></html>'}
- function form(inner,action='step'){return '<form method="post" action="/'+action+'"><input type="hidden" name="csrf" value="'+csrf+'">'+inner+'</form>'}
+ function form(inner,action='step'){return '<form method="post" action="'+basePath+action+'"><input type="hidden" name="csrf" value="'+csrf+'">'+inner+'</form>'}
  function field(name,label,type='text'){return '<label>'+label+'<input name="'+name+'" type="'+type+'" autocomplete="off" required></label>'}
  function html(res,status,body,refresh=false){res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'nonce-"+nonce+"'; script-src 'nonce-"+nonce+"'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end(page(body,refresh))}
- function redirect(res,cookie){res.writeHead(303,{Location:'/', 'Cache-Control':'no-store',...(cookie?{'Set-Cookie':cookie}:{})});res.end()}
+ function redirect(res,cookie){res.writeHead(303,{Location:basePath, 'Cache-Control':'no-store',...(cookie?{'Set-Cookie':cookie}:{})});res.end()}
  function render(res){
    if(stage==='config')return html(res,200,'<p>استخدم بيانات حساباتك فقط. البيانات تذهب إلى خدمة DRVO على سيرفرك، ولا تظهر على GitHub.</p><p>بيانات تطبيق تيليجرام موجودة في <a href="https://my.telegram.org/apps" rel="noreferrer" target="_blank">my.telegram.org/apps</a>.</p>'+form(field('owner','رقم واتساب الشخصي (دولي بدون +)')+field('bot','رقم واتساب البوت (دولي بدون +)')+field('telegram','رقم حساب تيليجرام المرتبط بـ Instinct (دولي بدون +)')+field('apiId','Telegram API ID')+field('apiHash','Telegram API Hash','password')+'<button>ابدأ الربط</button>','config'));
    if(stage==='telegram-code'||stage==='telegram-password')return html(res,200,'<p>'+ (stage==='telegram-code'?'افتح تطبيق تيليجرام وادخل كود تسجيل الدخول الذي وصلك.':'ادخل كلمة مرور التحقق بخطوتين في تيليجرام.')+'</p>'+form(field('value',stage==='telegram-code'?'كود تيليجرام':'كلمة المرور','password')+'<button>تأكيد</button>'));
@@ -34,7 +35,7 @@ function createPortal({tokenHash,begin,now=Date.now,ttl=25*60*1000}){
    if(req.method==='GET'&&req.url==='/'){
      if(authed)return render(res);
      if(used)return html(res,403,'<p>الرابط استُخدم بالفعل.</p>');
-     return html(res,200,'<p>رابط خاص صالح لمرة واحدة.</p><form method="post" action="/login" id="login"><label>رمز الربط<input name="token" id="token" type="password" required></label><button>متابعة</button></form><script nonce="'+nonce+'">const t=location.hash.slice(1);if(/^[a-f0-9]{64}$/.test(t)){history.replaceState(null,"",location.pathname);document.getElementById("token").value=t;document.getElementById("login").submit()}</script>');
+     return html(res,200,'<p>رابط خاص صالح لمرة واحدة.</p><form method="post" action="'+basePath+'login" id="login"><label>رمز الربط<input name="token" id="token" type="password" required></label><button>متابعة</button></form><script nonce="'+nonce+'">const t=location.hash.slice(1);if(/^[a-f0-9]{64}$/.test(t)){history.replaceState(null,"",location.pathname);document.getElementById("token").value=t;document.getElementById("login").submit()}</script>');
    }
    if(req.method!=='POST'||!['/login','/config','/step','/finish'].includes(req.url))return html(res,404,'<p>غير متاح.</p>');
    if(!(req.headers['content-type']||'').startsWith('application/x-www-form-urlencoded'))return html(res,415,'<p>طلب غير صالح.</p>');
@@ -42,16 +43,16 @@ function createPortal({tokenHash,begin,now=Date.now,ttl=25*60*1000}){
    const f=await body(req);
    if(req.url==='/login'){
      if(used||failures>=8||!safe(hash(f.token||''),tokenHash)){failures++;return html(res,403,'<p>الرابط غير صالح. ارجع للمحادثة.</p>')}
-     used=true;session=random();return redirect(res,'drvo_setup='+session+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=1500');
+     used=true;session=random();return redirect(res,'drvo_setup='+session+'; Path='+basePath+'; HttpOnly; Secure; SameSite=Strict; Max-Age=1500');
    }
    if(!safe(f.csrf,csrf))return html(res,403,'<p>طلب غير صالح.</p>');
    if(req.url==='/config'&&stage==='config'){
-     if(!validConfig(f))return html(res,400,'<p>تأكد من الأرقام الدولية المختلفة وبيانات Telegram API. <a href="/">حاول تاني</a></p>');
+     if(!validConfig(f))return html(res,400,'<p>تأكد من الأرقام الدولية المختلفة وبيانات Telegram API. <a href="'+basePath+'">حاول تاني</a></p>');
      stage='processing';Promise.resolve().then(()=>begin(f,controller)).catch(()=>controller.fail());return redirect(res);
    }
    if(req.url==='/step'&&decision&&['telegram-code','telegram-password'].includes(stage)&&f.value&&f.value.length<=256){const d=decision;decision=null;stage='processing';d.resolve(f.value);return redirect(res)}
    if(req.url==='/finish'&&stage==='complete'){closed=true;html(res,200,'<p>تم إغلاق الرابط.</p>');setTimeout(()=>server.close(),200);return}
-   return html(res,409,'<p>الخطوة غير متاحة. <a href="/">ارجع</a></p>');
+   return html(res,409,'<p>الخطوة غير متاحة. <a href="'+basePath+'">ارجع</a></p>');
   }catch{return html(res,400,'<p>تعذر معالجة الطلب.</p>')}
  }
  const server=http.createServer(handler);server.requestTimeout=10000;server.headersTimeout=10000;
@@ -100,7 +101,7 @@ if(require.main===module){
  const tokenHash=process.env.SETUP_TOKEN_HASH,release='/opt/drvo-instinct-bridge/release',state='/var/lib/drvo-instinct-bridge';
  fs.mkdirSync(state,{recursive:true,mode:0o700});
  if(fs.existsSync(path.join(state,'telegram.session'))||fs.existsSync(path.join(state,'bridge.env'))||fs.existsSync(path.join(state,'whatsapp')))throw Error('existing-setup-review-required');
- const p=createPortal({tokenHash,begin:(f,c)=>connectAccounts(f,c,{release,state})});
+ const p=createPortal({tokenHash,basePath:process.env.SETUP_BASE_PATH||'/',begin:(f,c)=>connectAccounts(f,c,{release,state})});
  p.server.listen(18439,'127.0.0.1',()=>console.log('SETUP_PORTAL_READY'));
  p.server.on('close',()=>process.exit(0));
  setTimeout(()=>process.exit(0),25*60*1000).unref();

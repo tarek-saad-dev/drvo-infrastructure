@@ -5,7 +5,7 @@ const readline = require('node:readline/promises');
 const {execFileSync} = require('node:child_process');
 const {phoneJid,pn,waText,tgText,createRelay} = require('./relay.cjs');
 const {createAllowlist,createAdmin}=require('./admin.cjs');
-const {incoming,createRouting}=require('./number-routing.cjs');
+const {incoming,createRouting,requestCaption}=require('./number-routing.cjs');
 const {forwardVoice}=require('./voice.cjs');
 const {forwardWhatsAppMedia,forwardTelegramMedia}=require('./media.cjs');
 const setup = process.argv.includes('--setup');
@@ -62,7 +62,7 @@ async function main() {
   const botId=String(peer.id);
   const authDir=path.join(dir,'whatsapp');
   const allowlist=createAllowlist({dir,owner,bot});
-  const routing=createRouting({owner,allowlist});
+  const routing=createRouting({allowlist,dir});
   let socket, ready=false, started=0, stopping=false;
   let adminServer;
   const adminKey=path.join(__dirname,'admin-key.sha256');
@@ -84,11 +84,12 @@ async function main() {
     sendTelegram:async (text,message)=>{
       if(!ready)throw Error('not-ready');
       if(!allowlist.has(message.sender||owner))throw Error('sender-removed');
+      const tag=routing.begin(message.sender||owner);
       let sent;
       if(message.kind==='voice'){
         try{
           sent=await forwardVoice({
-            message:message.media,peer,
+            message:message.media,peer,captionPrefix:requestCaption(tag),
             download:m=>downloadMediaMessage(m,'stream',{}, {logger:pino({level:'silent'}),reuploadRequest:socket.updateMediaMessage}),
             sendFile:(target,options)=>{if(!ready||!allowlist.has(message.sender))throw Error('sender-removed');return telegram.sendFile(target,options)},
             makeAudioAttribute:duration=>new Api.DocumentAttributeAudio({duration,voice:true})
@@ -105,7 +106,7 @@ async function main() {
       }else if(message.kind==='media'){
         try{
           sent=await forwardWhatsAppMedia({
-            message:message.media,peer,
+            message:message.media,peer,captionPrefix:requestCaption(tag),
             download:m=>downloadMediaMessage(m,'stream',{}, {logger:pino({level:'silent'}),reuploadRequest:socket.updateMediaMessage}),
             sendFile:(target,options)=>{if(!ready||!allowlist.has(message.sender))throw Error('sender-removed');return telegram.sendFile(target,options)}
           });
@@ -115,25 +116,29 @@ async function main() {
           if(ready&&allowlist.has(message.sender))await socket.sendMessage(message.sender,{text:e?.message==='media-size-unsupported'?'الملف أكبر من الحد الحالي (32 ميجابايت).':'تعذر تأكيد إرسال المرفق. حاول إرساله مرة أخرى.'}).catch(()=>{});
           throw e;
         }
-      }else sent=await telegram.sendMessage(peer,{message:text,parseMode:undefined});
-      routing.remember(sent?.id,message.sender||owner);
+      }else sent=await telegram.sendMessage(peer,{message:requestCaption(tag,text),parseMode:undefined});
+      routing.remember(tag,sent?.id);
     },
     sendWhatsApp:async (text,message)=>{
       if(!ready)throw Error('not-ready');
+      const route=routing.resolve(message.replyId,message.kind==='media'?message.media?.message:text);
+      if(!route){console.log('[bridge] reply not forwarded: no reliable request correlation');return;}
+      const target=route.sender;
       if(message.kind==='media'){
         try{
           await forwardTelegramMedia({
-            message:message.media, target:routing.destination(message.replyId),
+            message:message.media, target,captionOverride:route.text,
             download:m=>telegram.downloadMedia(m,{}),
-            send:(_target,content)=>{if(!ready)throw Error('not-ready');return socket.sendMessage(routing.destination(message.replyId),content)}
+            send:(_target,content)=>{if(!ready||!allowlist.has(target))throw Error('sender-removed');return socket.sendMessage(target,content)}
           });
           console.log('[bridge] media forwarded to whatsapp');
         }catch(e){
           error('media-delivery-uncertain');
-          if(ready)await socket.sendMessage(routing.destination(message.replyId),{text:e?.message==='media-size-unsupported'?'تعذر نقل المرفق: أكبر من 32 ميجابايت أو حجمه غير معروف.':'تعذر تأكيد استلام المرفق من تيليجرام.'}).catch(()=>{});
+          if(ready&&allowlist.has(target))await socket.sendMessage(target,{text:e?.message==='media-size-unsupported'?'تعذر نقل المرفق: أكبر من 32 ميجابايت أو حجمه غير معروف.':'تعذر تأكيد استلام المرفق من تيليجرام.'}).catch(()=>{});
           throw e;
         }
-      }else await socket.sendMessage(routing.destination(message.replyId),{text});
+      }else if(route.text&&allowlist.has(target))await socket.sendMessage(target,{text:route.text});
+      routing.remember(route.tag,message.id);
     },
     onError:error
   });

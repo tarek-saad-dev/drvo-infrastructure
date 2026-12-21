@@ -22,7 +22,7 @@ async function readVoice(stream,max=MAX_VOICE_BYTES,timeout=60000){
   return data;
  }finally{clearTimeout(timer);stream.destroy();}
 }
-async function forwardVoice({message,download,sendFile,peer,makeAudioAttribute}){
+async function forwardVoice({message,download,sendFile,peer,makeAudioAttribute,captionPrefix}){
  const d=describeVoice(message);
  if(!d)throw Error('voice-invalid');
  if(!Number.isFinite(d.length)||d.length<0||d.length>MAX_VOICE_BYTES||
@@ -32,6 +32,6 @@ async function forwardVoice({message,download,sendFile,peer,makeAudioAttribute})
  // A named in-memory Ogg File preserves the original Opus audio. No disk or STT.
  const file=new File([bytes],'voice.ogg',{type:'audio/ogg'});
  const attributes=makeAudioAttribute?[makeAudioAttribute(Math.floor(d.seconds))]:undefined;
- return sendFile(peer,{file,voiceNote:true,forceDocument:false,workers:1,...(attributes?{attributes}:{})});
+ return sendFile(peer,{file,voiceNote:true,forceDocument:false,workers:1,...(captionPrefix?{caption:captionPrefix,parseMode:undefined}:{}),...(attributes?{attributes}:{})});
 }
 module.exports={describeVoice,readVoice,forwardVoice,MAX_VOICE_BYTES,MAX_VOICE_SECONDS};

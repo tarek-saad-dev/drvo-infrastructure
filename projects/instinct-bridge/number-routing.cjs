@@ -14,13 +14,41 @@ function incoming(msg,allowlist,since=0){
  if(describeWhatsAppMedia(msg))return {id:k.id,kind:'media',media:msg,sender};
  return null;
 }
-// Telegram replies have reliable routing only when the provider supplies a reply ID.
-// Never infer the addressee from message text, model output, timing, or the last sender.
-function createRouting({owner,allowlist,max=1024}){
- const requests=new Map();
+// Persistent request correlation. Unmatched or conflicting replies never select a recipient.
+const fs=require('node:fs'),path=require('node:path'),{randomBytes}=require('node:crypto');
+const tagPattern=/\[DRVO:[0-9a-f]{32}\]/g;
+function createRouting({allowlist,dir,max=1024,ttl=7*24*60*60*1000,now=Date.now}){
+ const file=dir&&path.join(dir,'routing-index.json');
+ let records=[];
+ if(file&&fs.existsSync(file)){
+  try{const data=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(data))records=data.filter(r=>/^\[DRVO:[0-9a-f]{32}\]$/.test(r.tag)&&pn(r.sender)===r.sender&&Number.isFinite(r.at)&&Array.isArray(r.ids)&&r.ids.every(id=>/^\d+$/.test(id)));}catch{throw Error('routing-index-invalid')}
+ }
+ function prune(){records=records.filter(r=>r.at+ttl>now()).slice(-max)}
+ function save(){prune();if(!file)return;const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(records),{mode:0o600});fs.renameSync(tmp,file)}
+ prune();
+ function byId(id){return id==null?null:records.find(r=>r.ids.includes(String(id)))}
  return {
-  remember(messageId,sender){if(messageId==null||!allowlist.has(sender))return;requests.set(String(messageId),sender);while(requests.size>max)requests.delete(requests.keys().next().value)},
-  destination(replyId){if(replyId==null)return owner;const sender=requests.get(String(replyId));return sender&&allowlist.has(sender)?sender:owner}
+  begin(sender){
+   if(!allowlist.has(sender))throw Error('sender-removed');
+   const tag='[DRVO:'+randomBytes(16).toString('hex')+']';
+   records.push({tag,sender,at:now(),ids:[]});save();return tag;
+  },
+  remember(tag,id){prune();const r=records.find(r=>r.tag===tag);if(!r||id==null||!/^\d+$/.test(String(id)))return;if(!r.ids.includes(String(id))){r.ids.push(String(id));r.ids=r.ids.slice(-32);save()}},
+  resolve(replyId,text=''){
+   prune();
+   const tags=[...new Set(String(text).match(tagPattern)||[])];
+   const explicit=byId(replyId);
+   const tagged=tags.length===1&&String(text).trimStart().startsWith(tags[0])?records.find(r=>r.tag===tags[0]):null;
+   if(tags.length>1||(tags.length&&!tagged)||(explicit&&tagged&&explicit!==tagged))return null;
+   const r=explicit||tagged;
+   if(!r||!allowlist.has(r.sender))return null;
+   return {sender:r.sender,tag:r.tag,text:String(text).replaceAll(r.tag,'').trim()};
+  }
  };
 }
-module.exports={incoming,createRouting};
+function requestCaption(tag,text=''){
+ return `معرّف الطلب: ${tag}
+في بداية كل رد متعلق بهذا الطلب (حتى الردود المتأخرة أو المرفقات)، اكتب نفس المعرّف حرفيًا. لا تستخدم معرّف طلب آخر. نفّذ الطلب التالي:
+${text}`.trim();
+}
+module.exports={incoming,createRouting,requestCaption};

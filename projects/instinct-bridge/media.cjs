@@ -49,16 +49,16 @@ async function readMedia(stream,limit=MAX_MEDIA_BYTES,timeout=90000){
   return Buffer.concat(chunks,size);
  }finally{clearTimeout(timer);stream.destroy()}
 }
-async function forwardWhatsAppMedia({message,download,sendFile,peer}){
+async function forwardWhatsAppMedia({message,download,sendFile,peer,captionPrefix}){
  const d=describeWhatsAppMedia(message);if(!d)throw Error('media-invalid');checkLength(d.length);
  const bytes=await readMedia(await download(message));
- return sendFile(peer,{file:new File([bytes],d.name,{type:d.mime}),forceDocument:d.kind==='document',supportsStreaming:d.kind==='video',caption:d.caption,parseMode:undefined,workers:1});
+ return sendFile(peer,{file:new File([bytes],d.name,{type:d.mime}),forceDocument:d.kind==='document',supportsStreaming:d.kind==='video',caption:captionPrefix?[captionPrefix,d.caption].filter(Boolean).join("\n"):d.caption,parseMode:undefined,workers:1});
 }
-async function forwardTelegramMedia({message,download,send,target}){
+async function forwardTelegramMedia({message,download,send,target,captionOverride}){
  const d=describeTelegramMedia(message);if(!d)throw Error('media-invalid');checkLength(d.length,true);
  const bytes=await download(message);
  if(!Buffer.isBuffer(bytes)||!bytes.length)throw Error('media-empty');checkLength(bytes.length,true);
- const content=d.kind==='image'?{image:bytes,mimetype:d.mime,caption:d.caption}:d.kind==='video'?{video:bytes,mimetype:d.mime,caption:d.caption}:d.kind==='voice'?{audio:bytes,mimetype:'audio/ogg; codecs=opus',ptt:true}:{document:bytes,mimetype:d.mime,fileName:d.name,caption:d.caption};
+ const content=d.kind==='image'?{image:bytes,mimetype:d.mime,caption:captionOverride??d.caption}:d.kind==='video'?{video:bytes,mimetype:d.mime,caption:captionOverride??d.caption}:d.kind==='voice'?{audio:bytes,mimetype:'audio/ogg; codecs=opus',ptt:true}:{document:bytes,mimetype:d.mime,fileName:d.name,caption:captionOverride??d.caption};
  return send(target,content);
 }
 module.exports={describeWhatsAppMedia,describeTelegramMedia,readMedia,forwardWhatsAppMedia,forwardTelegramMedia,MAX_MEDIA_BYTES,safeName};

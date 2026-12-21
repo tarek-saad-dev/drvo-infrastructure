@@ -1,0 +1,119 @@
+name: DRVO SQL Server backup verification (casher production)
+# Fixed, read-only check of one existing casher production backup file:
+# RESTORE VERIFYONLY ... WITH CHECKSUM plus RESTORE HEADERONLY summary.
+# It never restores, creates, alters or drops a database. The only input is a
+# backup file name that must match last132_<UTC timestamp>.bak in the fixed backup directory.
+on:
+  workflow_dispatch:
+    inputs:
+      backup_file:
+        description: 'Backup file name in /var/opt/mssql/backup, e.g. last132_20261221T200048Z.bak'
+        required: true
+        type: string
+  pull_request:
+    paths: ['.github/workflows/sql-backup-verify.yml']
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate read-only scope without server access
+        shell: bash
+        run: |
+          python3 - <<'CHECK'
+          from pathlib import Path
+          import subprocess
+          s=Path('.github/workflows/sql-backup-verify.yml').read_text()
+          job=s.split('\n  verify:\n',1)[1]
+          body=job.split('        run: |\n',1)[1]
+          runner='\n'.join(l[10:] for l in body.splitlines())+'\n'
+          remote=runner.split("<<'REMOTE'\n",1)[1].split('\nREMOTE\n',1)[0]+'\n'
+          for script in (runner,remote):
+              subprocess.run(['bash','-n'], input=script,text=True,check=True)
+          upper=remote.upper()
+          for statement in ('CREATE ', 'DROP ', 'ALTER ', 'GRANT ', 'RESTORE DATABASE', 'RESTORE LOG', 'BACKUP ', 'INSERT ', 'UPDATE ', 'DELETE ', 'EXEC'):
+              assert statement not in upper, statement
+          assert 'RESTORE VERIFYONLY' in upper and 'WITH CHECKSUM' in upper
+          assert 'SQL_SERVER_PASSWORD' not in remote
+          assert "github.actor == 'tarek-saad-dev'" in job
+          print('SQLSERVER_BACKUP_VERIFY_SCOPE=PASS')
+          CHECK
+  verify:
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+      BACKUP_FILE: ${{ inputs.backup_file }}
+    steps:
+      - name: Verify one casher production backup file (read only)
+        shell: bash
+        env:
+          SQL_SERVER_HOST: ${{ secrets.SQL_SERVER_HOST }}
+          SQL_SERVER_PORT: ${{ secrets.SQL_SERVER_PORT }}
+          SQL_SERVER_USER: ${{ secrets.SQL_SERVER_USER }}
+          SQL_SERVER_PASSWORD: ${{ secrets.SQL_SERVER_PASSWORD }}
+        run: |
+          set -Eeuo pipefail
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$BACKUP_FILE" =~ ^last132_[0-9]{8}T[0-9]{6}Z\.bak$ ]] || { echo 'Invalid backup file name' >&2; exit 1; }
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          set +x
+          : "${SQL_SERVER_PASSWORD:?SQL password missing}"
+          [[ "$SQL_SERVER_HOST" == 127.0.0.1 && "$SQL_SERVER_PORT" == 1433 && "$SQL_SERVER_USER" == sa ]]
+          [[ "$SQL_SERVER_PASSWORD" != *$'\n'* && "$SQL_SERVER_PASSWORD" != *$'\r'* ]]
+          remote=$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          set +x
+          umask 077
+          IFS= read -r BACKUP_FILE
+          IFS= read -r SQLCMDPASSWORD
+          [[ "$BACKUP_FILE" =~ ^last132_[0-9]{8}T[0-9]{6}Z\.bak$ ]]
+          test -n "$SQLCMDPASSWORD"
+          export SQLCMDPASSWORD
+          trap 'unset SQLCMDPASSWORD' EXIT
+          client=$(command -v sqlcmd || true)
+          if [[ -z "$client" ]]; then
+            for p in /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd; do
+              if [[ -x "$p" ]]; then client="$p"; break; fi
+            done
+          fi
+          test -n "$client"
+          path="/var/opt/mssql/backup/$BACKUP_FILE"
+          "$client" -S 127.0.0.1,1433 -U sa -d master -C -b -l 8 -t 900 -W -s '|' \
+            -Q "SET NOCOUNT ON; RESTORE HEADERONLY FROM DISK = N'$path';" \
+            | awk -F'|' 'NR==1{for(i=1;i<=NF;i++)h[$i]=i; next} NR>2 && NF>5 {print "HEADER database=" $h["DatabaseName"] " type=" $h["BackupType"] " copy_only=" $h["IsCopyOnly"] " checksums=" $h["HasBackupChecksums"] " damaged=" $h["IsDamaged"] " finished=" $h["BackupFinishDate"] " size=" $h["BackupSize"]}'
+          "$client" -S 127.0.0.1,1433 -U sa -d master -C -b -l 8 -t 900 \
+            -Q "RESTORE VERIFYONLY FROM DISK = N'$path' WITH CHECKSUM;"
+          echo "SQLSERVER_BACKUP_VERIFY=PASS file=$BACKUP_FILE"
+          unset SQLCMDPASSWORD
+          REMOTE
+          )
+          printf '%s\n%s\n' "$BACKUP_FILE" "$SQL_SERVER_PASSWORD" | ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"
+          unset SQL_SERVER_PASSWORD

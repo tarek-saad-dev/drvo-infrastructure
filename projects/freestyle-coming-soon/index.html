@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Freestyle Development LLC — Coming Soon</title>
+  <meta name="description" content="Freestyle Development LLC. Our new website is currently under construction and launching soon.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://freestyledevelopmentllc.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://freestyledevelopmentllc.com/">
+  <meta property="og:title" content="Freestyle Development LLC — Coming Soon">
+  <meta property="og:description" content="Our new website is currently under construction and launching soon.">
+  <meta name="theme-color" content="#0D0D0C">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%230D0D0C'/%3E%3Crect x='5' y='5' width='54' height='54' fill='none' stroke='%23BFA988' stroke-width='1.5'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23F3EFE6' font-family='Georgia,serif' font-size='24' letter-spacing='2'%3EFD%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400;1,500&family=Plus+Jakarta+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-canvas: hsl(40, 8%, 5%);
+      --bg-surface: hsl(40, 7%, 8%);
+      --ink-primary: hsl(42, 33%, 93%);
+      --ink-secondary: hsl(38, 12%, 67%);
+      --ink-muted: hsl(38, 8%, 46%);
+      --accent-sand: hsl(36, 30%, 64%);
+      --hairline: hsla(40, 20%, 88%, 0.12);
+      --hairline-strong: hsla(36, 30%, 64%, 0.34);
+      --font-display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-arabic: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      height: 100%;
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      min-height: 100%;
+      min-height: 100dvh;
+      font-family: var(--font-sans);
+      background-color: var(--bg-canvas);
+      background-image:
+        radial-gradient(ellipse 75% 55% at 50% 18%, hsla(36, 26%, 22%, 0.18), transparent 70%),
+        radial-gradient(ellipse 60% 45% at 50% 100%, hsla(36, 20%, 16%, 0.12), transparent 72%);
+      color: var(--ink-primary);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    /* Subtle tactile paper grain for surface depth */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.035;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    .frame {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: clamp(1.5rem, 4vw, 3rem) clamp(1.25rem, 5vw, 3.5rem);
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: clamp(3rem, 7vh, 5rem);
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.5rem;
+      padding-bottom: 1.5rem;
+      border-bottom: 1px solid var(--hairline);
+      opacity: 0;
+      transform: translateY(-6px);
+      animation: fadeSlideIn 0.9s var(--ease-out-expo) 0.08s forwards;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.9rem;
+      text-decoration: none;
+      color: var(--ink-primary);
+    }
+
+    .monogram {
+      width: 34px;
+      height: 34px;
+      border: 1px solid var(--hairline-strong);
+      display: grid;
+      place-items: center;
+      font-family: var(--font-display);
+      font-size: 0.95rem;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      color: var(--accent-sand);
+      background: hsla(40, 10%, 10%, 0.65);
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-size: 0.78rem;
+      font-weight: 500;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--ink-primary);
+    }
+
+    .lang-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      border: 1px solid var(--hairline);
+      padding: 0.2rem;
+      background: hsla(40, 8%, 9%, 0.7);
+    }
+
+    .lang-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: var(--font-sans);
+      font-size: 0.72rem;
+      font-weight: 500;
+      letter-spacing: 0.12em;
+      padding: 0.35rem 0.7rem;
+      cursor: pointer;
+      transition: color 0.25s ease, background-color 0.25s ease;
+    }
+
+    .lang-btn[data-lang="ar"] {
+      font-family: var(--font-arabic);
+      letter-spacing: 0;
+      font-size: 0.78rem;
+    }
+
+    .lang-btn:hover {
+      color: var(--ink-primary);
+    }
+
+    .lang-btn[aria-pressed="true"] {
+      background-color: hsla(36, 30%, 64%, 0.16);
+      color: var(--accent-sand);
+    }
+
+    .lang-btn:focus-visible {
+      outline: 1px solid var(--accent-sand);
+      outline-offset: 2px;
+    }
+
+    /* Main Hero */
+    .hero {
+      max-width: 760px;
+      padding-block: clamp(1rem, 4vh, 2.5rem);
+    }
+
+    .eyebrow {
+      font-size: 0.75rem;
+      font-weight: 500;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      color: var(--accent-sand);
+      margin-bottom: 1.75rem;
+      opacity: 0;
+      transform: translateY(10px);
+      animation: fadeSlideIn 0.9s var(--ease-out-expo) 0.18s forwards;
+    }
+
+    h1 {
+      font-family: var(--font-display);
+      font-size: clamp(2.8rem, 7vw, 5.4rem);
+      font-weight: 400;
+      line-height: 1.04;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+      margin-bottom: 1.75rem;
+      opacity: 0;
+      transform: translateY(14px);
+      animation: fadeSlideIn 1s var(--ease-out-expo) 0.28s forwards;
+    }
+
+    h1 em {
+      font-style: italic;
+      color: var(--accent-sand);
+      font-weight: 400;
+    }
+
+    .lead {
+      font-size: clamp(1rem, 1.5vw, 1.125rem);
+      font-weight: 300;
+      line-height: 1.75;
+      color: var(--ink-secondary);
+      max-width: 54ch;
+      margin-bottom: clamp(2.5rem, 6vh, 4rem);
+      opacity: 0;
+      transform: translateY(14px);
+      animation: fadeSlideIn 1s var(--ease-out-expo) 0.38s forwards;
+    }
+
+    /* Architectural Milestone Strip */
+    .milestones {
+      border-top: 1px solid var(--hairline);
+      padding-top: 1.75rem;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1.5rem 2rem;
+      opacity: 0;
+      transform: translateY(14px);
+      animation: fadeSlideIn 1s var(--ease-out-expo) 0.48s forwards;
+    }
+
+    .milestone {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+
+    .milestone-index {
+      font-size: 0.7rem;
+      font-weight: 500;
+      letter-spacing: 0.2em;
+      color: var(--ink-muted);
+    }
+
+    .milestone-title {
+      font-size: 0.92rem;
+      font-weight: 400;
+      color: var(--ink-primary);
+    }
+
+    .milestone-status {
+      font-size: 0.78rem;
+      font-weight: 300;
+      color: var(--ink-secondary);
+    }
+
+    .milestone.is-active .milestone-index,
+    .milestone.is-active .milestone-status {
+      color: var(--accent-sand);
+    }
+
+    .progress-track {
+      margin-top: 1.75rem;
+      height: 1px;
+      width: 100%;
+      background-color: var(--hairline);
+      position: relative;
+      overflow: hidden;
+      opacity: 0;
+      animation: fadeSlideIn 1s var(--ease-out-expo) 0.56s forwards;
+    }
+
+    .progress-fill {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      width: 66%;
+      background-color: var(--accent-sand);
+      transform-origin: left center;
+      animation: expandBar 1.4s var(--ease-out-expo) 0.65s both;
+    }
+
+    html[dir="rtl"] .progress-fill {
+      transform-origin: right center;
+    }
+
+    /* Footer */
+    .footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1.5rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--hairline);
+      font-size: 0.78rem;
+      font-weight: 300;
+      color: var(--ink-muted);
+      opacity: 0;
+      animation: fadeSlideIn 1s var(--ease-out-expo) 0.62s forwards;
+    }
+
+    .domain-tag {
+      font-size: 0.74rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+    }
+
+    /* Arabic RTL typography adjustments */
+    html[dir="rtl"] body {
+      font-family: var(--font-arabic);
+    }
+
+    html[dir="rtl"] .brand-name,
+    html[dir="rtl"] .eyebrow,
+    html[dir="rtl"] .milestone-index {
+      letter-spacing: 0;
+      text-transform: none;
+    }
+
+    html[dir="rtl"] h1 {
+      font-family: var(--font-arabic);
+      font-weight: 500;
+      font-size: clamp(2.25rem, 5.5vw, 4rem);
+      line-height: 1.22;
+      letter-spacing: 0;
+    }
+
+    html[dir="rtl"] h1 em {
+      font-style: normal;
+    }
+
+    html[dir="rtl"] .lead {
+      font-size: clamp(1.02rem, 1.6vw, 1.15rem);
+      line-height: 1.85;
+    }
+
+    @keyframes fadeSlideIn {
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes expandBar {
+      from {
+        transform: scaleX(0);
+      }
+      to {
+        transform: scaleX(1);
+      }
+    }
+
+    @media (max-width: 680px) {
+      .topbar {
+        flex-wrap: wrap;
+      }
+
+      .brand-name {
+        font-size: 0.7rem;
+        letter-spacing: 0.16em;
+      }
+
+      .milestones {
+        grid-template-columns: 1fr;
+        gap: 1.25rem;
+      }
+
+      .footer {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-delay: 0ms !important;
+        transition-duration: 0.01ms !important;
+      }
+      .topbar, .eyebrow, h1, .lead, .milestones, .progress-track, .footer {
+        opacity: 1;
+        transform: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <header class="topbar">
+      <div class="brand" aria-label="Freestyle Development LLC">
+        <span class="monogram" aria-hidden="true">FD</span>
+        <span class="brand-name" id="brand-name">Freestyle Development LLC</span>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language switcher">
+        <button type="button" class="lang-btn" id="lang-toggle-en" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" class="lang-btn" id="lang-toggle-ar" data-lang="ar" aria-pressed="false">عربي</button>
+      </div>
+    </header>
+
+    <main class="hero">
+      <p class="eyebrow" id="eyebrow">Coming Soon</p>
+      <h1 id="headline">Built with intent.<br><em>Launching soon.</em></h1>
+      <p class="lead" id="lead">
+        We are currently crafting the new online home of Freestyle Development LLC.
+        Every detail is being carefully prepared and we look forward to welcoming you shortly.
+      </p>
+
+      <section class="milestones" aria-label="Launch milestones">
+        <div class="milestone">
+          <span class="milestone-index" id="m1-idx">01</span>
+          <span class="milestone-title" id="m1-title">Foundation</span>
+          <span class="milestone-status" id="m1-status">Completed</span>
+        </div>
+        <div class="milestone is-active">
+          <span class="milestone-index" id="m2-idx">02</span>
+          <span class="milestone-title" id="m2-title">Design &amp; Build</span>
+          <span class="milestone-status" id="m2-status">In Progress</span>
+        </div>
+        <div class="milestone">
+          <span class="milestone-index" id="m3-idx">03</span>
+          <span class="milestone-title" id="m3-title">Public Launch</span>
+          <span class="milestone-status" id="m3-status">Up Next</span>
+        </div>
+      </section>
+
+      <div class="progress-track" aria-hidden="true">
+        <div class="progress-fill"></div>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <span id="copyright">&copy; 2026 Freestyle Development LLC. All rights reserved.</span>
+      <span class="domain-tag" dir="ltr">freestyledevelopmentllc.com</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var copy = {
+        en: {
+          dir: 'ltr',
+          title: 'Freestyle Development LLC — Coming Soon',
+          brand: 'Freestyle Development LLC',
+          eyebrow: 'Coming Soon',
+          headline: 'Built with intent.<br><em>Launching soon.</em>',
+          lead: 'We are currently crafting the new online home of Freestyle Development LLC. Every detail is being carefully prepared and we look forward to welcoming you shortly.',
+          m1Title: 'Foundation',
+          m1Status: 'Completed',
+          m2Title: 'Design & Build',
+          m2Status: 'In Progress',
+          m3Title: 'Public Launch',
+          m3Status: 'Up Next',
+          copyright: '© 2026 Freestyle Development LLC. All rights reserved.'
+        },
+        ar: {
+          dir: 'rtl',
+          title: 'Freestyle Development LLC — قريباً',
+          brand: 'Freestyle Development LLC',
+          eyebrow: 'قريباً',
+          headline: 'نُعدّ تجربة استثنائية.<br><em>الإطلاق قريباً.</em>',
+          lead: 'نعمل حالياً على تجهيز الموقع الرسمي الجديد لشركة Freestyle Development LLC بأعلى معايير الدقة والجودة. يسعدنا استقبالكم قريباً.',
+          m1Title: 'التأسيس',
+          m1Status: 'مكتمل',
+          m2Title: 'التصميم والتطوير',
+          m2Status: 'جارٍ التنفيذ',
+          m3Title: 'الإطلاق الرسمي',
+          m3Status: 'قريباً',
+          copyright: '© 2026 Freestyle Development LLC. جميع الحقوق محفوظة.'
+        }
+      };
+
+      var btnEn = document.getElementById('lang-toggle-en');
+      var btnAr = document.getElementById('lang-toggle-ar');
+
+      function applyLang(lang) {
+        var t = copy[lang] || copy.en;
+        document.documentElement.lang = lang;
+        document.documentElement.dir = t.dir;
+        document.title = t.title;
+        document.getElementById('brand-name').textContent = t.brand;
+        document.getElementById('eyebrow').textContent = t.eyebrow;
+        document.getElementById('headline').innerHTML = t.headline;
+        document.getElementById('lead').textContent = t.lead;
+        document.getElementById('m1-title').textContent = t.m1Title;
+        document.getElementById('m1-status').textContent = t.m1Status;
+        document.getElementById('m2-title').textContent = t.m2Title;
+        document.getElementById('m2-status').textContent = t.m2Status;
+        document.getElementById('m3-title').textContent = t.m3Title;
+        document.getElementById('m3-status').textContent = t.m3Status;
+        document.getElementById('copyright').textContent = t.copyright;
+        btnEn.setAttribute('aria-pressed', String(lang === 'en'));
+        btnAr.setAttribute('aria-pressed', String(lang === 'ar'));
+      }
+
+      btnEn.addEventListener('click', function () { applyLang('en'); });
+      btnAr.addEventListener('click', function () { applyLang('ar'); });
+    })();
+  </script>
+</body>
+</html>

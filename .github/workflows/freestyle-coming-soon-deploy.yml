@@ -88,7 +88,7 @@ jobs:
           remote=$(cat ops/freestyle-coming-soon-deploy.sh)
           timeout 240 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
-            -o ConnectTimeout=15 -i "$tmp/key" \
+            -o ConnectTimeout=25 -i "$tmp/key" \
             "drvo-automation@$VPS_HOST" "admin $remote" < projects/freestyle-coming-soon/index.html
 
           if curl -fsS --max-time 15 https://freestyledevelopmentllc.com/ | grep -q 'Freestyle Development LLC'; then

@@ -1,5 +1,6 @@
 'use strict';
 const {pn}=require('./relay.cjs');
+const {isIdentity}=require('./messenger.cjs');
 const {describeVoice}=require('./voice.cjs');
 const {describeWhatsAppMedia}=require('./media.cjs');
 // Only provider-authenticated direct chats can nominate a sender.
@@ -21,7 +22,7 @@ function createRouting({allowlist,dir,max=1024,ttl=7*24*60*60*1000,now=Date.now}
  const file=dir&&path.join(dir,'routing-index.json');
  let records=[];
  if(file&&fs.existsSync(file)){
-  try{const data=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(data))records=data.filter(r=>/^\[DRVO:[0-9a-f]{32}\]$/.test(r.tag)&&pn(r.sender)===r.sender&&Number.isFinite(r.at)&&Array.isArray(r.ids)&&r.ids.every(id=>/^\d+$/.test(id)));}catch{throw Error('routing-index-invalid')}
+  try{const data=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(data))records=data.filter(r=>/^\[DRVO:[0-9a-f]{32}\]$/.test(r.tag)&&(pn(r.sender)===r.sender||isIdentity(r.sender))&&Number.isFinite(r.at)&&Array.isArray(r.ids)&&r.ids.every(id=>/^\d+$/.test(id)));}catch{throw Error('routing-index-invalid')}
  }
  function prune(){records=records.filter(r=>r.at+ttl>now()).slice(-max)}
  function save(){prune();if(!file)return;const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(records),{mode:0o600});fs.renameSync(tmp,file)}

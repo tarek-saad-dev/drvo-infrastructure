@@ -1,0 +1,26 @@
+'use strict';
+const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),http=require('node:http');
+const {createMessenger}=require('./messenger.cjs'),{createRouting}=require('./number-routing.cjs');
+test('Messenger signed webhook, private pairing, duplicate blocking, restart and reply window',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'drvo-ms-'));const secret='a'.repeat(32),page='123456',psid='789012',token='x'.repeat(40);let time=Date.now(),out=[],inputs=[];
+ let m=createMessenger({dir,now:()=>time,fetcher:async(url,options)=>{a.equal(options.headers.Authorization,'Bearer '+token);if(url.endsWith('me?fields=id'))return {ok:true,json:async()=>({id:page})};out.push(JSON.parse(options.body));return {ok:true,json:async()=>({message_id:'sent'})}}});
+ const server=http.createServer((req,res)=>m.webhook(req,res,x=>inputs.push(x)));await new Promise(r=>server.listen(0,'127.0.0.1',r));const u='http://127.0.0.1:'+server.address().port;
+ const event=(text,mid='unique',sender=psid)=>JSON.stringify({object:'page',entry:[{id:page,messaging:[{sender:{id:sender},recipient:{id:page},timestamp:time,message:{mid,text}}]}]});
+ const post=(body,valid=true)=>fetch(u,{method:'POST',headers:{'x-hub-signature-256':valid?'sha256='+crypto.createHmac('sha256',secret).update(body).digest('hex'):'wrong'},body});
+ try{
+ await m.configure({page,token,secret});let s=m.status();a.equal(s.users.length,0);a.equal((await fetch(u+'?hub.mode=subscribe&hub.challenge=42&hub.verify_token=wrong')).status,403);
+ a.equal(await(await fetch(u+'?hub.mode=subscribe&hub.challenge=42&hub.verify_token='+s.verify)).text(),'42');
+ a.equal((await post(event('private request','a'),false)).status,403);
+ await post(event('private request','a'));a.equal(inputs.length,0);
+ const code=m.pair();await post(event(code,'b'));a.deepEqual(m.status().users,['messenger:'+page+':'+psid]);
+ await post(event('hello','c'));await post(event('hello','c'));await post(event('intruder','d','789013'));
+ a.equal(inputs.length,1);a.equal(inputs[0].sender,'messenger:'+page+':'+psid);
+ const owner='15550101010@s.whatsapp.net',allowlist={has:id=>id===owner||m.allowed(id)};
+ let r=createRouting({dir,allowlist});let tag=r.begin(inputs[0].sender);r.remember(tag,101);let wa=r.begin(owner);r.remember(wa,102);
+ r=createRouting({dir,allowlist});a.equal(r.resolve(101,'reply').sender,inputs[0].sender);a.equal(r.resolve(102,'reply').sender,owner);a.equal(r.resolve(101,wa+' conflict'),null);
+ await m.send(inputs[0].sender,'reply');a.equal(out.at(-1).recipient.id,psid);a.equal(out.at(-1).message.text,'reply');
+ a.equal(fs.statSync(path.join(dir,'messenger-private.json')).mode&0o777,0o600);
+ time+=24*3600000;await a.rejects(m.send(inputs[0].sender,'late'));
+ m.remove(inputs[0].sender);a.equal(r.resolve(101,'reply'),null);
+ }finally{server.close();fs.rmSync(dir,{recursive:true})}
+});

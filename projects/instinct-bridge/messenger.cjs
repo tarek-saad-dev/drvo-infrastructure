@@ -1,0 +1,77 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const digits=x=>typeof x==='string'&&/^\d{5,30}$/.test(x);
+const identity=(page,psid)=>'messenger:'+page+':'+psid;
+const isIdentity=x=>typeof x==='string'&&/^messenger:\d{5,30}:\d{5,30}$/.test(x);
+const rand=()=>crypto.randomBytes(24).toString('hex');
+const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const HOUR=3600000;
+function createMessenger({dir,now=Date.now,fetcher=fetch,onError=()=>{}}){
+ const file=path.join(dir,'messenger-private.json');
+ let state={config:null,users:{},pair:null,seen:[]};
+ if(fs.existsSync(file))state=JSON.parse(fs.readFileSync(file,'utf8'));
+ function save(next){const temp=file+'.tmp';fs.writeFileSync(temp,JSON.stringify(next),{mode:0o600});fs.renameSync(temp,file);state=next}
+ function allowed(id){return !!state.config&&isIdentity(id)&&id.split(':')[1]===state.config.page&&Object.hasOwn(state.users,id)}
+ async function graph(url,token,opts={}){
+  const response=await fetcher('https://graph.facebook.com/v25.0/'+url,{...opts,headers:{'Authorization':'Bearer '+token,...opts.headers},redirect:'error',signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw Error('messenger-api-error');
+  return response.json();
+ }
+ async function configure({page,token,secret}){
+  if(!digits(page)||typeof token!=='string'||!/^[A-Za-z0-9._-]{20,2048}$/.test(token)||typeof secret!=='string'||!/^[a-f0-9]{32}$/i.test(secret))throw Error('messenger-config-invalid');
+  const me=await graph('me?fields=id',token);
+  if(String(me.id)!==page)throw Error('messenger-page-mismatch');
+  const verify=rand();
+  save({config:{page,token,secret,verify},users:{},seen:[],pair:null});
+ }
+ function pair(){if(!state.config)throw Error('messenger-not-configured');const code='DRVO CONNECT '+rand();save({...state,pair:{code,expires:now()+10*60000}});return code}
+ function status(){return {configured:!!state.config,page:state.config?.page,verify:state.config?.verify,users:Object.keys(state.users),pair:state.pair?.expires>now()?state.pair.code:null}}
+ function remove(id){if(!allowed(id))return;const users={...state.users};delete users[id];save({...state,users})}
+ async function send(id,text){
+  if(!allowed(id)||now()-state.users[id]>=24*HOUR)throw Error('messenger-window-or-permission');
+  const psid=id.split(':')[2];
+  const config=state.config;
+  // Meta text payload cap; split safely at Unicode code points.
+  const chars=Array.from(text);for(let i=0;i<chars.length;i+=1800){
+   if(!allowed(id)||state.config!==config||now()-state.users[id]>=24*HOUR)throw Error('messenger-window-or-permission');
+   await graph(config.page+'/messages',config.token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipient:{id:psid},messaging_type:'RESPONSE',message:{text:chars.slice(i,i+1800).join('')}})});
+  }
+ }
+ async function webhook(req,res,enqueue){
+  const config=state.config;if(!config){res.writeHead(404);res.end();return}
+  if(req.method==='GET'){
+   const u=new URL(req.url,'http://localhost');
+   const challenge=u.searchParams.get('hub.challenge');
+   if(u.searchParams.get('hub.mode')==='subscribe'&&equal(u.searchParams.get('hub.verify_token'),config.verify)&&/^\d{1,40}$/.test(challenge||'')){res.writeHead(200,{'Content-Type':'text/plain'});res.end(challenge);return}
+   res.writeHead(403);res.end();return;
+  }
+  if(req.method!=='POST'){res.writeHead(405);res.end();return}
+  let size=0,chunks=[];for await(const c of req){size+=c.length;if(size>8192){res.writeHead(413);res.end();return}chunks.push(c)}
+  const raw=Buffer.concat(chunks);
+  const sig='sha256='+crypto.createHmac('sha256',config.secret).update(raw).digest('hex');
+  if(!equal(req.headers['x-hub-signature-256'],sig)||state.config!==config){res.writeHead(403);res.end();return}
+  let body;try{body=JSON.parse(raw)}catch{res.writeHead(400);res.end();return}
+  if(body.object!=='page'||!Array.isArray(body.entry)){res.writeHead(400);res.end();return}
+  const pending=[];
+  for(const entry of body.entry){
+   if(String(entry.id)!==config.page||!Array.isArray(entry.messaging))continue;
+   for(const e of entry.messaging){
+    if(!digits(e.sender?.id)||String(e.recipient?.id)!==config.page||e.message?.is_echo||typeof e.message?.mid!=='string'||e.message.mid.length>512||!Number.isFinite(e.timestamp)||e.timestamp>now()+60000||e.timestamp<now()-24*HOUR)continue;
+    const mid=e.message.mid,id=identity(config.page,e.sender.id);
+    if(state.seen.includes(mid))continue;
+    const pairing=state.pair;
+    if(pairing&&pairing.expires>now()&&equal(e.message.text,pairing.code)&&Object.keys(state.users).length<20){
+     save({...state,pair:null,users:{...state.users,[id]:e.timestamp},seen:[...state.seen,mid].slice(-1024)});
+     pending.push(()=>send(id,'تم ربط Messenger بـ DRVO Connect.').catch(()=>onError('messenger-pair-reply-failed')));continue;
+    }
+    if(!allowed(id))continue;
+    save({...state,users:{...state.users,[id]:Math.max(state.users[id],e.timestamp)},seen:[...state.seen,mid].slice(-1024)});
+    if(typeof e.message.text==='string'&&e.message.text.trim())pending.push(()=>enqueue({id:'messenger:'+mid,sender:id,text:e.message.text}));
+    else if(e.message.attachments?.length)pending.push(()=>send(id,'المرفقات على Messenger لسه غير مفعّلة. ابعت رسالة نصية مؤقتًا.').catch(()=>onError('messenger-attachment-notice-failed')));
+   }
+  }
+  res.writeHead(200);res.end('EVENT_RECEIVED');for(const fn of pending)Promise.resolve().then(fn).catch(()=>onError('messenger-enqueue-failed'));
+ }
+ return {configure,pair,status,remove,allowed,send,webhook};
+}
+module.exports={createMessenger,isIdentity};

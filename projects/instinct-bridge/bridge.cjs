@@ -7,6 +7,7 @@ const {phoneJid,pn,waText,tgText,createRelay} = require('./relay.cjs');
 const {createAllowlist,createAdmin}=require('./admin.cjs');
 const {incoming,createRouting,requestCaption}=require('./number-routing.cjs');
 const {forwardVoice}=require('./voice.cjs');
+const {createMessenger,isIdentity}=require('./messenger.cjs');
 const {forwardWhatsAppMedia,forwardTelegramMedia}=require('./media.cjs');
 const setup = process.argv.includes('--setup');
 process.umask(0o077);
@@ -62,12 +63,14 @@ async function main() {
   const botId=String(peer.id);
   const authDir=path.join(dir,'whatsapp');
   const allowlist=createAllowlist({dir,owner,bot});
-  const routing=createRouting({allowlist,dir});
+  const messenger=createMessenger({dir,onError:error});
+  const routeAllowlist={has:id=>allowlist.has(id)||messenger.allowed(id)};
+  const routing=createRouting({allowlist:routeAllowlist,dir});
   let socket, ready=false, started=0, stopping=false;
   let adminServer;
   const adminKey=path.join(__dirname,'admin-key.sha256');
   if(!setup&&fs.existsSync(adminKey)){
-    adminServer=createAdmin({allowlist,owner,tokenHash:fs.readFileSync(adminKey,'utf8').trim(),status:()=>ready});
+    adminServer=createAdmin({allowlist,owner,tokenHash:fs.readFileSync(adminKey,'utf8').trim(),status:()=>ready,messenger,enqueue:m=>relay.fromWhatsApp(m)});
     adminServer.on('error',()=>{error('admin-listener-failed');void stop(1)});
     adminServer.listen(18440,'127.0.0.1',()=>console.log('[bridge] admin ready'));
   }
@@ -83,7 +86,7 @@ async function main() {
   const relay=createRelay({
     sendTelegram:async (text,message)=>{
       if(!ready)throw Error('not-ready');
-      if(!allowlist.has(message.sender||owner))throw Error('sender-removed');
+      if(!routeAllowlist.has(message.sender||owner))throw Error('sender-removed');
       const tag=routing.begin(message.sender||owner);
       let sent;
       if(message.kind==='voice'){
@@ -124,6 +127,11 @@ async function main() {
       const route=routing.resolve(message.replyId,message.kind==='media'?message.media?.message:text);
       if(!route){console.log('[bridge] reply not forwarded: no reliable request correlation');return;}
       const target=route.sender;
+      if(isIdentity(target)){
+        if(message.kind==='media')await messenger.send(target,'وصل مرفق من Instinct. نقله إلى Messenger لسه غير مفعّل.');
+        else if(route.text)await messenger.send(target,route.text);
+        routing.remember(route.tag,message.id);return;
+      }
       if(message.kind==='media'){
         try{
           await forwardTelegramMedia({

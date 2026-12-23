@@ -30,7 +30,7 @@ jobs:
       github.event.comment.author_association == 'OWNER' &&
       github.actor == 'tarek-saad-dev' &&
       github.event.comment.user.login == 'tarek-saad-dev' &&
-      github.event.comment.body == 'drvo instinct admin rotate'
+      (github.event.comment.body == 'drvo instinct admin rotate' || startsWith(github.event.comment.body, 'drvo instinct admin rotate hash '))
     concurrency:
       group: drvo-production-admin
       cancel-in-progress: false
@@ -50,12 +50,24 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
           INSTINCT_ADMIN_PASSWORD: ${{ secrets.INSTINCT_ADMIN_PASSWORD }}
+          ROTATE_REQUEST: ${{ github.event.comment.body }}
         run: |
           set -Eeuo pipefail
           set +x
           : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
           [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
-          [[ "${#INSTINCT_ADMIN_PASSWORD}" -ge 32 && "${#INSTINCT_ADMIN_PASSWORD}" -le 128 ]] || { echo 'A strong secret of 32 to 128 characters is required'; exit 1; }
+          if [[ "$ROTATE_REQUEST" == 'drvo instinct admin rotate' ]]; then
+            [[ "${#INSTINCT_ADMIN_PASSWORD}" -ge 32 && "${#INSTINCT_ADMIN_PASSWORD}" -le 128 ]] || { echo 'A strong secret of 32 to 128 characters is required'; exit 1; }
+            digest=$(printf '%s' "$INSTINCT_ADMIN_PASSWORD" | sha256sum | cut -d' ' -f1)
+            verify_login=true
+          elif [[ "$ROTATE_REQUEST" =~ ^drvo\ instinct\ admin\ rotate\ hash\ ([a-f0-9]{64})$ ]]; then
+            digest="${BASH_REMATCH[1]}"
+            unset INSTINCT_ADMIN_PASSWORD
+            verify_login=false
+          else
+            exit 1
+          fi
+          unset ROTATE_REQUEST
           umask 077
           tmp=$(mktemp -d)
           trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
@@ -63,7 +75,6 @@ jobs:
           printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
           chmod 600 "$tmp/key" "$tmp/known_hosts"
           unset VPS_SSH_KEY VPS_KNOWN_HOSTS
-          digest=$(printf '%s' "$INSTINCT_ADMIN_PASSWORD" | sha256sum | cut -d' ' -f1)
           printf '::add-mask::%s\n' "$digest"
           bash -n ops/instinct-admin-rotate.sh
           printf -v remote 'new_hash=%s\n%s' "$digest" "$(cat ops/instinct-admin-rotate.sh)"
@@ -72,6 +83,11 @@ jobs:
             -o ConnectTimeout=10 -i "$tmp/key" \
             "drvo-automation@$VPS_HOST" "admin $remote"
           unset digest remote
+          if [[ "$verify_login" == false ]]; then
+            curl -fsS --max-time 15 https://agents.drvotech.com/_drvo-instinct-admin/ | grep -q 'DRVO Connect'
+            echo ADMIN_ROTATION_HTTPS_VERIFIED_CLIENT_LOGIN_PENDING
+            exit 0
+          fi
           python3 - <<'PY'
           import os, re, urllib.request, urllib.parse, urllib.error
           from http.cookies import SimpleCookie

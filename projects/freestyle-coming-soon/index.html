@@ -3,33 +3,39 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Freestyle Development LLC — Coming Soon</title>
-  <meta name="description" content="Freestyle Development LLC. Our new website is currently under construction and launching soon.">
+  <title>Freestyle Development LLC — Launching Soon</title>
+  <meta name="description" content="Freestyle Development LLC. Our new website is currently in development and launching soon.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://freestyledevelopmentllc.com/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://freestyledevelopmentllc.com/">
-  <meta property="og:title" content="Freestyle Development LLC — Coming Soon">
-  <meta property="og:description" content="Our new website is currently under construction and launching soon.">
-  <meta name="theme-color" content="#0D0D0C">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%230D0D0C'/%3E%3Crect x='5' y='5' width='54' height='54' fill='none' stroke='%23BFA988' stroke-width='1.5'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23F3EFE6' font-family='Georgia,serif' font-size='24' letter-spacing='2'%3EFD%3C/text%3E%3C/svg%3E">
+  <meta property="og:title" content="Freestyle Development LLC — Launching Soon">
+  <meta property="og:description" content="Our new website is currently in development and launching soon.">
+  <meta name="theme-color" content="#18191b">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2318191b'/%3E%3Cpolygon points='32,14 48,23 32,32 16,23' fill='%23ff6742'/%3E%3Cpolygon points='16,23 32,32 32,50 16,41' fill='%23d94e2c'/%3E%3Cpolygon points='48,23 32,32 32,50 48,41' fill='%23ff8263'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400;1,500&family=Plus+Jakarta+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600&family=Host+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg-canvas: hsl(40, 8%, 5%);
-      --bg-surface: hsl(40, 7%, 8%);
-      --ink-primary: hsl(42, 33%, 93%);
-      --ink-secondary: hsl(38, 12%, 67%);
-      --ink-muted: hsl(38, 8%, 46%);
-      --accent-sand: hsl(36, 30%, 64%);
-      --hairline: hsla(40, 20%, 88%, 0.12);
-      --hairline-strong: hsla(36, 30%, 64%, 0.34);
-      --font-display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
-      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      /* Palette: graphite-safety-orange (library/palettes.json) */
+      --bg: #18191b;
+      --surface: #222427;
+      --surface-raised: #2b2e32;
+      --ink: #eff0f1;
+      --muted: #b5b5b5;
+      --accent: #ff6742;
+      --accent-ink: #000000;
+      --stroke: rgba(239, 240, 241, 0.14);
+      --stroke-strong: rgba(239, 240, 241, 0.32);
+
+      /* Type: host (library/type.json) + Arabic companion */
+      --font-sans: 'Host Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       --font-arabic: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
-      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+      /* Motion tokens (animate skill) */
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
     }
 
     *, *::before, *::after {
@@ -40,8 +46,8 @@
 
     html {
       height: 100%;
-      background-color: var(--bg-canvas);
-      color: var(--ink-primary);
+      background-color: var(--bg);
+      color: var(--ink);
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
     }
@@ -50,394 +56,470 @@
       min-height: 100%;
       min-height: 100dvh;
       font-family: var(--font-sans);
-      background-color: var(--bg-canvas);
-      background-image:
-        radial-gradient(ellipse 75% 55% at 50% 18%, hsla(36, 26%, 22%, 0.18), transparent 70%),
-        radial-gradient(ellipse 60% 45% at 50% 100%, hsla(36, 20%, 16%, 0.12), transparent 72%);
-      color: var(--ink-primary);
+      background-color: var(--bg);
+      color: var(--ink);
       display: flex;
       flex-direction: column;
-      position: relative;
       overflow-x: hidden;
     }
 
-    /* Subtle tactile paper grain for surface depth */
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      opacity: 0.035;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    }
-
-    .frame {
-      position: relative;
-      z-index: 1;
+    .shell {
       width: 100%;
-      max-width: 1120px;
+      max-width: 1280px;
       margin: 0 auto;
-      padding: clamp(1.5rem, 4vw, 3rem) clamp(1.25rem, 5vw, 3.5rem);
+      padding: clamp(1.25rem, 3vw, 2.5rem) clamp(1.25rem, 4vw, 3rem);
       flex: 1;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: clamp(3rem, 7vh, 5rem);
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: clamp(1.25rem, 3vh, 2.25rem);
     }
 
-    /* Header */
+    /* Header — static, immediate interaction */
     .topbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 1.5rem;
-      padding-bottom: 1.5rem;
-      border-bottom: 1px solid var(--hairline);
-      opacity: 0;
-      transform: translateY(-6px);
-      animation: fadeSlideIn 0.9s var(--ease-out-expo) 0.08s forwards;
+      gap: 1rem;
     }
 
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 0.9rem;
-      text-decoration: none;
-      color: var(--ink-primary);
-    }
-
-    .monogram {
-      width: 34px;
-      height: 34px;
-      border: 1px solid var(--hairline-strong);
-      display: grid;
-      place-items: center;
-      font-family: var(--font-display);
-      font-size: 0.95rem;
+    .wordmark {
+      font-size: 1rem;
       font-weight: 500;
-      letter-spacing: 0.08em;
-      color: var(--accent-sand);
-      background: hsla(40, 10%, 10%, 0.65);
-      flex-shrink: 0;
+      letter-spacing: -0.01em;
+      color: var(--ink);
     }
 
-    .brand-name {
-      font-size: 0.78rem;
-      font-weight: 500;
-      letter-spacing: 0.22em;
-      text-transform: uppercase;
-      color: var(--ink-primary);
-    }
-
-    .lang-switch {
+    .lang-group {
       display: inline-flex;
       align-items: center;
       gap: 0.25rem;
-      border: 1px solid var(--hairline);
       padding: 0.2rem;
-      background: hsla(40, 8%, 9%, 0.7);
+      border-radius: 999px;
+      background-color: var(--surface);
     }
 
     .lang-btn {
       appearance: none;
-      border: none;
-      background: transparent;
-      color: var(--ink-muted);
+      border: 0;
+      border-radius: 999px;
+      background-color: transparent;
+      color: var(--muted);
       font-family: var(--font-sans);
-      font-size: 0.72rem;
+      font-size: 0.875rem;
       font-weight: 500;
-      letter-spacing: 0.12em;
-      padding: 0.35rem 0.7rem;
+      padding: 0.4rem 0.85rem;
       cursor: pointer;
-      transition: color 0.25s ease, background-color 0.25s ease;
+      transition:
+        background-color 160ms var(--ease-out),
+        color 160ms var(--ease-out),
+        transform 160ms var(--ease-out);
     }
 
     .lang-btn[data-lang="ar"] {
       font-family: var(--font-arabic);
-      letter-spacing: 0;
-      font-size: 0.78rem;
-    }
-
-    .lang-btn:hover {
-      color: var(--ink-primary);
     }
 
     .lang-btn[aria-pressed="true"] {
-      background-color: hsla(36, 30%, 64%, 0.16);
-      color: var(--accent-sand);
+      background-color: var(--ink);
+      color: var(--bg);
     }
 
-    .lang-btn:focus-visible {
-      outline: 1px solid var(--accent-sand);
+    .lang-btn:active {
+      transform: scale(0.97);
+    }
+
+    .lang-btn:focus-visible,
+    .pause-btn:focus-visible {
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
 
-    /* Main Hero */
-    .hero {
-      max-width: 760px;
-      padding-block: clamp(1rem, 4vh, 2.5rem);
+    @media (hover: hover) and (pointer: fine) {
+      .lang-btn[aria-pressed="false"]:hover {
+        color: var(--ink);
+      }
+
+      .pause-btn:hover {
+        background-color: var(--surface-raised);
+        color: var(--ink);
+      }
     }
 
-    .eyebrow {
-      font-size: 0.75rem;
-      font-weight: 500;
-      letter-spacing: 0.28em;
-      text-transform: uppercase;
-      color: var(--accent-sand);
-      margin-bottom: 1.75rem;
-      opacity: 0;
-      transform: translateY(10px);
-      animation: fadeSlideIn 0.9s var(--ease-out-expo) 0.18s forwards;
+    /* Main stage — centered large kinetic centerpiece + grouped copy */
+    .stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: clamp(1.5rem, 3.5vh, 2.75rem);
+      padding-block: clamp(0.5rem, 2vh, 1.5rem);
+    }
+
+    /* Large centerpiece object */
+    .sculpture-stage {
+      position: relative;
+      width: clamp(280px, 50vmin, 500px);
+      aspect-ratio: 1 / 1;
+      display: grid;
+      place-items: center;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      animation: lead-enter 750ms var(--ease-out) both;
+    }
+
+    .sculpture-tilt {
+      width: 100%;
+      height: 100%;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transform: perspective(1100px) rotateX(0deg) rotateY(0deg);
+    }
+
+    .sculpture-svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      display: block;
+    }
+
+    /* Compositor-only kinetic layers (transform + opacity only) */
+    .ring-outer,
+    .ring-middle,
+    .frame-inner,
+    .core-group,
+    .accent-arc,
+    .accent-prism {
+      transform-box: view-box;
+      transform-origin: 240px 240px;
+    }
+
+    .ring-outer {
+      animation: orbit-cw 34s linear infinite;
+    }
+
+    .ring-middle {
+      animation: orbit-ccw 22s linear infinite;
+    }
+
+    .frame-inner {
+      animation: sway-frame 9s var(--ease-in-out) infinite alternate;
+    }
+
+    .core-group {
+      animation: breathe-core 6.4s var(--ease-in-out) infinite alternate;
+    }
+
+    .accent-arc {
+      animation: orbit-cw 14s linear infinite;
+    }
+
+    .accent-prism {
+      animation: prism-pulse 5.2s var(--ease-in-out) infinite alternate;
+    }
+
+    .sculpture-stage.is-paused .ring-outer,
+    .sculpture-stage.is-paused .ring-middle,
+    .sculpture-stage.is-paused .frame-inner,
+    .sculpture-stage.is-paused .core-group,
+    .sculpture-stage.is-paused .accent-arc,
+    .sculpture-stage.is-paused .accent-prism {
+      animation-play-state: paused;
+    }
+
+    /* WCAG 2.2.2 loop pause button tucked cleanly in corner of centerpiece */
+    .pause-btn {
+      position: absolute;
+      inset-inline-end: 0.25rem;
+      inset-block-end: 0.25rem;
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      border: 1px solid var(--stroke);
+      background-color: var(--surface);
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition:
+        background-color 160ms var(--ease-out),
+        color 160ms var(--ease-out),
+        transform 160ms var(--ease-out);
+    }
+
+    .pause-btn:active {
+      transform: scale(0.97);
+    }
+
+    .pause-btn svg {
+      width: 14px;
+      height: 14px;
+      fill: currentColor;
+    }
+
+    /* Grouped copy — tight hierarchy, readable in 3 seconds */
+    .copy {
+      max-width: 36rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.85rem;
     }
 
     h1 {
-      font-family: var(--font-display);
-      font-size: clamp(2.8rem, 7vw, 5.4rem);
-      font-weight: 400;
-      line-height: 1.04;
+      font-size: clamp(2.15rem, 4.8vw, 3.85rem);
+      font-weight: 600;
+      line-height: 1.06;
       letter-spacing: -0.02em;
-      color: var(--ink-primary);
-      margin-bottom: 1.75rem;
-      opacity: 0;
-      transform: translateY(14px);
-      animation: fadeSlideIn 1s var(--ease-out-expo) 0.28s forwards;
-    }
-
-    h1 em {
-      font-style: italic;
-      color: var(--accent-sand);
-      font-weight: 400;
+      color: var(--ink);
+      animation: support-enter 600ms var(--ease-out) 90ms both;
     }
 
     .lead {
-      font-size: clamp(1rem, 1.5vw, 1.125rem);
-      font-weight: 300;
-      line-height: 1.75;
-      color: var(--ink-secondary);
-      max-width: 54ch;
-      margin-bottom: clamp(2.5rem, 6vh, 4rem);
-      opacity: 0;
-      transform: translateY(14px);
-      animation: fadeSlideIn 1s var(--ease-out-expo) 0.38s forwards;
-    }
-
-    /* Architectural Milestone Strip */
-    .milestones {
-      border-top: 1px solid var(--hairline);
-      padding-top: 1.75rem;
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 1.5rem 2rem;
-      opacity: 0;
-      transform: translateY(14px);
-      animation: fadeSlideIn 1s var(--ease-out-expo) 0.48s forwards;
-    }
-
-    .milestone {
-      display: flex;
-      flex-direction: column;
-      gap: 0.45rem;
-    }
-
-    .milestone-index {
-      font-size: 0.7rem;
-      font-weight: 500;
-      letter-spacing: 0.2em;
-      color: var(--ink-muted);
-    }
-
-    .milestone-title {
-      font-size: 0.92rem;
+      font-size: clamp(1rem, 1.4vw, 1.125rem);
       font-weight: 400;
-      color: var(--ink-primary);
+      line-height: 1.55;
+      color: var(--muted);
+      max-width: 40ch;
+      animation: support-enter-sm 520ms var(--ease-out) 160ms both;
     }
 
-    .milestone-status {
-      font-size: 0.78rem;
-      font-weight: 300;
-      color: var(--ink-secondary);
-    }
-
-    .milestone.is-active .milestone-index,
-    .milestone.is-active .milestone-status {
-      color: var(--accent-sand);
-    }
-
-    .progress-track {
-      margin-top: 1.75rem;
-      height: 1px;
-      width: 100%;
-      background-color: var(--hairline);
-      position: relative;
-      overflow: hidden;
-      opacity: 0;
-      animation: fadeSlideIn 1s var(--ease-out-expo) 0.56s forwards;
-    }
-
-    .progress-fill {
-      position: absolute;
-      inset-block: 0;
-      inset-inline-start: 0;
-      width: 66%;
-      background-color: var(--accent-sand);
-      transform-origin: left center;
-      animation: expandBar 1.4s var(--ease-out-expo) 0.65s both;
-    }
-
-    html[dir="rtl"] .progress-fill {
-      transform-origin: right center;
-    }
-
-    /* Footer */
+    /* Footer — static, quiet */
     .footer {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 0.75rem 1.5rem;
-      padding-top: 1.5rem;
-      border-top: 1px solid var(--hairline);
-      font-size: 0.78rem;
-      font-weight: 300;
-      color: var(--ink-muted);
-      opacity: 0;
-      animation: fadeSlideIn 1s var(--ease-out-expo) 0.62s forwards;
+      font-size: 0.875rem;
+      color: var(--muted);
     }
 
-    .domain-tag {
-      font-size: 0.74rem;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      color: var(--ink-secondary);
+    .domain {
+      color: var(--ink);
+      font-weight: 500;
     }
 
-    /* Arabic RTL typography adjustments */
+    /* Arabic RTL typography */
     html[dir="rtl"] body {
       font-family: var(--font-arabic);
     }
 
-    html[dir="rtl"] .brand-name,
-    html[dir="rtl"] .eyebrow,
-    html[dir="rtl"] .milestone-index {
+    html[dir="rtl"] .wordmark {
       letter-spacing: 0;
-      text-transform: none;
     }
 
     html[dir="rtl"] h1 {
-      font-family: var(--font-arabic);
-      font-weight: 500;
-      font-size: clamp(2.25rem, 5.5vw, 4rem);
-      line-height: 1.22;
       letter-spacing: 0;
-    }
-
-    html[dir="rtl"] h1 em {
-      font-style: normal;
+      line-height: 1.2;
+      font-size: clamp(2rem, 4.4vw, 3.4rem);
     }
 
     html[dir="rtl"] .lead {
-      font-size: clamp(1.02rem, 1.6vw, 1.15rem);
-      line-height: 1.85;
+      line-height: 1.75;
     }
 
-    @keyframes fadeSlideIn {
+    /* Keyframes — transform and opacity only */
+    @keyframes lead-enter {
+      from {
+        opacity: 0;
+        transform: scale(0.92);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+
+    @keyframes support-enter {
+      from {
+        opacity: 0;
+        transform: translateY(14px);
+      }
       to {
         opacity: 1;
         transform: translateY(0);
       }
     }
 
-    @keyframes expandBar {
+    @keyframes support-enter-sm {
       from {
-        transform: scaleX(0);
+        opacity: 0;
+        transform: translateY(10px);
       }
       to {
-        transform: scaleX(1);
+        opacity: 1;
+        transform: translateY(0);
       }
     }
 
-    @media (max-width: 680px) {
-      .topbar {
-        flex-wrap: wrap;
-      }
+    @keyframes orbit-cw {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
 
-      .brand-name {
-        font-size: 0.7rem;
-        letter-spacing: 0.16em;
-      }
+    @keyframes orbit-ccw {
+      from { transform: rotate(360deg); }
+      to { transform: rotate(0deg); }
+    }
 
-      .milestones {
-        grid-template-columns: 1fr;
-        gap: 1.25rem;
+    @keyframes sway-frame {
+      from { transform: rotate(-14deg) scale(0.985); }
+      to { transform: rotate(14deg) scale(1.015); }
+    }
+
+    @keyframes breathe-core {
+      from { transform: scale(0.95) rotate(-6deg); }
+      to { transform: scale(1.03) rotate(6deg); }
+    }
+
+    @keyframes prism-pulse {
+      from {
+        transform: translateY(-5px) rotate(-4deg);
+        opacity: 0.92;
+      }
+      to {
+        transform: translateY(5px) rotate(4deg);
+        opacity: 1;
+      }
+    }
+
+    @keyframes fade-only {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    @media (max-width: 600px) {
+      .sculpture-stage {
+        width: clamp(248px, 74vw, 340px);
       }
 
       .footer {
-        flex-direction: column;
-        align-items: flex-start;
+        justify-content: center;
+        text-align: center;
       }
     }
 
+    /* Reduced motion: collapse choreography delays & transform motion, hold crisp resting form */
     @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        animation-delay: 0ms !important;
-        transition-duration: 0.01ms !important;
+      .sculpture-stage,
+      h1,
+      .lead {
+        animation-name: fade-only;
+        animation-duration: 280ms;
+        animation-delay: 0ms;
       }
-      .topbar, .eyebrow, h1, .lead, .milestones, .progress-track, .footer {
-        opacity: 1;
-        transform: none;
+
+      .ring-outer,
+      .ring-middle,
+      .frame-inner,
+      .core-group,
+      .accent-arc,
+      .accent-prism {
+        animation: none;
+      }
+
+      .pause-btn {
+        display: none;
       }
     }
   </style>
 </head>
 <body>
-  <div class="frame">
+  <div class="shell">
     <header class="topbar">
-      <div class="brand" aria-label="Freestyle Development LLC">
-        <span class="monogram" aria-hidden="true">FD</span>
-        <span class="brand-name" id="brand-name">Freestyle Development LLC</span>
-      </div>
-      <div class="lang-switch" role="group" aria-label="Language switcher">
-        <button type="button" class="lang-btn" id="lang-toggle-en" data-lang="en" aria-pressed="true">EN</button>
-        <button type="button" class="lang-btn" id="lang-toggle-ar" data-lang="ar" aria-pressed="false">عربي</button>
+      <div class="wordmark" id="brand-name">Freestyle Development LLC</div>
+      <div class="lang-group" role="group" aria-label="Language">
+        <button type="button" class="lang-btn" id="lang-en" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" class="lang-btn" id="lang-ar" data-lang="ar" aria-pressed="false">عربي</button>
       </div>
     </header>
 
-    <main class="hero">
-      <p class="eyebrow" id="eyebrow">Coming Soon</p>
-      <h1 id="headline">Built with intent.<br><em>Launching soon.</em></h1>
-      <p class="lead" id="lead">
-        We are currently crafting the new online home of Freestyle Development LLC.
-        Every detail is being carefully prepared and we look forward to welcoming you shortly.
-      </p>
+    <main class="stage">
+      <div class="sculpture-stage" id="sculpture-stage">
+        <div class="sculpture-tilt" id="sculpture-tilt" role="img" aria-label="Kinetic architectural sculpture representing Freestyle Development">
+          <svg class="sculpture-svg" viewBox="0 0 480 480" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <!-- Grounded architectural base disc -->
+            <circle cx="240" cy="240" r="214" fill="#222427" />
+            <circle cx="240" cy="240" r="214" stroke="rgba(239,240,241,0.12)" stroke-width="1" />
 
-      <section class="milestones" aria-label="Launch milestones">
-        <div class="milestone">
-          <span class="milestone-index" id="m1-idx">01</span>
-          <span class="milestone-title" id="m1-title">Foundation</span>
-          <span class="milestone-status" id="m1-status">Completed</span>
-        </div>
-        <div class="milestone is-active">
-          <span class="milestone-index" id="m2-idx">02</span>
-          <span class="milestone-title" id="m2-title">Design &amp; Build</span>
-          <span class="milestone-status" id="m2-status">In Progress</span>
-        </div>
-        <div class="milestone">
-          <span class="milestone-index" id="m3-idx">03</span>
-          <span class="milestone-title" id="m3-title">Public Launch</span>
-          <span class="milestone-status" id="m3-status">Up Next</span>
-        </div>
-      </section>
+            <!-- Outer calibrated kinetic ring -->
+            <g class="ring-outer">
+              <circle cx="240" cy="240" r="196" stroke="rgba(239,240,241,0.16)" stroke-width="1" stroke-dasharray="6 10" />
+              <path d="M240 28 A212 212 0 0 1 390 90" stroke="#eff0f1" stroke-width="2" stroke-linecap="butt" />
+              <path d="M240 452 A212 212 0 0 1 90 390" stroke="rgba(239,240,241,0.38)" stroke-width="2" stroke-linecap="butt" />
+              <line x1="240" y1="36" x2="240" y2="54" stroke="#eff0f1" stroke-width="1.5" />
+              <line x1="240" y1="426" x2="240" y2="444" stroke="rgba(239,240,241,0.45)" stroke-width="1.5" />
+              <line x1="36" y1="240" x2="54" y2="240" stroke="rgba(239,240,241,0.45)" stroke-width="1.5" />
+              <line x1="426" y1="240" x2="444" y2="240" stroke="rgba(239,240,241,0.45)" stroke-width="1.5" />
+            </g>
 
-      <div class="progress-track" aria-hidden="true">
-        <div class="progress-fill"></div>
+            <!-- Counter-rotating middle structural ring -->
+            <g class="ring-middle">
+              <circle cx="240" cy="240" r="158" stroke="rgba(239,240,241,0.22)" stroke-width="1.25" />
+              <path d="M128 128 A158 158 0 0 1 352 128" stroke="#eff0f1" stroke-width="2.5" />
+              <path d="M128 352 A158 158 0 0 0 352 352" stroke="rgba(239,240,241,0.28)" stroke-width="2.5" />
+              <rect x="236" y="76" width="8" height="12" fill="#eff0f1" />
+              <rect x="236" y="392" width="8" height="12" fill="rgba(239,240,241,0.45)" />
+            </g>
+
+            <!-- Single safety-orange orbital accent arc -->
+            <g class="accent-arc">
+              <path d="M240 62 A178 178 0 0 1 404 171" stroke="#ff6742" stroke-width="4" stroke-linecap="butt" />
+              <circle cx="404" cy="171" r="5" fill="#ff6742" />
+            </g>
+
+            <!-- Chamfered octagonal architectural frame -->
+            <g class="frame-inner">
+              <polygon
+                points="192,124 288,124 356,192 356,288 288,356 192,356 124,288 124,192"
+                fill="#18191b"
+                stroke="rgba(239,240,241,0.26)"
+                stroke-width="1.5"
+              />
+              <line x1="192" y1="124" x2="288" y2="356" stroke="rgba(239,240,241,0.08)" stroke-width="1" />
+              <line x1="288" y1="124" x2="192" y2="356" stroke="rgba(239,240,241,0.08)" stroke-width="1" />
+            </g>
+
+            <!-- Sculpted interlocking central architectural monolith -->
+            <g class="core-group">
+              <!-- Isometric rear plane -->
+              <polygon points="240,148 318,193 318,283 240,328 162,283 162,193" fill="#2b2e32" stroke="rgba(239,240,241,0.22)" stroke-width="1.25" />
+              <!-- Left shaded face -->
+              <polygon points="162,193 240,238 240,328 162,283" fill="#222427" stroke="rgba(239,240,241,0.16)" stroke-width="1" />
+              <!-- Right light face -->
+              <polygon points="318,193 240,238 240,328 318,283" fill="#31353a" stroke="rgba(239,240,241,0.18)" stroke-width="1" />
+              <!-- Top machined plane -->
+              <polygon points="240,148 318,193 240,238 162,193" fill="#3b3f46" stroke="rgba(239,240,241,0.3)" stroke-width="1.25" />
+
+              <!-- Floating safety-orange architectural keystone -->
+              <g class="accent-prism">
+                <polygon points="240,178 278,200 240,222 202,200" fill="#ff6742" />
+                <polygon points="202,200 240,222 240,264 202,242" fill="#d94e2c" />
+                <polygon points="278,200 240,222 240,264 278,242" fill="#ff8263" />
+              </g>
+            </g>
+          </svg>
+        </div>
+
+        <button type="button" class="pause-btn" id="pause-toggle" aria-pressed="false" aria-label="Pause animation" title="Pause animation">
+          <svg id="pause-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="3" y="2.5" width="3.5" height="11" rx="0.75" />
+            <rect x="9.5" y="2.5" width="3.5" height="11" rx="0.75" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="copy">
+        <h1 id="headline">Launching soon.</h1>
+        <p class="lead" id="lead">Freestyle Development LLC is building its new web home. Check back soon.</p>
       </div>
     </main>
 
     <footer class="footer">
-      <span id="copyright">&copy; 2026 Freestyle Development LLC. All rights reserved.</span>
-      <span class="domain-tag" dir="ltr">freestyledevelopmentllc.com</span>
+      <span id="copyright">&copy; 2026 Freestyle Development LLC</span>
+      <span class="domain" dir="ltr">freestyledevelopmentllc.com</span>
     </footer>
   </div>
 
@@ -446,61 +528,136 @@
       var copy = {
         en: {
           dir: 'ltr',
-          title: 'Freestyle Development LLC — Coming Soon',
+          title: 'Freestyle Development LLC — Launching Soon',
           brand: 'Freestyle Development LLC',
-          eyebrow: 'Coming Soon',
-          headline: 'Built with intent.<br><em>Launching soon.</em>',
-          lead: 'We are currently crafting the new online home of Freestyle Development LLC. Every detail is being carefully prepared and we look forward to welcoming you shortly.',
-          m1Title: 'Foundation',
-          m1Status: 'Completed',
-          m2Title: 'Design & Build',
-          m2Status: 'In Progress',
-          m3Title: 'Public Launch',
-          m3Status: 'Up Next',
-          copyright: '© 2026 Freestyle Development LLC. All rights reserved.'
+          headline: 'Launching soon.',
+          lead: 'Freestyle Development LLC is building its new web home. Check back soon.',
+          copyright: '© 2026 Freestyle Development LLC',
+          pauseLabel: 'Pause animation',
+          playLabel: 'Play animation'
         },
         ar: {
           dir: 'rtl',
-          title: 'Freestyle Development LLC — قريباً',
+          title: 'Freestyle Development LLC — الإطلاق قريباً',
           brand: 'Freestyle Development LLC',
-          eyebrow: 'قريباً',
-          headline: 'نُعدّ تجربة استثنائية.<br><em>الإطلاق قريباً.</em>',
-          lead: 'نعمل حالياً على تجهيز الموقع الرسمي الجديد لشركة Freestyle Development LLC بأعلى معايير الدقة والجودة. يسعدنا استقبالكم قريباً.',
-          m1Title: 'التأسيس',
-          m1Status: 'مكتمل',
-          m2Title: 'التصميم والتطوير',
-          m2Status: 'جارٍ التنفيذ',
-          m3Title: 'الإطلاق الرسمي',
-          m3Status: 'قريباً',
-          copyright: '© 2026 Freestyle Development LLC. جميع الحقوق محفوظة.'
+          headline: 'الإطلاق قريباً.',
+          lead: 'نعمل حالياً على بناء الموقع الجديد لشركة Freestyle Development LLC. ترقبوا الإطلاق قريباً.',
+          copyright: '© 2026 Freestyle Development LLC',
+          pauseLabel: 'إيقاف الحركة',
+          playLabel: 'تشغيل الحركة'
         }
       };
 
-      var btnEn = document.getElementById('lang-toggle-en');
-      var btnAr = document.getElementById('lang-toggle-ar');
+      var currentLang = 'en';
+      var isPaused = false;
+      var btnEn = document.getElementById('lang-en');
+      var btnAr = document.getElementById('lang-ar');
+      var stage = document.getElementById('sculpture-stage');
+      var tiltEl = document.getElementById('sculpture-tilt');
+      var pauseBtn = document.getElementById('pause-toggle');
+      var pauseIcon = document.getElementById('pause-icon');
+
+      function updatePauseUi() {
+        var t = copy[currentLang] || copy.en;
+        var label = isPaused ? t.playLabel : t.pauseLabel;
+        stage.classList.toggle('is-paused', isPaused);
+        pauseBtn.setAttribute('aria-pressed', String(isPaused));
+        pauseBtn.setAttribute('aria-label', label);
+        pauseBtn.setAttribute('title', label);
+        pauseIcon.innerHTML = isPaused
+          ? '<polygon points="4,2.5 13.5,8 4,13.5" />'
+          : '<rect x="3" y="2.5" width="3.5" height="11" rx="0.75" /><rect x="9.5" y="2.5" width="3.5" height="11" rx="0.75" />';
+      }
 
       function applyLang(lang) {
-        var t = copy[lang] || copy.en;
-        document.documentElement.lang = lang;
+        currentLang = lang === 'ar' ? 'ar' : 'en';
+        var t = copy[currentLang];
+        document.documentElement.lang = currentLang;
         document.documentElement.dir = t.dir;
         document.title = t.title;
         document.getElementById('brand-name').textContent = t.brand;
-        document.getElementById('eyebrow').textContent = t.eyebrow;
-        document.getElementById('headline').innerHTML = t.headline;
+        document.getElementById('headline').textContent = t.headline;
         document.getElementById('lead').textContent = t.lead;
-        document.getElementById('m1-title').textContent = t.m1Title;
-        document.getElementById('m1-status').textContent = t.m1Status;
-        document.getElementById('m2-title').textContent = t.m2Title;
-        document.getElementById('m2-status').textContent = t.m2Status;
-        document.getElementById('m3-title').textContent = t.m3Title;
-        document.getElementById('m3-status').textContent = t.m3Status;
         document.getElementById('copyright').textContent = t.copyright;
-        btnEn.setAttribute('aria-pressed', String(lang === 'en'));
-        btnAr.setAttribute('aria-pressed', String(lang === 'ar'));
+        btnEn.setAttribute('aria-pressed', String(currentLang === 'en'));
+        btnAr.setAttribute('aria-pressed', String(currentLang === 'ar'));
+        updatePauseUi();
       }
 
       btnEn.addEventListener('click', function () { applyLang('en'); });
       btnAr.addEventListener('click', function () { applyLang('ar'); });
+      pauseBtn.addEventListener('click', function () {
+        isPaused = !isPaused;
+        updatePauseUi();
+      });
+
+      var svgEl = tiltEl.querySelector('.sculpture-svg');
+      var pulseAnim = null;
+
+      // Click centerpiece for tactile mechanical pulse (WAAPI, composite-only, interruptible)
+      var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      var finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+      tiltEl.addEventListener('click', function () {
+        if (reducedMotion.matches || !svgEl || !svgEl.animate) return;
+        if (pulseAnim) pulseAnim.cancel();
+        pulseAnim = svgEl.animate(
+          [
+            { transform: 'scale(0.96)' },
+            { transform: 'scale(1.015)' },
+            { transform: 'scale(1)' }
+          ],
+          { duration: 360, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
+        );
+      });
+
+      // Subtle pointer tilt on desktop only, writing transform directly (no inherited CSS vars)
+      var targetX = 0, targetY = 0, currX = 0, currY = 0, rafId = 0;
+
+      function tick() {
+        currX += (targetX - currX) * 0.12;
+        currY += (targetY - currY) * 0.12;
+        tiltEl.style.transform =
+          'perspective(1100px) rotateX(' + currX.toFixed(2) + 'deg) rotateY(' + currY.toFixed(2) + 'deg)';
+        if (Math.abs(targetX - currX) > 0.04 || Math.abs(targetY - currY) > 0.04) {
+          rafId = requestAnimationFrame(tick);
+        } else {
+          rafId = 0;
+        }
+      }
+
+      function scheduleTilt() {
+        if (!rafId && !reducedMotion.matches && !isPaused) {
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      if (finePointer.matches) {
+        stage.addEventListener('pointermove', function (e) {
+          if (reducedMotion.matches || isPaused) return;
+          var rect = stage.getBoundingClientRect();
+          var nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+          var ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+          targetY = Math.max(-1, Math.min(1, nx)) * 9;
+          targetX = Math.max(-1, Math.min(1, -ny)) * 9;
+          scheduleTilt();
+        });
+
+        stage.addEventListener('pointerleave', function () {
+          targetX = 0;
+          targetY = 0;
+          scheduleTilt();
+        });
+      }
+
+      // Pause kinetic loop automatically when tab is hidden
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+          stage.classList.add('is-paused');
+        } else if (!isPaused) {
+          stage.classList.remove('is-paused');
+        }
+      });
     })();
   </script>
 </body>

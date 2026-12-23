@@ -16,7 +16,7 @@ acme_root=/var/www/freestyle-acme
 avail="/etc/nginx/sites-available/${domain}.conf"
 enabled="/etc/nginx/sites-enabled/${domain}.conf"
 cert_dir="/etc/letsencrypt/live/${domain}"
-html_sha=3d96284a7ba0c58c24fc34d662bef81275d91e03adcc761060784399c47381ad
+html_sha=0d091e037c46864e04079eea83d0d3ec32a8a752f0d9279073c0d94ac10a3f52
 
 exec 9>/run/lock/drvo-freestyle-coming-soon.lock
 flock -n 9

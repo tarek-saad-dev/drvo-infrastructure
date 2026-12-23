@@ -1,0 +1,102 @@
+name: Rotate Instinct admin password
+on:
+  pull_request:
+    paths:
+      - 'ops/instinct-admin-rotate.sh'
+      - '.github/workflows/instinct-admin-rotate.yml'
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash -n ops/instinct-admin-rotate.sh
+  rotate:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'issue_comment' &&
+      github.event.issue.number == 35 &&
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo instinct admin rotate'
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Rotate without exposing credentials
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          INSTINCT_ADMIN_PASSWORD: ${{ secrets.INSTINCT_ADMIN_PASSWORD }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "${#INSTINCT_ADMIN_PASSWORD}" -ge 32 && "${#INSTINCT_ADMIN_PASSWORD}" -le 128 ]] || { echo 'A strong secret of 32 to 128 characters is required'; exit 1; }
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          digest=$(printf '%s' "$INSTINCT_ADMIN_PASSWORD" | sha256sum | cut -d' ' -f1)
+          printf '::add-mask::%s\n' "$digest"
+          bash -n ops/instinct-admin-rotate.sh
+          printf -v remote 'new_hash=%s\n%s' "$digest" "$(cat ops/instinct-admin-rotate.sh)"
+          timeout 210 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"
+          unset digest remote
+          python3 - <<'PY'
+          import os, re, urllib.request, urllib.parse, urllib.error
+          from http.cookies import SimpleCookie
+          base='https://agents.drvotech.com/_drvo-instinct-admin/'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect)
+          def post(path,fields,cookie=None):
+              headers={'Content-Type':'application/x-www-form-urlencoded'}
+              if cookie: headers['Cookie']=cookie
+              req=urllib.request.Request(base+path,urllib.parse.urlencode(fields).encode(),headers)
+              try: return opener.open(req,timeout=15)
+              except urllib.error.HTTPError as e: return e
+          with post('login',{'token':os.environ['INSTINCT_ADMIN_PASSWORD']}) as res:
+              assert res.code==303,'New admin credential login failed'
+              cookie=SimpleCookie()
+              cookie.load(res.headers['Set-Cookie'])
+              session='drvo_admin='+cookie['drvo_admin'].value
+          with opener.open(urllib.request.Request(base,headers={'Cookie':session}),timeout=15) as res:
+              assert res.code==200
+              body=res.read().decode()
+              assert 'متصل بالحسابين' in body and 'Messenger' in body
+              csrf=re.search(r'name="csrf" value="([a-f0-9]{64})"',body).group(1)
+          with post('logout',{'csrf':csrf},session) as res:
+              assert res.code==303
+          print('ADMIN_ROTATION_HTTPS_LOGIN_AND_BRIDGE_VERIFIED')
+          PY
+          unset INSTINCT_ADMIN_PASSWORD

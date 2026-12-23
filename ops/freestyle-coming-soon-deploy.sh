@@ -122,8 +122,9 @@ server {
 }
 
 server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
     server_name ${domain} ${www_domain};
 
     ssl_certificate ${cert_dir}/fullchain.pem;
@@ -146,6 +147,28 @@ server {
 EOF
   chmod 0644 "$avail"
   chown root:root "$avail"
+}
+
+wait_local_http() {
+  for _ in $(seq 1 12); do
+    if curl -fsS --max-time 5 --resolve "${domain}:80:127.0.0.1" "http://${domain}/" 2>/dev/null | grep -q 'Freestyle Development LLC'; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "FREESTYLE_HTTP_DIAG_LISTEN=$(ss -H -ltn 'sport = :80' | tr '\n' ';' || true)"
+  echo "FREESTYLE_HTTP_DIAG_INCLUDE=$(grep -E 'sites-enabled|conf\.d' /etc/nginx/nginx.conf 2>/dev/null | tr '\n' ';' || true)"
+  return 1
+}
+
+wait_local_https() {
+  for _ in $(seq 1 12); do
+    if curl -fsS --max-time 5 --resolve "${domain}:443:127.0.0.1" "https://${domain}/" 2>/dev/null | grep -q 'Freestyle Development LLC'; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
 }
 
 cleanup() {
@@ -202,7 +225,7 @@ systemctl reload nginx
 
 # Verify local HTTP response before attempting TLS certificate issuance.
 if [[ ! -f "${cert_dir}/fullchain.pem" || ! -f "${cert_dir}/privkey.pem" ]]; then
-  curl -fsS --max-time 5 --resolve "${domain}:80:127.0.0.1" "http://${domain}/" | grep -q 'Freestyle Development LLC'
+  wait_local_http
   echo FREESTYLE_LOCAL_HTTP_VERIFIED=true
 
   if command -v certbot >/dev/null 2>&1; then
@@ -212,7 +235,7 @@ if [[ ! -f "${cert_dir}/fullchain.pem" || ! -f "${cert_dir}/privkey.pem" ]]; the
       --keep-until-expiring >/dev/null 2>&1; then
       cp -a "$avail" "$stage/http-working.conf"
       write_https_conf
-      if nginx -t && systemctl reload nginx; then
+      if nginx -t && systemctl reload nginx && wait_local_https; then
         echo FREESTYLE_TLS_CERT=issued
       else
         cp -a "$stage/http-working.conf" "$avail"
@@ -230,10 +253,10 @@ else
 fi
 
 if [[ -f "${cert_dir}/fullchain.pem" && -f "${cert_dir}/privkey.pem" ]] && grep -q 'listen 443' "$avail"; then
-  curl -fsS --max-time 5 --resolve "${domain}:443:127.0.0.1" "https://${domain}/" | grep -q 'Freestyle Development LLC'
+  wait_local_https
   echo FREESTYLE_LOCAL_HTTPS_VERIFIED=true
 else
-  curl -fsS --max-time 5 --resolve "${domain}:80:127.0.0.1" "http://${domain}/" | grep -q 'Freestyle Development LLC'
+  wait_local_http
   echo FREESTYLE_LOCAL_HTTPS_VERIFIED=false
 fi
 

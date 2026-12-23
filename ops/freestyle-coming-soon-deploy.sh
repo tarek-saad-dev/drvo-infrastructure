@@ -16,7 +16,7 @@ acme_root=/var/www/freestyle-acme
 avail="/etc/nginx/sites-available/${domain}.conf"
 enabled="/etc/nginx/sites-enabled/${domain}.conf"
 cert_dir="/etc/letsencrypt/live/${domain}"
-html_sha=0d091e037c46864e04079eea83d0d3ec32a8a752f0d9279073c0d94ac10a3f52
+html_sha=6cb5db0cb3732b2bc2a24490d556034cf2db7fa5bcc3f8a3539ddb492844346e
 
 exec 9>/run/lock/drvo-freestyle-coming-soon.lock
 flock -n 9
@@ -150,8 +150,9 @@ EOF
 }
 
 wait_local_http() {
+  local body
   for _ in $(seq 1 12); do
-    if curl -fsS --max-time 5 --resolve "${domain}:80:127.0.0.1" "http://${domain}/" 2>/dev/null | grep -q 'Freestyle Development LLC'; then
+    if body=$(curl -fsS --max-time 5 --resolve "${domain}:80:127.0.0.1" "http://${domain}/" 2>/dev/null) && grep -q 'Freestyle Development LLC' <<< "$body"; then
       return 0
     fi
     sleep 1
@@ -162,8 +163,9 @@ wait_local_http() {
 }
 
 wait_local_https() {
+  local body
   for _ in $(seq 1 12); do
-    if curl -fsS --max-time 5 --resolve "${domain}:443:127.0.0.1" "https://${domain}/" 2>/dev/null | grep -q 'Freestyle Development LLC'; then
+    if body=$(curl -fsS --max-time 5 --resolve "${domain}:443:127.0.0.1" "https://${domain}/" 2>/dev/null) && grep -q 'Freestyle Development LLC' <<< "$body"; then
       return 0
     fi
     sleep 1

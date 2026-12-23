@@ -91,9 +91,9 @@ jobs:
             -o ConnectTimeout=25 -i "$tmp/key" \
             "drvo-automation@$VPS_HOST" "admin $remote" < projects/freestyle-coming-soon/index.html
 
-          if curl -fsS --max-time 15 https://freestyledevelopmentllc.com/ | grep -q 'Freestyle Development LLC'; then
+          if body=$(curl -fsS --max-time 15 https://freestyledevelopmentllc.com/) && grep -q 'Freestyle Development LLC' <<< "$body"; then
             echo FREESTYLE_EXTERNAL_HTTPS_VERIFIED=true
-          elif curl -fsS --max-time 15 http://freestyledevelopmentllc.com/ | grep -q 'Freestyle Development LLC'; then
+          elif body=$(curl -fsS --max-time 15 http://freestyledevelopmentllc.com/) && grep -q 'Freestyle Development LLC' <<< "$body"; then
             echo FREESTYLE_EXTERNAL_HTTP_VERIFIED=true
           else
             echo FREESTYLE_EXTERNAL_VERIFICATION_FAILED

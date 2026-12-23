@@ -8,6 +8,7 @@ const {createAllowlist,createAdmin}=require('./admin.cjs');
 const {incoming,createRouting,requestCaption}=require('./number-routing.cjs');
 const {forwardVoice}=require('./voice.cjs');
 const {createMessenger,isIdentity}=require('./messenger.cjs');
+const {messengerPrompt,messengerMediaPrompt,forwardMessengerMedia}=require('./messenger-intake.cjs');
 const {forwardWhatsAppMedia,forwardTelegramMedia}=require('./media.cjs');
 const setup = process.argv.includes('--setup');
 process.umask(0o077);
@@ -89,7 +90,15 @@ async function main() {
       if(!routeAllowlist.has(message.sender||owner))throw Error('sender-removed');
       const tag=routing.begin(message.sender||owner);
       let sent;
-      if(message.kind==='voice'){
+      if(message.kind==='messenger-media'&&isIdentity(message.sender)){
+        try{
+          sent=await forwardMessengerMedia({media:message.media,peer,caption:requestCaption(tag,messengerMediaPrompt(message.text)),sendFile:(target,options)=>{if(!ready||!messenger.allowed(message.sender))throw Error('sender-removed');return telegram.sendFile(target,options)}});
+          console.log('[bridge] messenger media forwarded');
+        }catch(e){
+          if(ready&&messenger.allowed(message.sender))await messenger.send(message.sender,e?.message==='media-size-unsupported'?'الملف أكبر من 32 ميجابايت. ابعت رابط بديل.':'تعذر نقل المرفق؛ ابعت الرابط أو الملف مرة أخرى.').catch(()=>{});
+          throw e;
+        }
+      }else if(message.kind==='voice'){
         try{
           sent=await forwardVoice({
             message:message.media,peer,captionPrefix:requestCaption(tag),
@@ -119,7 +128,7 @@ async function main() {
           if(ready&&allowlist.has(message.sender))await socket.sendMessage(message.sender,{text:e?.message==='media-size-unsupported'?'الملف أكبر من الحد الحالي (32 ميجابايت).':'تعذر تأكيد إرسال المرفق. حاول إرساله مرة أخرى.'}).catch(()=>{});
           throw e;
         }
-      }else sent=await telegram.sendMessage(peer,{message:requestCaption(tag,text),parseMode:undefined});
+      }else sent=await telegram.sendMessage(peer,{message:requestCaption(tag,isIdentity(message.sender)?messengerPrompt(text):text),parseMode:undefined});
       routing.remember(tag,sent?.id);
     },
     sendWhatsApp:async (text,message)=>{

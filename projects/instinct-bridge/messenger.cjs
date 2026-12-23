@@ -1,5 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {collectMessenger}=require('./messenger-intake.cjs');
 const digits=x=>typeof x==='string'&&/^\d{5,30}$/.test(x);
 const identity=(page,psid)=>'messenger:'+page+':'+psid;
 const isIdentity=x=>typeof x==='string'&&/^messenger:\d{5,30}:\d{5,30}$/.test(x);
@@ -46,7 +47,7 @@ function createMessenger({dir,now=Date.now,fetcher=fetch,onError=()=>{}}){
    res.writeHead(403);res.end();return;
   }
   if(req.method!=='POST'){res.writeHead(405);res.end();return}
-  let size=0,chunks=[];for await(const c of req){size+=c.length;if(size>8192){res.writeHead(413);res.end();return}chunks.push(c)}
+  let size=0,chunks=[];for await(const c of req){size+=c.length;if(size>65536){res.writeHead(413);res.end();return}chunks.push(c)}
   const raw=Buffer.concat(chunks);
   const sig='sha256='+crypto.createHmac('sha256',config.secret).update(raw).digest('hex');
   if(!equal(req.headers['x-hub-signature-256'],sig)||state.config!==config){res.writeHead(403);res.end();return}
@@ -66,8 +67,9 @@ function createMessenger({dir,now=Date.now,fetcher=fetch,onError=()=>{}}){
     }
     if(!allowed(id))continue;
     save({...state,users:{...state.users,[id]:Math.max(state.users[id],e.timestamp)},seen:[...state.seen,mid].slice(-1024)});
-    if(typeof e.message.text==='string'&&e.message.text.trim())pending.push(()=>enqueue({id:'messenger:'+mid,sender:id,text:e.message.text}));
-    else if(e.message.attachments?.length)pending.push(()=>send(id,'المرفقات على Messenger لسه غير مفعّلة. ابعت رسالة نصية مؤقتًا.').catch(()=>onError('messenger-attachment-notice-failed')));
+    const {items,unsupported}=collectMessenger(e.message);
+    for(let i=0;i<items.length;i++)pending.push(()=>enqueue({id:'messenger:'+mid+':'+i,sender:id,...items[i]}));
+    if(unsupported)pending.push(()=>send(id,'بعض المرفقات لم تُرسل: ابعت الرابط المباشر أو ملف صورة/فيديو/صوت/مستند من Messenger. الحد 4 مرفقات و32 ميجابايت لكل ملف.').catch(()=>onError('messenger-attachment-notice-failed')));
    }
   }
   res.writeHead(200);res.end('EVENT_RECEIVED');for(const fn of pending)Promise.resolve().then(fn).catch(()=>onError('messenger-enqueue-failed'));

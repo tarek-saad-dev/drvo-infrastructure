@@ -15,6 +15,12 @@ test('Messenger signed webhook, private pairing, duplicate blocking, restart and
  const code=m.pair();await post(event(code,'b'));a.deepEqual(m.status().users,['messenger:'+page+':'+psid]);
  await post(event('hello','c'));await post(event('hello','c'));await post(event('intruder','d','789013'));
  a.equal(inputs.length,1);a.equal(inputs[0].sender,'messenger:'+page+':'+psid);
+ const shared=JSON.parse(event('', 'share'));shared.entry[0].messaging[0].message.attachments=[{type:'share',payload:{url:'https://www.facebook.com/reel/123'}}];
+ await post(JSON.stringify(shared));await post(JSON.stringify(shared));
+ a.equal(inputs.length,2);a.equal(inputs[1].text,'https://www.facebook.com/reel/123');
+ const audio=JSON.parse(event('', 'audio'));audio.entry[0].messaging[0].message.attachments=[{type:'audio',payload:{url:'https://scontent.xx.fbcdn.net/voice'}}];
+ await post(JSON.stringify(audio));a.equal(inputs.length,3);a.equal(inputs[2].kind,'messenger-media');
+ const stranger=JSON.parse(event('', 'unknown-audio','789013'));stranger.entry[0].messaging[0].message.attachments=audio.entry[0].messaging[0].message.attachments;await post(JSON.stringify(stranger));a.equal(inputs.length,3);
  const owner='15550101010@s.whatsapp.net',allowlist={has:id=>id===owner||m.allowed(id)};
  let r=createRouting({dir,allowlist});let tag=r.begin(inputs[0].sender);r.remember(tag,101);let wa=r.begin(owner);r.remember(wa,102);
  r=createRouting({dir,allowlist});a.equal(r.resolve(101,'reply').sender,inputs[0].sender);a.equal(r.resolve(102,'reply').sender,owner);a.equal(r.resolve(101,wa+' conflict'),null);

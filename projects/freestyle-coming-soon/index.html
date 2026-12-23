@@ -4,30 +4,31 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Freestyle Development LLC — Launching Soon</title>
-  <meta name="description" content="Freestyle Development LLC. Our new website is currently in development and launching soon.">
+  <meta name="description" content="Freestyle Development LLC. Our new website is currently in development and launching soon. Built by DRVO Tech.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://freestyledevelopmentllc.com/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://freestyledevelopmentllc.com/">
   <meta property="og:title" content="Freestyle Development LLC — Launching Soon">
-  <meta property="og:description" content="Our new website is currently in development and launching soon.">
-  <meta name="theme-color" content="#18191b">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2318191b'/%3E%3Cpolygon points='32,14 48,23 32,32 16,23' fill='%23ff6742'/%3E%3Cpolygon points='16,23 32,32 32,50 16,41' fill='%23d94e2c'/%3E%3Cpolygon points='48,23 32,32 32,50 48,41' fill='%23ff8263'/%3E%3C/svg%3E">
+  <meta property="og:description" content="Our new website is currently in development and launching soon. Built by DRVO Tech.">
+  <meta name="theme-color" content="#121118">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23121118'/%3E%3Cpolygon points='32,14 48,23 32,32 16,23' fill='%239573ff'/%3E%3Cpolygon points='16,23 32,32 32,50 16,41' fill='%234e26c9'/%3E%3Cpolygon points='48,23 32,32 32,50 48,41' fill='%236e3ffd'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600&family=Host+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     :root {
-      /* Palette: graphite-safety-orange (library/palettes.json) */
-      --bg: #18191b;
-      --surface: #222427;
-      --surface-raised: #2b2e32;
-      --ink: #eff0f1;
-      --muted: #b5b5b5;
-      --accent: #ff6742;
-      --accent-ink: #000000;
-      --stroke: rgba(239, 240, 241, 0.14);
-      --stroke-strong: rgba(239, 240, 241, 0.32);
+      /* Palette anchored to DRVO Tech brand purple (#6e3ffd) */
+      --bg: #121118;
+      --surface: #1b1924;
+      --surface-raised: #252233;
+      --ink: #f1f0f6;
+      --muted: #b2afc2;
+      --accent: #6e3ffd;
+      --accent-soft: #9573ff;
+      --accent-deep: #4e26c9;
+      --stroke: rgba(241, 240, 246, 0.14);
+      --stroke-strong: rgba(241, 240, 246, 0.30);
 
       /* Type: host (library/type.json) + Arabic companion */
       --font-sans: 'Host Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -120,8 +121,8 @@
     }
 
     .lang-btn[aria-pressed="true"] {
-      background-color: var(--ink);
-      color: var(--bg);
+      background-color: var(--accent);
+      color: #ffffff;
     }
 
     .lang-btn:active {
@@ -129,9 +130,10 @@
     }
 
     .lang-btn:focus-visible,
-    .pause-btn:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
+    .pause-btn:focus-visible,
+    .drvo-credit:focus-visible {
+      outline: 2px solid var(--accent-soft);
+      outline-offset: 3px;
     }
 
     @media (hover: hover) and (pointer: fine) {
@@ -141,6 +143,12 @@
 
       .pause-btn:hover {
         background-color: var(--surface-raised);
+        color: var(--ink);
+      }
+
+      .drvo-credit:hover {
+        background-color: var(--surface-raised);
+        border-color: rgba(149, 115, 255, 0.36);
         color: var(--ink);
       }
     }
@@ -285,15 +293,44 @@
       animation: support-enter-sm 520ms var(--ease-out) 160ms both;
     }
 
-    /* Footer — static, quiet */
+    /* Footer — static, includes DRVO Tech credit + official logo link */
     .footer {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 0.75rem 1.5rem;
+      gap: 0.85rem 1.5rem;
       font-size: 0.875rem;
       color: var(--muted);
+    }
+
+    .drvo-credit {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.45rem 0.9rem;
+      border-radius: 999px;
+      border: 1px solid var(--stroke);
+      background-color: var(--surface);
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.84rem;
+      font-weight: 500;
+      transition:
+        background-color 180ms var(--ease-out),
+        border-color 180ms var(--ease-out),
+        color 180ms var(--ease-out),
+        transform 160ms var(--ease-out);
+    }
+
+    .drvo-credit:active {
+      transform: scale(0.97);
+    }
+
+    .drvo-logo {
+      display: block;
+      height: 22px;
+      width: auto;
     }
 
     .domain {
@@ -390,14 +427,17 @@
       to { opacity: 1; }
     }
 
+    @media (max-width: 720px) {
+      .footer {
+        flex-direction: column;
+        justify-content: center;
+        text-align: center;
+      }
+    }
+
     @media (max-width: 600px) {
       .sculpture-stage {
         width: clamp(248px, 74vw, 340px);
-      }
-
-      .footer {
-        justify-content: center;
-        text-align: center;
       }
     }
 
@@ -441,63 +481,63 @@
         <div class="sculpture-tilt" id="sculpture-tilt" role="img" aria-label="Kinetic architectural sculpture representing Freestyle Development">
           <svg class="sculpture-svg" viewBox="0 0 480 480" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <!-- Grounded architectural base disc -->
-            <circle cx="240" cy="240" r="214" fill="#222427" />
-            <circle cx="240" cy="240" r="214" stroke="rgba(239,240,241,0.12)" stroke-width="1" />
+            <circle cx="240" cy="240" r="214" fill="#1b1924" />
+            <circle cx="240" cy="240" r="214" stroke="rgba(241,240,246,0.12)" stroke-width="1" />
 
             <!-- Outer calibrated kinetic ring -->
             <g class="ring-outer">
-              <circle cx="240" cy="240" r="196" stroke="rgba(239,240,241,0.16)" stroke-width="1" stroke-dasharray="6 10" />
-              <path d="M240 28 A212 212 0 0 1 390 90" stroke="#eff0f1" stroke-width="2" stroke-linecap="butt" />
-              <path d="M240 452 A212 212 0 0 1 90 390" stroke="rgba(239,240,241,0.38)" stroke-width="2" stroke-linecap="butt" />
-              <line x1="240" y1="36" x2="240" y2="54" stroke="#eff0f1" stroke-width="1.5" />
-              <line x1="240" y1="426" x2="240" y2="444" stroke="rgba(239,240,241,0.45)" stroke-width="1.5" />
-              <line x1="36" y1="240" x2="54" y2="240" stroke="rgba(239,240,241,0.45)" stroke-width="1.5" />
-              <line x1="426" y1="240" x2="444" y2="240" stroke="rgba(239,240,241,0.45)" stroke-width="1.5" />
+              <circle cx="240" cy="240" r="196" stroke="rgba(241,240,246,0.16)" stroke-width="1" stroke-dasharray="6 10" />
+              <path d="M240 28 A212 212 0 0 1 390 90" stroke="#f1f0f6" stroke-width="2" stroke-linecap="butt" />
+              <path d="M240 452 A212 212 0 0 1 90 390" stroke="rgba(149,115,255,0.45)" stroke-width="2" stroke-linecap="butt" />
+              <line x1="240" y1="36" x2="240" y2="54" stroke="#f1f0f6" stroke-width="1.5" />
+              <line x1="240" y1="426" x2="240" y2="444" stroke="rgba(241,240,246,0.45)" stroke-width="1.5" />
+              <line x1="36" y1="240" x2="54" y2="240" stroke="rgba(241,240,246,0.45)" stroke-width="1.5" />
+              <line x1="426" y1="240" x2="444" y2="240" stroke="rgba(241,240,246,0.45)" stroke-width="1.5" />
             </g>
 
             <!-- Counter-rotating middle structural ring -->
             <g class="ring-middle">
-              <circle cx="240" cy="240" r="158" stroke="rgba(239,240,241,0.22)" stroke-width="1.25" />
-              <path d="M128 128 A158 158 0 0 1 352 128" stroke="#eff0f1" stroke-width="2.5" />
-              <path d="M128 352 A158 158 0 0 0 352 352" stroke="rgba(239,240,241,0.28)" stroke-width="2.5" />
-              <rect x="236" y="76" width="8" height="12" fill="#eff0f1" />
-              <rect x="236" y="392" width="8" height="12" fill="rgba(239,240,241,0.45)" />
+              <circle cx="240" cy="240" r="158" stroke="rgba(241,240,246,0.20)" stroke-width="1.25" />
+              <path d="M128 128 A158 158 0 0 1 352 128" stroke="#f1f0f6" stroke-width="2.5" />
+              <path d="M128 352 A158 158 0 0 0 352 352" stroke="rgba(149,115,255,0.34)" stroke-width="2.5" />
+              <rect x="236" y="76" width="8" height="12" fill="#f1f0f6" />
+              <rect x="236" y="392" width="8" height="12" fill="rgba(149,115,255,0.65)" />
             </g>
 
-            <!-- Single safety-orange orbital accent arc -->
+            <!-- DRVO brand purple orbital accent arc -->
             <g class="accent-arc">
-              <path d="M240 62 A178 178 0 0 1 404 171" stroke="#ff6742" stroke-width="4" stroke-linecap="butt" />
-              <circle cx="404" cy="171" r="5" fill="#ff6742" />
+              <path d="M240 62 A178 178 0 0 1 404 171" stroke="#6e3ffd" stroke-width="4" stroke-linecap="butt" />
+              <circle cx="404" cy="171" r="5" fill="#9573ff" />
             </g>
 
             <!-- Chamfered octagonal architectural frame -->
             <g class="frame-inner">
               <polygon
                 points="192,124 288,124 356,192 356,288 288,356 192,356 124,288 124,192"
-                fill="#18191b"
-                stroke="rgba(239,240,241,0.26)"
+                fill="#121118"
+                stroke="rgba(149,115,255,0.30)"
                 stroke-width="1.5"
               />
-              <line x1="192" y1="124" x2="288" y2="356" stroke="rgba(239,240,241,0.08)" stroke-width="1" />
-              <line x1="288" y1="124" x2="192" y2="356" stroke="rgba(239,240,241,0.08)" stroke-width="1" />
+              <line x1="192" y1="124" x2="288" y2="356" stroke="rgba(241,240,246,0.08)" stroke-width="1" />
+              <line x1="288" y1="124" x2="192" y2="356" stroke="rgba(241,240,246,0.08)" stroke-width="1" />
             </g>
 
             <!-- Sculpted interlocking central architectural monolith -->
             <g class="core-group">
               <!-- Isometric rear plane -->
-              <polygon points="240,148 318,193 318,283 240,328 162,283 162,193" fill="#2b2e32" stroke="rgba(239,240,241,0.22)" stroke-width="1.25" />
+              <polygon points="240,148 318,193 318,283 240,328 162,283 162,193" fill="#252233" stroke="rgba(241,240,246,0.20)" stroke-width="1.25" />
               <!-- Left shaded face -->
-              <polygon points="162,193 240,238 240,328 162,283" fill="#222427" stroke="rgba(239,240,241,0.16)" stroke-width="1" />
+              <polygon points="162,193 240,238 240,328 162,283" fill="#1b1924" stroke="rgba(241,240,246,0.16)" stroke-width="1" />
               <!-- Right light face -->
-              <polygon points="318,193 240,238 240,328 318,283" fill="#31353a" stroke="rgba(239,240,241,0.18)" stroke-width="1" />
+              <polygon points="318,193 240,238 240,328 318,283" fill="#2b273c" stroke="rgba(241,240,246,0.18)" stroke-width="1" />
               <!-- Top machined plane -->
-              <polygon points="240,148 318,193 240,238 162,193" fill="#3b3f46" stroke="rgba(239,240,241,0.3)" stroke-width="1.25" />
+              <polygon points="240,148 318,193 240,238 162,193" fill="#35304a" stroke="rgba(149,115,255,0.38)" stroke-width="1.25" />
 
-              <!-- Floating safety-orange architectural keystone -->
+              <!-- Floating DRVO purple architectural keystone -->
               <g class="accent-prism">
-                <polygon points="240,178 278,200 240,222 202,200" fill="#ff6742" />
-                <polygon points="202,200 240,222 240,264 202,242" fill="#d94e2c" />
-                <polygon points="278,200 240,222 240,264 278,242" fill="#ff8263" />
+                <polygon points="240,178 278,200 240,222 202,200" fill="#9573ff" />
+                <polygon points="202,200 240,222 240,264 202,242" fill="#4e26c9" />
+                <polygon points="278,200 240,222 240,264 278,242" fill="#6e3ffd" />
               </g>
             </g>
           </svg>
@@ -519,6 +559,10 @@
 
     <footer class="footer">
       <span id="copyright">&copy; 2026 Freestyle Development LLC</span>
+      <a class="drvo-credit" id="drvo-credit" href="https://drvotech.com" target="_blank" rel="noopener noreferrer" aria-label="Built by DRVO Tech — visit drvotech.com">
+        <span id="by-label">by</span>
+        <img class="drvo-logo" src="data:image/webp;base64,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" alt="DRVO Tech" width="88" height="22">
+      </a>
       <span class="domain" dir="ltr">freestyledevelopmentllc.com</span>
     </footer>
   </div>
@@ -533,6 +577,8 @@
           headline: 'Launching soon.',
           lead: 'Freestyle Development LLC is building its new web home. Check back soon.',
           copyright: '© 2026 Freestyle Development LLC',
+          byLabel: 'by',
+          creditAria: 'Built by DRVO Tech — visit drvotech.com',
           pauseLabel: 'Pause animation',
           playLabel: 'Play animation'
         },
@@ -543,6 +589,8 @@
           headline: 'الإطلاق قريباً.',
           lead: 'نعمل حالياً على بناء الموقع الجديد لشركة Freestyle Development LLC. ترقبوا الإطلاق قريباً.',
           copyright: '© 2026 Freestyle Development LLC',
+          byLabel: 'بواسطة',
+          creditAria: 'بواسطة DRVO Tech — زيارة drvotech.com',
           pauseLabel: 'إيقاف الحركة',
           playLabel: 'تشغيل الحركة'
         }
@@ -556,6 +604,7 @@
       var tiltEl = document.getElementById('sculpture-tilt');
       var pauseBtn = document.getElementById('pause-toggle');
       var pauseIcon = document.getElementById('pause-icon');
+      var creditEl = document.getElementById('drvo-credit');
 
       function updatePauseUi() {
         var t = copy[currentLang] || copy.en;
@@ -579,6 +628,8 @@
         document.getElementById('headline').textContent = t.headline;
         document.getElementById('lead').textContent = t.lead;
         document.getElementById('copyright').textContent = t.copyright;
+        document.getElementById('by-label').textContent = t.byLabel;
+        creditEl.setAttribute('aria-label', t.creditAria);
         btnEn.setAttribute('aria-pressed', String(currentLang === 'en'));
         btnAr.setAttribute('aria-pressed', String(currentLang === 'ar'));
         updatePauseUi();

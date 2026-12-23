@@ -1,0 +1,101 @@
+name: Freestyle Development LLC coming soon deployment
+on:
+  pull_request:
+    paths:
+      - 'projects/freestyle-coming-soon/index.html'
+      - 'ops/freestyle-coming-soon-deploy.sh'
+      - '.github/workflows/freestyle-coming-soon-deploy.yml'
+  workflow_dispatch:
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash -n ops/freestyle-coming-soon-deploy.sh
+      - name: Verify HTML SHA-256 and narrow deployment scope
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          html = Path('projects/freestyle-coming-soon/index.html').read_bytes()
+          digest = hashlib.sha256(html).hexdigest()
+          script = Path('ops/freestyle-coming-soon-deploy.sh').read_text()
+          assert f'html_sha={digest}' in script, 'HTML SHA mismatch'
+          assert b'Freestyle Development LLC' in html
+          for required in ('freestyledevelopmentllc.com', 'FREESTYLE_VHOST_CONFLICT_CHECK=PASS', 'nginx -t', 'FREESTYLE_COMING_SOON_DEPLOY_COMPLETE'):
+              assert required in script, required
+          for forbidden in ('sudoers', '/etc/ssh', 'sqlcmd', 'mysql', 'systemctl restart'):
+              assert forbidden not in script, forbidden
+          print('FREESTYLE_COMING_SOON_VALIDATION=PASS')
+          PY
+  deploy:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'tarek-saad-dev' &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event_name == 'issue_comment' &&
+          github.event.issue.number == 35 &&
+          !github.event.issue.pull_request &&
+          github.event.issue.state == 'open' &&
+          github.event.comment.author_association == 'OWNER' &&
+          github.event.comment.user.login == 'tarek-saad-dev' &&
+          github.event.comment.body == 'drvo freestyle coming-soon deploy'
+        )
+      )
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Deploy static Coming Soon page to VPS
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          bash -n ops/freestyle-coming-soon-deploy.sh
+          remote=$(cat ops/freestyle-coming-soon-deploy.sh)
+          timeout 240 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=15 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote" < projects/freestyle-coming-soon/index.html
+
+          if curl -fsS --max-time 15 https://freestyledevelopmentllc.com/ | grep -q 'Freestyle Development LLC'; then
+            echo FREESTYLE_EXTERNAL_HTTPS_VERIFIED=true
+          elif curl -fsS --max-time 15 http://freestyledevelopmentllc.com/ | grep -q 'Freestyle Development LLC'; then
+            echo FREESTYLE_EXTERNAL_HTTP_VERIFIED=true
+          else
+            echo FREESTYLE_EXTERNAL_VERIFICATION_FAILED
+            exit 1
+          fi

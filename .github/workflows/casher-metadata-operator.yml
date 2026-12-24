@@ -1,5 +1,7 @@
 name: Casher owner-approved metadata operator
 on:
+  issue_comment:
+    types: [created]
   workflow_dispatch:
     inputs:
       operation:
@@ -27,8 +29,40 @@ on:
 permissions:
   contents: read
 jobs:
+  authorize:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' && github.actor == 'tarek-saad-dev' && github.triggering_actor == 'tarek-saad-dev' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issue_comment' && github.event.issue.number == 114 &&
+      github.event.issue.state == 'open' && !github.event.issue.pull_request &&
+      github.event.issue.user.login == 'tarek-saad-dev' && github.event.comment.author_association == 'OWNER' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      startsWith(github.event.comment.body, 'drvo casher metadata ')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      operation: ${{ steps.request.outputs.operation }}
+      approved_infra_sha: ${{ steps.request.outputs.approved_infra_sha }}
+      approval: ${{ steps.request.outputs.approval }}
+      approval_ref: ${{ steps.request.outputs.approval_ref }}
+      candidate_sha: ${{ steps.request.outputs.candidate_sha }}
+      approved_manifest_digest: ${{ steps.request.outputs.approved_manifest_digest }}
+      approved_registry_manifest_digest: ${{ steps.request.outputs.approved_registry_manifest_digest }}
+      accounting_manifest_digest: ${{ steps.request.outputs.accounting_manifest_digest }}
+      accounting_plan_digest: ${{ steps.request.outputs.accounting_plan_digest }}
+      plan_approval_ref: ${{ steps.request.outputs.plan_approval_ref }}
+      registry_manifest_digest: ${{ steps.request.outputs.registry_manifest_digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate owner request without credentials
+        id: request
+        run: python3 -B tools/casher_owner_request.py metadata
   operation:
-    if: github.repository == 'tarek-saad-dev/drvo-infrastructure' && github.ref == 'refs/heads/main' && github.actor == 'tarek-saad-dev' && github.triggering_actor == 'tarek-saad-dev'
+    needs: authorize
+    if: needs.authorize.result == 'success' && needs.authorize.outputs.operation != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     concurrency:
@@ -41,13 +75,13 @@ jobs:
       - name: Verify exact fixed operation and candidate manifest
         shell: bash
         env:
-          OPERATION: ${{ inputs.operation }}
-          APPROVED_SHA: ${{ inputs.approved_infra_sha }}
-          APPROVAL: ${{ inputs.approval }}
-          APPROVAL_REF: ${{ inputs.approval_ref }}
-          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-          MANIFEST: ${{ inputs.approved_manifest_digest }}
-          REGISTRY_MANIFEST: ${{ inputs.approved_registry_manifest_digest }}
+          OPERATION: ${{ needs.authorize.outputs.operation }}
+          APPROVED_SHA: ${{ needs.authorize.outputs.approved_infra_sha }}
+          APPROVAL: ${{ needs.authorize.outputs.approval }}
+          APPROVAL_REF: ${{ needs.authorize.outputs.approval_ref }}
+          CANDIDATE_SHA: ${{ needs.authorize.outputs.candidate_sha }}
+          MANIFEST: ${{ needs.authorize.outputs.approved_manifest_digest }}
+          REGISTRY_MANIFEST: ${{ needs.authorize.outputs.approved_registry_manifest_digest }}
         run: |
           set -Eeuo pipefail
           [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ && "$APPROVED_SHA" == "$GITHUB_SHA" ]]
@@ -91,17 +125,17 @@ jobs:
       - name: Fixed scoped VPS metadata operation
         shell: bash
         env:
-          OPERATION: ${{ inputs.operation }}
-          APPROVED_SHA: ${{ inputs.approved_infra_sha }}
-          APPROVAL_REF: ${{ inputs.approval_ref }}
-          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-          MANIFEST: ${{ inputs.approved_manifest_digest }}
-          REGISTRY_MANIFEST: ${{ inputs.approved_registry_manifest_digest }}
+          OPERATION: ${{ needs.authorize.outputs.operation }}
+          APPROVED_SHA: ${{ needs.authorize.outputs.approved_infra_sha }}
+          APPROVAL_REF: ${{ needs.authorize.outputs.approval_ref }}
+          CANDIDATE_SHA: ${{ needs.authorize.outputs.candidate_sha }}
+          MANIFEST: ${{ needs.authorize.outputs.approved_manifest_digest }}
+          REGISTRY_MANIFEST: ${{ needs.authorize.outputs.approved_registry_manifest_digest }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-          DBA_LOGIN: ${{ inputs.operation == 'provision' && secrets.SQL_SERVER_USER || '' }}
-          DBA_PASSWORD: ${{ inputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD || '' }}
+          DBA_LOGIN: ${{ needs.authorize.outputs.operation == 'provision' && secrets.SQL_SERVER_USER || '' }}
+          DBA_PASSWORD: ${{ needs.authorize.outputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD || '' }}
         run: |
           set -Eeuo pipefail
           set +x

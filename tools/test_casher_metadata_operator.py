@@ -23,9 +23,10 @@ class Contract(unittest.TestCase):
     with self.assertRaises(ValueError):p.promote()
  def test_workflow_only_fixed_main_owner_and_no_candidate_execution(self):
   root=Path(__file__).parent.parent; text=(root/'.github/workflows/casher-metadata-operator.yml').read_text()
-  for required in ["github.ref == 'refs/heads/main'","github.actor == 'tarek-saad-dev'","github.triggering_actor == 'tarek-saad-dev'","inputs.operation == 'provision' && secrets.SQL_SERVER_USER","inputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD","StrictHostKeyChecking=yes",'dac0c9d5195bc7d57ef2a5caee8609aac74932e1','git -C "$temp" fetch --no-tags --depth=1 https://github.com/tarek-saad-dev/casher.git "$CANDIDATE_SHA"']:
+  for required in ["github.ref == 'refs/heads/main'","github.actor == 'tarek-saad-dev'","github.triggering_actor == 'tarek-saad-dev'","needs.authorize.outputs.operation == 'provision' && secrets.SQL_SERVER_USER","needs.authorize.outputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD","StrictHostKeyChecking=yes",'dac0c9d5195bc7d57ef2a5caee8609aac74932e1','git -C "$temp" fetch --no-tags --depth=1 https://github.com/tarek-saad-dev/casher.git "$CANDIDATE_SHA"']:
    self.assertIn(required,text)
-  for forbidden in ['pull_request:','pull_request_target:','issue_comment:','  push:','npm install','git checkout']:
+  self.assertIn('github.event.issue.number == 114',text)
+  for forbidden in ['pull_request:','pull_request_target:','  push:','npm install','git checkout']:
    self.assertNotIn(forbidden,text)
   for section in text.split('        run: |\n')[1:]:
    lines=[]

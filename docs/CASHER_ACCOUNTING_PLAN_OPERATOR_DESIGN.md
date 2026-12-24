@@ -59,3 +59,19 @@ Owner-only main manual workflow `.github/workflows/casher-metadata-operator.yml`
 Limited registry metadata grant explicitly scoped: `SELECT` on only MigrationId, MigrationKey, Checksum columns of dbo.DrvoSchemaMigration; all other columns, tables, DML/DDL remain denied. Fixed PLAN compares actual observed registry identities and approved legacy checksum aliases against the exact source-only registry manifest (independently approved manifest digest), requires pending singleton ID53/key and records only `registeredRowsDigest` (canonical sorted three-column rows SHA), no raw rows. Recovery binds standard registry digest and pending identities from actual protected PLAN proof. Candidate source manifest data file must be independently reviewed/pinned before dispatch; missing/mismatch blocks.
 
 Exact registry manifest pinned in `docs/casher-registry-manifest.json` from independently hosted Casher #816 candidate 7e9cafc9a722f110390d77b521200c85b7e80e95, source-only fixture run 51663451521/job 159698057061: 45 definitions, registry digest 039bd9b23e6f9a4d6f666400a1c80a432f7c004d30300087ed51387b410bcbaf, bundle digest 518425a64bee20e3286b3d8d405678250c19ac8b9b74c27faffbfec79b0d0831. No production registry rows in manifest.
+
+## Owner-only direct requests on issue #114
+
+The fixed private [issue #114](https://github.com/tarek-saad-dev/drvo-infrastructure/issues/114) was created by the verified repository owner. The extension accepts only a new comment by that same owner on that open non-PR issue, main ref, matching authenticated actor, triggering actor, sender and OWNER association; no arbitrary issue or PR, no edit/re-run, no generic command or SQL. Separate credential-free authorization job parses GitHub event JSON, verifies exact main SHA + fixed candidate manifest and safe reference format, emits only validated fields; only successful authorization permits the separate operation job to receive the existing VPS credentials, and DBA secrets remain conditional on provision/backup only. Manual dispatch remains supported with the same checks. No production request is sent by a PR or by merging this extension.
+
+Exact one-line commands (replace placeholders only with approved values; literal separators are space-pipe-space):
+
+```
+drvo casher recovery prepare | APPROVE CASHER RECOVERY PREPARE | INFRA_MAIN_SHA | APPROVAL_REF
+drvo casher metadata provision | APPROVE CASHER METADATA PRINCIPAL | INFRA_MAIN_SHA | APPROVAL_REF
+drvo casher metadata reconcile | APPROVE CASHER METADATA RECONCILIATION | INFRA_MAIN_SHA | APPROVAL_REF
+drvo casher metadata plan | APPROVE CASHER READ ONLY PLAN | INFRA_MAIN_SHA | PLAN_APPROVAL_REF | CANDIDATE_SHA | BUNDLE_MANIFEST_DIGEST | REGISTRY_MANIFEST_DIGEST
+drvo casher recovery backup | APPROVE CASHER LAST132 BACKUP AND ISOLATED RESTORE | INFRA_MAIN_SHA | RECOVERY_APPROVAL_REF | CANDIDATE_SHA | BUNDLE_MANIFEST_DIGEST | ACTUAL_PLAN_DIGEST | PLAN_APPROVAL_REF | REGISTRY_MANIFEST_DIGEST
+```
+
+The approved infrastructure SHA must be the event's exact main commit (not the former baseline); the candidate and manifest values must match the reviewed data file. Backup still verifies the protected actual PLAN receipt and all resource/recovery gates. Do not post request until separately approved. The comment is not a shell command and never interpolated into the workflow; it is parsed as fixed data.

@@ -9,11 +9,11 @@ async function fixture(t){
  db.numbers(a,'201000000001','201000000002');db.numbers(b,'201000000003','201000000004');
  return {db,stateRoot,a,b};
 }
-function mocks(){
+function mocks({telegramPhone='201000000006',telegramId='10',waBot='201000000001',session='mock-session'}={}){
  const steps=[];let sockets=0;
- class TelegramClient{setLogLevel(){}async connect(){}async start({phoneNumber,phoneCode}){assert.equal(await phoneNumber(),'+201000000006');assert.equal(await phoneCode(),'mock-code')}get session(){return {save:()=> 'mock-session'}}async getMe(){return{id:'10',phone:'201000000006',bot:false}}async getEntity(){return{id:'30',bot:true}}async disconnect(){}}
+ class TelegramClient{setLogLevel(){}async connect(){}async start({phoneNumber,phoneCode}){assert.equal(await phoneNumber(),'+'+telegramPhone);assert.equal(await phoneCode(),'mock-code')}get session(){return {save:()=>session}}async getMe(){return{id:telegramId,phone:telegramPhone,bot:false}}async getEntity(){return{id:'30',bot:true}}async disconnect(){}}
  const loadSdk=async()=>({TelegramClient,StringSession:class{},pino:()=>{},useMultiFileAuthState:async authDir=>({state:{creds:{registered:false}},saveCreds:async()=>fs.writeFileSync(path.join(authDir,'creds.json'),'{}',{mode:0o600})}),makeWASocket:()=>{
-  sockets++;const ev=new EventEmitter();const socket={ev,user:{id:'201000000001@s.whatsapp.net'},end(){},async requestPairingCode(n){assert.equal(n,'201000000001');setImmediate(()=>{ev.emit('creds.update');ev.emit('connection.update',{connection:'open'})});return 'mock-link'}};setImmediate(()=>ev.emit('connection.update',{qr:'mock'}));return socket
+  sockets++;const ev=new EventEmitter();const socket={ev,user:{id:waBot+'@s.whatsapp.net'},end(){},async requestPairingCode(n){assert.equal(n,waBot);setImmediate(()=>{ev.emit('creds.update');ev.emit('connection.update',{connection:'open'})});return 'mock-link'}};setImmediate(()=>ev.emit('connection.update',{qr:'mock'}));return socket
  }});
  return {loadSdk,controller:{waitFor:async stage=>{steps.push(stage);return 'mock-code'},processing(){steps.push('processing')},pair(code){steps.push(code)}},steps,get sockets(){return sockets}};
 }
@@ -77,4 +77,48 @@ test('reuses legacy single-use portal and requires both authenticated workspace 
  await new Promise(r=>setImmediate(r));assert.equal(paired,1);assert.match(await (await get(p,cookie)).text(),/تم تسجيل الدخول للحسابين/);
  assert.equal((await post(p+'login',{token:secret},ca)).status,403);
  manager.cancel(a);assert.equal((await get(p,cookie)).status,403);
+});
+test('runtime rechecks provider authorization and stops only the revoked workspace',async t=>{
+ const {db,a,b}=await fixture(t);const approvals=new Set([a,b]),closed=[];
+ db.consentPilot(a);db.consentPilot(b);
+ const runtime=createPilotRuntime({db,providerAuthorized:id=>approvals.has(id),open:async id=>({close:async()=>{closed.push(id)}})});
+ t.after(()=>runtime.close());
+ await runtime.start(a);await runtime.start(b);approvals.delete(a);runtime.recheck();
+ await new Promise(r=>setImmediate(r));assert.equal(runtime.status(a),'stopped');assert.equal(runtime.status(b),'connected');assert.deepEqual(closed,[a]);
+});
+
+test('same pairing and session-reuse flow supports two independently verified accounts and routes their replies separately',async t=>{
+ const {db,stateRoot,a,b}=await fixture(t);
+ const {openPairedWorkspace}=require('./paired-workspace.cjs'),{createRegistry}=require('./relay.cjs');
+ const accounts=[
+  {id:a,bot:'201000000001',owner:'201000000002',telegram:'201000000006',tgId:'10'},
+  {id:b,bot:'201000000003',owner:'201000000004',telegram:'201000000007',tgId:'20'}
+ ];
+ const approvals=new Set([a,b]);const approved=id=>approvals.has(id);
+ const registry=createRegistry({db,dir:path.join(stateRoot,'routing'),requireConsent:true});
+ const sessions=new Map();
+ for(const account of accounts){
+  const {id,bot,owner,telegram,tgId}=account;db.consentPilot(id);
+  const m=mocks({telegramPhone:telegram,telegramId:tgId,waBot:bot,session:'session-'+tgId});
+  await pairWorkspace({db,tenantId:id,stateRoot,approvedUse:true,providerAuthorized:approved,config:{bot,owner,telegram,apiId:'123',apiHash:'a'.repeat(32)},controller:m.controller,signal:new AbortController().signal,loadSdk:m.loadSdk});
+  const handlers=new Set(),sentTG=[],sentWA=[],ev=new EventEmitter();
+  const socket={ev,user:{id:bot+'@s.whatsapp.net'},sendMessage:async(target,msg)=>sentWA.push({target,msg}),end(){}};
+  class StringSession{constructor(value){assert.equal(value,'session-'+tgId)}}
+  class TelegramClient{setLogLevel(){}setParseMode(){}async connect(){}async checkAuthorization(){return true}async getMe(){return{id:tgId}}async getEntity(){return{id:'30',bot:true}}addEventHandler(h){handlers.add(h)}removeEventHandler(h){handlers.delete(h)}async sendMessage(_peer,payload){sentTG.push(payload.message);return{id:99}}async disconnect(){}}
+  const sdk=async()=>({TelegramClient,StringSession,NewMessage:class{},pino:()=>{},useMultiFileAuthState:async dir=>{assert.equal(dir,path.join(stateRoot,id,'whatsapp'));return {state:{creds:{registered:true}},saveCreds:async()=>{}}},makeWASocket:()=>{setImmediate(()=>ev.emit('connection.update',{connection:'open'}));return socket}});
+  sessions.set(id,{sdk,handlers,sentTG,sentWA,ev});
+ }
+ const runtime=createPilotRuntime({db,providerAuthorized:approved,open:(id,onClosed)=>openPairedWorkspace({db,registry,stateRoot,tenantId:id,approvedUse:true,providerAuthorized:approved,loadSdk:sessions.get(id).sdk,onClosed})});
+ t.after(()=>runtime.close());
+ await runtime.start(a);await runtime.start(b);
+ const date=Math.floor(Date.now()/1000)+1;
+ for(const acc of accounts){
+  const s=sessions.get(acc.id);s.ev.emit('messages.upsert',{type:'notify',messages:[{key:{id:'same-message-id',remoteJid:acc.owner+'@s.whatsapp.net',fromMe:false},messageTimestamp:date,message:{conversation:'request-'+acc.tgId}}]});
+ }
+ await new Promise(r=>setImmediate(r));
+ for(const acc of accounts){const s=sessions.get(acc.id);assert.equal(s.sentTG.length,1);assert.match(s.sentTG[0],new RegExp('request-'+acc.tgId));for(const h of s.handlers)h({isPrivate:true,message:{id:101,date,senderId:'30',chatId:'30',replyTo:{replyToMsgId:99},message:'reply-'+acc.tgId}})}
+ await new Promise(r=>setImmediate(r));
+ for(const acc of accounts)assert.deepEqual(sessions.get(acc.id).sentWA,[{target:acc.owner+'@s.whatsapp.net',msg:{text:'reply-'+acc.tgId}}]);
+ approvals.delete(a);runtime.recheck();await new Promise(r=>setImmediate(r));assert.equal(runtime.status(a),'stopped');assert.equal(runtime.status(b),'connected');
+ await runtime.close();
 });

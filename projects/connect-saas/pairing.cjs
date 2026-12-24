@@ -12,8 +12,8 @@ const waitAbort=(signal,promise)=>new Promise((resolve,reject)=>{
  const abort=()=>reject(Error('pairing-expired'));signal.addEventListener('abort',abort,{once:true});
  Promise.resolve(promise).then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));
 });
-async function pairWorkspace({db,tenantId,stateRoot,approvedUse=false,config:f,controller:c,signal,loadSdk=existingSdk}){
- if(!approvedUse||!db.pilotState(tenantId)?.consented)throw Error('pairing-not-authorized');
+async function pairWorkspace({db,tenantId,stateRoot,approvedUse=false,providerAuthorized=()=>approvedUse,config:f,controller:c,signal,loadSdk=existingSdk}){
+ if(!approvedUse||!providerAuthorized(tenantId)||!db.pilotState(tenantId)?.consented)throw Error('pairing-not-authorized');
  if(!idOk(tenantId)||!path.isAbsolute(stateRoot)||!signal)throw Error('workspace-required');
  const current=db.view(tenantId);
  if(!phone(f?.owner)||!phone(f.bot)||!phone(f.telegram)||f.owner!==current.owner||f.bot!==current.bot||f.owner===f.bot||! /^[1-9][0-9]{0,9}$/.test(f.apiId||'')||Number(f.apiId)>2147483647||! /^[a-f0-9]{32}$/i.test(f.apiHash||''))throw Error('pairing-config-invalid');
@@ -22,7 +22,7 @@ async function pairWorkspace({db,tenantId,stateRoot,approvedUse=false,config:f,c
  if(signal.aborted)throw Error('pairing-expired');
  fs.mkdirSync(dir,{mode:0o700});
  let telegram,whatsapp,saving=Promise.resolve(),saveFailed=false;
- const check=()=>{if(signal.aborted||!db.pilotState(tenantId)?.consented)throw Error('pairing-expired');const t=db.view(tenantId);if(t.owner!==f.owner||t.bot!==f.bot)throw Error('pairing-config-changed')};
+ const check=()=>{if(signal.aborted||!providerAuthorized(tenantId)||!db.pilotState(tenantId)?.consented)throw Error('pairing-expired');const t=db.view(tenantId);if(t.owner!==f.owner||t.bot!==f.bot)throw Error('pairing-config-changed')};
  const write=(name,data)=>{check();fs.writeFileSync(path.join(dir,name),data,{flag:'wx',mode:0o600})};
  try{
   const sdk=await waitAbort(signal,loadSdk());
@@ -75,7 +75,7 @@ function createPairingManager({db,stateRoot,providerAuthorized=()=>false,portalF
    const create=portalFactory||require('../instinct-bridge/setup/portal.cjs').createPortal;
    const entry={path:p,abort,tenantId};
    const portal=create({tokenHash:crypto.createHash('sha256').update(secret).digest('hex'),basePath:p,ttl,begin:async(f,c)=>{
-    try{await performPair({db,tenantId,stateRoot,approvedUse:providerAuthorized(tenantId),config:f,controller:c,signal:abort.signal});if(!abort.signal.aborted)c.complete()}
+    try{await performPair({db,tenantId,stateRoot,approvedUse:providerAuthorized(tenantId),providerAuthorized,config:f,controller:c,signal:abort.signal});if(!abort.signal.aborted)c.complete()}
     catch{if(!abort.signal.aborted)c.fail('PAIRING_REVIEW_REQUIRED')}
    }});
    entry.portal=portal;entry.timer=setTimeout(()=>cancel(tenantId),ttl);entry.timer.unref();entries.set(tenantId,entry);paths.set(p,entry);

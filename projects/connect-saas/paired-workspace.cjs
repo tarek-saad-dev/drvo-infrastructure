@@ -41,8 +41,8 @@ async function existingSdk(){
  const {default:makeWASocket,useMultiFileAuthState}=await import(pathToFileURL(file).href);
  return {TelegramClient,StringSession,NewMessage,pino,makeWASocket,useMultiFileAuthState};
 }
-async function openPairedWorkspace({db,registry,stateRoot,tenantId,approvedUse=false,loadSdk=existingSdk,timeoutMs=30000,onClosed=()=>{}}){
- if(!approvedUse)throw Error('provider-authorization-required');
+async function openPairedWorkspace({db,registry,stateRoot,tenantId,approvedUse=false,providerAuthorized=()=>approvedUse,loadSdk=existingSdk,timeoutMs=30000,onClosed=()=>{}}){
+ if(!approvedUse||!providerAuthorized(tenantId))throw Error('provider-authorization-required');
  if(!db.pilotState(tenantId)?.consented)throw Error('owner-consent-required');
  const cfg=loadPairedState({db,stateRoot,tenantId});
  const lock=path.join(cfg.dir,'worker.lock');
@@ -69,7 +69,7 @@ async function openPairedWorkspace({db,registry,stateRoot,tenantId,approvedUse=f
    whatsapp.ev.on('connection.update',listener);
   });
   await save;if(saveFailed)throw Error('session-save-failed');
-  bridge=await attachAuthorizedBridge({db,registry,tenantId,telegram,whatsapp,newMessageEvent:new sdk.NewMessage({incoming:true}),approvedUse:true,onClosed:()=>{void cleanup()}});
+  bridge=await attachAuthorizedBridge({db,registry,tenantId,telegram,whatsapp,newMessageEvent:new sdk.NewMessage({incoming:true}),approvedUse:true,providerAuthorized,onClosed:()=>{void cleanup()}});
   return {async close(){try{await bridge.close()}finally{await cleanup()}}};
  }catch{
   try{if(onSave)whatsapp?.ev.off('creds.update',onSave);whatsapp?.end(undefined)}catch{}

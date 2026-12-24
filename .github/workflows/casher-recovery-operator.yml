@@ -27,6 +27,9 @@ on:
       plan_approval_ref:
         type: string
         required: false
+      registry_manifest_digest:
+        type: string
+        required: false
 permissions:
   contents: read
 jobs:
@@ -52,6 +55,7 @@ jobs:
           ACCOUNTING_MANIFEST_DIGEST: ${{ inputs.accounting_manifest_digest }}
           ACCOUNTING_PLAN_DIGEST: ${{ inputs.accounting_plan_digest }}
           PLAN_APPROVAL_REF: ${{ inputs.plan_approval_ref }}
+          REGISTRY_MANIFEST_DIGEST: ${{ inputs.registry_manifest_digest }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
@@ -67,15 +71,15 @@ jobs:
           case "$OPERATION" in
             prepare)
               [[ "$APPROVAL" == 'APPROVE CASHER RECOVERY PREPARE' ]]
-              [[ -z "$DBA_LOGIN" && -z "$DBA_PASSWORD" && -z "$CANDIDATE_SHA$ACCOUNTING_MANIFEST_DIGEST$ACCOUNTING_PLAN_DIGEST$PLAN_APPROVAL_REF" ]]
+              [[ -z "$DBA_LOGIN" && -z "$DBA_PASSWORD" && -z "$CANDIDATE_SHA$ACCOUNTING_MANIFEST_DIGEST$ACCOUNTING_PLAN_DIGEST$PLAN_APPROVAL_REF$REGISTRY_MANIFEST_DIGEST" ]]
               extra_args=''
               ;;
             recovery)
               [[ "$APPROVAL" == 'APPROVE CASHER LAST132 BACKUP AND ISOLATED RESTORE' ]]
               [[ "$DBA_LOGIN" =~ ^[A-Za-z0-9_.-]{1,128}$ && -n "$DBA_PASSWORD" ]]
               [[ "$DBA_PASSWORD" != *$'\n'* && "$DBA_PASSWORD" != *$'\r'* ]]
-              [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$ACCOUNTING_MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ && "$ACCOUNTING_PLAN_DIGEST" =~ ^[0-9a-f]{64}$ && "$PLAN_APPROVAL_REF" =~ ^[A-Za-z0-9_.:/-]{8,180}$ ]]
-              extra_args="$APPROVED_SHA $CANDIDATE_SHA $ACCOUNTING_MANIFEST_DIGEST $ACCOUNTING_PLAN_DIGEST $PLAN_APPROVAL_REF"
+              [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$ACCOUNTING_MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ && "$ACCOUNTING_PLAN_DIGEST" =~ ^[0-9a-f]{64}$ && "$PLAN_APPROVAL_REF" =~ ^[A-Za-z0-9_.:/-]{8,180}$ && "$REGISTRY_MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+              extra_args="$APPROVED_SHA $CANDIDATE_SHA $ACCOUNTING_MANIFEST_DIGEST $ACCOUNTING_PLAN_DIGEST $PLAN_APPROVAL_REF $REGISTRY_MANIFEST_DIGEST"
               ;;
             *) exit 64 ;;
           esac

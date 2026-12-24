@@ -104,23 +104,24 @@ def protected(path,mode,directory=False):
  s=path.lstat()
  if s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=mode or not (stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode)):fail('unprotected operator configuration')
 def exact_hex(value,n):return isinstance(value,str) and re.fullmatch('[0-9a-f]{'+str(n)+'}',value) is not None
-def check_binding(infra,source,manifest,plan,plan_ref):
- if not exact_hex(infra,40) or not exact_hex(source,40) or not exact_hex(manifest,64) or not exact_hex(plan,64) or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',plan_ref):fail('invalid candidate/PLAN approval binding')
-def verify_plan_receipt(infra,source,manifest,plan,plan_ref):
+def check_binding(infra,source,manifest,plan,plan_ref,registry):
+ if not exact_hex(infra,40) or not exact_hex(source,40) or not exact_hex(manifest,64) or not exact_hex(plan,64) or not exact_hex(registry,64) or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',plan_ref):fail('invalid candidate/PLAN approval binding')
+def verify_plan_receipt(infra,source,manifest,plan,plan_ref,registry):
  receipt=ROOT/('plan-'+source+'-'+manifest+'-'+plan+'.json')
  protected(receipt,0o600)
  if receipt.stat().st_size>8192:fail('PLAN receipt too large')
  proof=json.loads(receipt.read_text())
- expected=dict(status='ready-to-apply',database='last132',infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=plan,planApprovalRef=plan_ref)
- if any(proof.get(k)!=v for k,v in expected.items()):fail('actual PLAN receipt binding mismatch')
+ expected=dict(status='ready-to-apply',database='last132',infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=plan,planApprovalRef=plan_ref,registryManifestDigest=registry,pendingMigrationId=53,pendingMigrationKey='casher-accounting-additive-v1')
+ if not exact_hex(proof.get('registeredRowsDigest'),64) or any(proof.get(k)!=v for k,v in expected.items()):fail('actual PLAN receipt binding mismatch')
  checked=datetime.datetime.fromisoformat(proof['verifiedAtUtc'])
  age=(datetime.datetime.now(datetime.timezone.utc)-checked).total_seconds()
  if not 0<=age<=86400:fail('actual PLAN receipt expired')
-def production(approval,infra,source,manifest,plan,plan_ref):
- check_binding(infra,source,manifest,plan,plan_ref)
+ return proof
+def production(approval,infra,source,manifest,plan,plan_ref,registry):
+ check_binding(infra,source,manifest,plan,plan_ref,registry)
  if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted DBA approval reference required')
  os.umask(0o077);protected(ROOT,0o700,True)
- verify_plan_receipt(infra,source,manifest,plan,plan_ref)
+ plan_proof=verify_plan_receipt(infra,source,manifest,plan,plan_ref,registry)
  # Trusted operator supplies existing authorized credential through stdin, never persisted or echoed.
  login=sys.stdin.readline().rstrip('\n');password=sys.stdin.readline().rstrip('\n')
  if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',login) or not password or '\n' in password or '\r' in password:fail('invalid protected credentials')
@@ -144,7 +145,7 @@ def production(approval,infra,source,manifest,plan,plan_ref):
  # Preserve original backup; restrict access to its owner. Never remove it.
  os.chmod(path,0o600);sha=digest(path)
  proof=restore_isolated(path,major,sha,live=True)
- receipt=dict(scope='production-recovery',sourceDatabase='last132',sourceEngineMajor=major,backupId=path.name,backupSha256=sha,approvalRef=approval,infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=plan,planApprovalRef=plan_ref,verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**proof)
+ receipt=dict(scope='production-recovery',sourceDatabase='last132',sourceEngineMajor=major,backupId=path.name,backupSha256=sha,approvalRef=approval,infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=plan,planApprovalRef=plan_ref,registryManifestDigest=registry,pendingMigrationId=53,pendingMigrationKey='casher-accounting-additive-v1',registeredRowsDigest=plan_proof['registeredRowsDigest'],verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**proof)
  out=ROOT/(path.stem+'.receipt.json')
  with out.open('x') as f:
   os.chmod(out,0o600);json.dump(receipt,f,sort_keys=True,separators=(',',':'));f.flush();os.fsync(f.fileno())
@@ -167,7 +168,7 @@ if __name__=='__main__':
  for signum in (signal.SIGHUP,signal.SIGTERM,signal.SIGINT):signal.signal(signum,interrupted)
  try:
   if len(sys.argv)==3 and sys.argv[1]=='prepare':prepare(sys.argv[2])
-  elif len(sys.argv)==8 and sys.argv[1]=='recovery':production(*sys.argv[2:])
+  elif len(sys.argv)==9 and sys.argv[1]=='recovery':production(*sys.argv[2:])
   else:fail('unknown operation')
  except Exception:
   print('CASHER_RECOVERY_NOT_VERIFIED',file=sys.stderr);sys.exit(1)

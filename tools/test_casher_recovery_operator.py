@@ -14,19 +14,19 @@ class RecoveryContract(unittest.TestCase):
   for bad in [src.replace('data2','data'),src.replace('data2','data;DROP'),src.replace('|D|','|S|'),src.replace('32768','999999999999')]:
    with self.assertRaises(ValueError):r.parse_filelist(bad)
  def test_exact_plan_binding(self):
-  r.check_binding('a'*40,'b'*40,'c'*64,'d'*64,'fixture-plan-ref')
-  for args in [('a'*39,'b'*40,'c'*64,'d'*64,'fixture-plan-ref'),('a'*40,'b'*40,'c'*64,'bad','fixture-plan-ref'),('a'*40,'b'*40,'c'*64,'d'*64,'bad;command')]:
+  r.check_binding('a'*40,'b'*40,'c'*64,'d'*64,'fixture-plan-ref','e'*64)
+  for args in [('a'*39,'b'*40,'c'*64,'d'*64,'fixture-plan-ref','e'*64),('a'*40,'b'*40,'c'*64,'bad','fixture-plan-ref','e'*64),('a'*40,'b'*40,'c'*64,'d'*64,'bad;command','e'*64)]:
    with self.assertRaises(ValueError):r.check_binding(*args)
  def test_actual_plan_receipt_binding(self):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d);a,b,c,e='a'*40,'b'*40,'c'*64,'d'*64
-   proof=dict(status='ready-to-apply',database='last132',infraSha=a,accountingSourceSha=b,accountingManifestDigest=c,accountingPlanDigest=e,planApprovalRef='fixture-plan-ref',verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+   proof=dict(status='ready-to-apply',database='last132',infraSha=a,accountingSourceSha=b,accountingManifestDigest=c,accountingPlanDigest=e,planApprovalRef='fixture-plan-ref',registryManifestDigest='e'*64,registeredRowsDigest='f'*64,pendingMigrationId=53,pendingMigrationKey='casher-accounting-additive-v1',verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat())
    receipt=root/('plan-'+b+'-'+c+'-'+e+'.json');receipt.write_text(json.dumps(proof))
    with patch.object(r,'ROOT',root),patch.object(r,'protected'):
-    r.verify_plan_receipt(a,b,c,e,'fixture-plan-ref')
-    with self.assertRaises(ValueError):r.verify_plan_receipt(a,b,c,e,'different-plan-ref')
+    r.verify_plan_receipt(a,b,c,e,'fixture-plan-ref','e'*64)
+    with self.assertRaises(ValueError):r.verify_plan_receipt(a,b,c,e,'different-plan-ref','e'*64)
     proof['verifiedAtUtc']='2020-01-01T00:00:00+00:00';receipt.write_text(json.dumps(proof))
-    with self.assertRaises(ValueError):r.verify_plan_receipt(a,b,c,e,'fixture-plan-ref')
+    with self.assertRaises(ValueError):r.verify_plan_receipt(a,b,c,e,'fixture-plan-ref','e'*64)
  def test_digest(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'test';p.write_bytes(b'abc');self.assertEqual(r.digest(p),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')

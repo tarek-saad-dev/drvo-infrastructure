@@ -21,6 +21,9 @@ on:
       approved_manifest_digest:
         type: string
         required: false
+      approved_registry_manifest_digest:
+        type: string
+        required: false
 permissions:
   contents: read
 jobs:
@@ -44,6 +47,7 @@ jobs:
           APPROVAL_REF: ${{ inputs.approval_ref }}
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}
           MANIFEST: ${{ inputs.approved_manifest_digest }}
+          REGISTRY_MANIFEST: ${{ inputs.approved_registry_manifest_digest }}
         run: |
           set -Eeuo pipefail
           [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ && "$APPROVED_SHA" == "$GITHUB_SHA" ]]
@@ -51,13 +55,13 @@ jobs:
           [[ "$APPROVAL_REF" =~ ^[A-Za-z0-9_.:/-]{8,180}$ ]]
           case "$OPERATION" in
             provision)
-              [[ "$APPROVAL" == 'APPROVE CASHER METADATA PRINCIPAL' && -z "$CANDIDATE_SHA$MANIFEST" ]]
+              [[ "$APPROVAL" == 'APPROVE CASHER METADATA PRINCIPAL' && -z "$CANDIDATE_SHA$MANIFEST$REGISTRY_MANIFEST" ]]
               ;;
             reconcile)
-              [[ "$APPROVAL" == 'APPROVE CASHER METADATA RECONCILIATION' && -z "$CANDIDATE_SHA$MANIFEST" ]]
+              [[ "$APPROVAL" == 'APPROVE CASHER METADATA RECONCILIATION' && -z "$CANDIDATE_SHA$MANIFEST$REGISTRY_MANIFEST" ]]
               ;;
             plan)
-              [[ "$APPROVAL" == 'APPROVE CASHER READ ONLY PLAN' && "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+              [[ "$APPROVAL" == 'APPROVE CASHER READ ONLY PLAN' && "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$MANIFEST" =~ ^[0-9a-f]{64}$ && "$REGISTRY_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
               temp=$(mktemp -d)
               trap 'rm -rf -- "$temp"' EXIT
               git -C "$temp" init -q
@@ -75,6 +79,12 @@ jobs:
               file.write_bytes(subprocess.check_output(['git','-C',str(root),'show',sha+':'+name]))
           if p.manifest(root,sha)!=sys.argv[3]:raise SystemExit('Manifest mismatch')
           PY
+              PYTHONPATH=tools python3 -B - "$CANDIDATE_SHA" "$REGISTRY_MANIFEST" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          d=json.loads(Path('docs/casher-registry-manifest.json').read_text())
+          if d.get('sourceSha')!=sys.argv[1] or hashlib.sha256(json.dumps(d['manifest'],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()!=sys.argv[2]:raise SystemExit('Registry manifest mismatch')
+          PY
               ;;
             *) exit 64 ;;
           esac
@@ -86,6 +96,7 @@ jobs:
           APPROVAL_REF: ${{ inputs.approval_ref }}
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}
           MANIFEST: ${{ inputs.approved_manifest_digest }}
+          REGISTRY_MANIFEST: ${{ inputs.approved_registry_manifest_digest }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
@@ -106,8 +117,10 @@ jobs:
               args="reconcile $APPROVAL_REF"
               ;;
             plan)
-              [[ -z "$DBA_LOGIN$DBA_PASSWORD" && "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$MANIFEST" =~ ^[0-9a-f]{64}$ ]]
-              args="plan $APPROVED_SHA $CANDIDATE_SHA $MANIFEST $APPROVAL_REF"
+              [[ -z "$DBA_LOGIN$DBA_PASSWORD" && "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$MANIFEST" =~ ^[0-9a-f]{64}$ && "$REGISTRY_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+              registry_encoded=$(base64 -w0 docs/casher-registry-manifest.json)
+              [[ "$registry_encoded" =~ ^[A-Za-z0-9+/=]+$ && ${#registry_encoded} -le 100000 ]]
+              args="plan $APPROVED_SHA $CANDIDATE_SHA $MANIFEST $APPROVAL_REF $REGISTRY_MANIFEST $registry_encoded"
               ;;
             *) exit 64 ;;
           esac

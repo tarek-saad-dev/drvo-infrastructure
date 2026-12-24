@@ -19,7 +19,7 @@ for name,_ in p.FILES:
 print(p.manifest(Path(stage),sha))
 PY
 )"
-  state="$({ cat "$root/casher_plan_metadata_state.sql"; printf '\nGO\n'; } | docker exec -i -e SQLCMDPASSWORD="$reader_password" "$name" "$client" -S 127.0.0.1 -U drvo_casher_metadata_reader -d last132 -C -b -h -1 -y 0 -w 65535 -x)"
+  state="$({ cat "$root/casher_plan_metadata_state.sql"; printf '\nGO\n'; } | docker exec -i -e SQLCMDPASSWORD="$reader_password" "$name" "$client" -S 127.0.0.1 -U drvo_casher_metadata_reader -d last132 -C -b -h -1 -y 32767 -w 65535 -x)"
   digest="$(PYTHONPATH="$root" python3 -B -c 'import json,sys;from casher_metadata_provision_operator import plan_digest;print(plan_digest(json.loads("".join(sys.stdin.read().splitlines())),sys.argv[1],sys.argv[2]))' "$sha" "$manifest" <<< "$state")"
   cat > "$stage/parity.ts" <<'TS'
 import sql from 'mssql';

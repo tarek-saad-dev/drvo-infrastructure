@@ -88,6 +88,8 @@ SQL
 admin last132 <<'SQL'
 CREATE TABLE dbo.items(id int PRIMARY KEY, label nvarchar(20));
 INSERT dbo.items VALUES(1,N'fixture');
+CREATE TABLE dbo.DrvoSchemaMigration(MigrationId int PRIMARY KEY, MigrationKey nvarchar(64), Checksum char(64), ApprovalRef nvarchar(256), AppCommitSha char(40));
+INSERT dbo.DrvoSchemaMigration VALUES(1,N'fixture-old',REPLICATE('a',64),N'private fixture approval',REPLICATE('b',40));
 CREATE TABLE dbo.TblEmpLedgerEntry (ID int PRIMARY KEY, EmpID int, BranchID int, EntryDate date, EntryDirection nvarchar(20), EntryReason nvarchar(20) NOT NULL, Amount decimal(12,2), PayrollMonth nvarchar(7), RefType nvarchar(20), RefID int, CashMoveID int, AttendanceID int, Notes nvarchar(100), IsVoided bit NOT NULL, CreatedByUserID int, CreatedAt datetime2, CONSTRAINT CK_TblEmpLedgerEntry_EntryReason CHECK(EntryReason IN(N'advance',N'payout')));
 SET QUOTED_IDENTIFIER ON;SET ANSI_NULLS ON;SET ANSI_PADDING ON;SET ANSI_WARNINGS ON;SET CONCAT_NULL_YIELDS_NULL ON;SET ARITHABORT ON;SET NUMERIC_ROUNDABORT OFF;
 CREATE UNIQUE INDEX UX_TblEmpLedgerEntry_ActiveRefReason ON dbo.TblEmpLedgerEntry(RefType,RefID,EntryReason) WHERE IsVoided=0 AND RefType IS NOT NULL AND RefID IS NOT NULL;
@@ -100,7 +102,8 @@ reader() { sql drvo_casher_metadata_reader "$reader_password" last132; }
 guard="$(dirname -- "${BASH_SOURCE[0]}")/casher_plan_metadata_guard.sql"
 reader <<< "SELECT permission_name FROM sys.fn_my_permissions(NULL,'DATABASE') ORDER BY permission_name; SELECT permission_name FROM sys.fn_my_permissions(NULL,'SERVER') ORDER BY permission_name;"
 [[ "$(reader < "$guard")" == CASHER_METADATA_READER_VERIFIED ]]
-for query in "SELECT * FROM dbo.items;" "UPDATE dbo.items SET label=N'wrong';" "INSERT dbo.items VALUES(2,N'bad');" "DELETE dbo.items;" "ALTER TABLE dbo.items ADD bad int;" "CREATE TABLE dbo.bad(id int);" "BACKUP DATABASE last132 TO DISK='/var/opt/mssql/data/bad.bak';" "USE unrelated_fixture;"; do
+[[ "$(reader <<< "SELECT COUNT(MigrationId) FROM dbo.DrvoSchemaMigration WHERE MigrationId=1 AND MigrationKey=N'fixture-old';")" == 1 ]] 
+for query in "SELECT ApprovalRef FROM dbo.DrvoSchemaMigration;" "SELECT AppCommitSha FROM dbo.DrvoSchemaMigration;" "SELECT * FROM dbo.DrvoSchemaMigration;" "UPDATE dbo.DrvoSchemaMigration SET Checksum=N'bad';" "SELECT * FROM dbo.items;" "UPDATE dbo.items SET label=N'wrong';" "INSERT dbo.items VALUES(2,N'bad');" "DELETE dbo.items;" "ALTER TABLE dbo.items ADD bad int;" "CREATE TABLE dbo.bad(id int);" "BACKUP DATABASE last132 TO DISK='/var/opt/mssql/data/bad.bak';" "USE unrelated_fixture;"; do
  if reader <<< "$query" >/dev/null 2>&1; then echo 'DENIAL_FAILED';exit 1;fi
 done
 echo 'METADATA_EFFECTIVE_GRANT_AND_DENIAL=PASS'

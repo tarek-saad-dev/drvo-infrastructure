@@ -35,9 +35,20 @@ class Contract(unittest.TestCase):
    subprocess.run(['bash','-n'],input='\n'.join(lines)+'\n',text=True,check=True)
   source=(root/'tools/casher_metadata_provision_operator.py').read_text().replace('GUARD_SQL=None','GUARD_SQL='+repr((root/'tools/casher_plan_metadata_guard.sql').read_text())).replace('STATE_SQL=None','STATE_SQL='+repr((root/'tools/casher_plan_metadata_state.sql').read_text()))
   compile(source,'fixture_metadata_operator','exec')
+ def test_registry_exact_pending_and_aliases(self):
+  import hashlib,json
+  entries=[dict(migrationId=1,migrationKey='old',checksum='a'*64),dict(migrationId=53,migrationKey='casher-accounting-additive-v1',checksum='b'*64)]
+  digest=hashlib.sha256(json.dumps(entries,separators=(',',':')).encode()).hexdigest()
+  doc=dict(sourceSha='c'*40,manifest=entries,legacyChecksums={'old':['d'*64]})
+  rows=[dict(MigrationId=1,MigrationKey='old',Checksum='d'*64)]
+  proof=p.registry_evidence(doc,'c'*40,digest,rows)
+  self.assertEqual(proof['pendingMigrationId'],53)
+  for bad in [[],[dict(MigrationId=2,MigrationKey='old',Checksum='d'*64)],[dict(MigrationId=1,MigrationKey='old',Checksum='f'*64)]]:
+   with self.assertRaises(ValueError):p.registry_evidence(doc,'c'*40,digest,bad)
  def test_generated_provision_sql_fixed_principal(self):
   sql=p.provisioning_sql('Casher!Aa9'+'a'*48)
   self.assertIn('GRANT VIEW DEFINITION TO [drvo_casher_metadata_reader]',sql)
-  self.assertNotIn('GRANT SELECT',sql)
+  self.assertIn('GRANT SELECT ON OBJECT::[dbo].[DrvoSchemaMigration] ([MigrationId],[MigrationKey],[Checksum])',sql)
+  self.assertEqual(sql.count('GRANT SELECT'),1)
   with self.assertRaises(ValueError):p.provisioning_sql("bad';DROP")
 if __name__=='__main__':unittest.main()

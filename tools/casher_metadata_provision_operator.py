@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fixed private metadata principal/PLAN operation. No candidate code, no business SQL."""
-import datetime,fcntl,hashlib,json,os,re,secrets,stat,subprocess,sys
+import base64,datetime,fcntl,hashlib,json,os,re,secrets,stat,subprocess,sys
 from pathlib import Path
 ROOT=Path('/etc/drvo-query-reader')
 PLAN_ROOT=Path('/var/lib/drvo-casher-recovery')
@@ -21,7 +21,7 @@ def protected(p,mode,directory=False):
  if s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=mode or not (stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode)):fail('unsafe credential path')
 def query(login,password,db,statement,jsonmode=False):
  cmd=['/opt/mssql-tools18/bin/sqlcmd','-S','127.0.0.1,1433','-U',login,'-d',db,'-C','-b','-l','5','-t','20','-h','-1','-x','-r','1']
- cmd+=['-y','0','-w','65535'] if jsonmode else ['-W']
+ cmd+=['-y','32767','-w','65535'] if jsonmode else ['-W']
  r=subprocess.run(cmd,input='SET NOCOUNT ON;\n'+statement+'\nGO\n',text=True,capture_output=True,timeout=30,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','SQLCMDPASSWORD':password})
  if r.returncode:fail('fixed metadata SQL failed')
  return ''.join(r.stdout.splitlines()).strip() if jsonmode else r.stdout.strip()
@@ -39,6 +39,7 @@ def provisioning_sql(password):
  CREATE USER [drvo_casher_metadata_reader] FOR LOGIN [drvo_casher_metadata_reader];
  GRANT CONNECT TO [drvo_casher_metadata_reader];
  GRANT VIEW DEFINITION TO [drvo_casher_metadata_reader];
+ GRANT SELECT ON OBJECT::[dbo].[DrvoSchemaMigration] ([MigrationId],[MigrationKey],[Checksum]) TO [drvo_casher_metadata_reader];
  COMMIT TRANSACTION;
  SELECT N'CASHER_METADATA_PROVISIONED';"""
 def assert_absent(p):
@@ -80,12 +81,31 @@ def plan_digest(state,source,manifest):
  if not any({'RefType','RefID','EntryReason'}<=s for s in groups.values()):fail('baseline index mismatch')
  body=dict(key='casher-accounting-additive-v1',database=DB,sourceSha=source,manifestDigest=manifest,state=state,status='ready-to-apply')
  return hashlib.sha256(json.dumps(body,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
-def plan(infra,source,manifest,approval):
+def registry_evidence(document,source,registry_digest,rows):
+ if not sha(registry_digest,64) or not isinstance(document,dict) or document.get('sourceSha')!=source:fail('registry manifest source mismatch')
+ entries=document['manifest'];legacy=document.get('legacyChecksums',{})
+ if hashlib.sha256(json.dumps(entries,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()!=registry_digest:fail('registry manifest digest mismatch')
+ byid={e['migrationId']:e for e in entries};bykey={e['migrationKey']:e for e in entries}
+ if len(entries)!=len(byid) or len(entries)!=len(bykey) or list(byid)!=sorted(byid):fail('invalid candidate registry manifest')
+ if any(key not in bykey or not isinstance(values,list) or not all(sha(value,64) for value in values) for key,values in legacy.items()):fail('invalid legacy checksum proof')
+ seen=set()
+ for row in rows:
+  entry=byid.get(row['MigrationId'])
+  if not entry or entry['migrationKey']!=row['MigrationKey'] or row['MigrationKey'] in seen or row['Checksum'] not in [entry['checksum'],*legacy.get(row['MigrationKey'],[])]:fail('applied registry identity or checksum mismatch')
+  seen.add(row['MigrationKey'])
+ pending=[e for e in entries if e['migrationKey'] not in seen]
+ if len(pending)!=1 or pending[0]['migrationId']!=53 or pending[0]['migrationKey']!='casher-accounting-additive-v1':fail('unexpected pending migration list')
+ return dict(registryManifestDigest=registry_digest,pendingMigrationId=53,pendingMigrationKey='casher-accounting-additive-v1',registeredRowsDigest=hashlib.sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest())
+def plan(infra,source,manifest,approval,registry_digest,registry_encoded):
  if not sha(infra,40) or not ref(approval):fail('invalid PLAN approval')
  protected(ACTIVE,0o600);password=ACTIVE.read_text().strip();reader(password)
  state=json.loads(query(LOGIN,password,DB,STATE_SQL,True))
  digest=plan_digest(state,source,manifest)
- result=dict(status='ready-to-apply',database=DB,infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=digest,planApprovalRef=approval,verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+ if len(registry_encoded)>100000:fail('registry manifest too large')
+ document=json.loads(base64.b64decode(registry_encoded,validate=True))
+ rows=json.loads(query(LOGIN,password,DB,'SELECT MigrationId,MigrationKey,Checksum FROM dbo.DrvoSchemaMigration ORDER BY MigrationId FOR JSON PATH,INCLUDE_NULL_VALUES;',True))
+ registry=registry_evidence(document,source,registry_digest,rows)
+ result=dict(status='ready-to-apply',database=DB,infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=digest,planApprovalRef=approval,verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**registry)
  if not PLAN_ROOT.exists() and not PLAN_ROOT.is_symlink():PLAN_ROOT.mkdir(mode=0o700)
  protected(PLAN_ROOT,0o700,True)
  receipt=PLAN_ROOT/('plan-'+source+'-'+manifest+'-'+digest+'.json')
@@ -109,7 +129,7 @@ def main():
    provision(sys.stdin.readline().rstrip('\n'),sys.stdin.readline().rstrip('\n'));print('CASHER_METADATA_PROVISION_VERIFIED')
   elif op=='reconcile' and len(sys.argv)==3 and ref(sys.argv[2]):
    promote();print('CASHER_METADATA_RECONCILED')
-  elif op=='plan' and len(sys.argv)==6:plan(*sys.argv[2:])
+  elif op=='plan' and len(sys.argv)==8:plan(*sys.argv[2:])
   else:fail('invalid fixed operation')
  finally:os.close(fd)
 if __name__=='__main__':

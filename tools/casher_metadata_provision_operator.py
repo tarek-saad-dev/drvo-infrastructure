@@ -21,7 +21,7 @@ def protected(p,mode,directory=False):
  if s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=mode or not (stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode)):fail('unsafe credential path')
 def query(login,password,db,statement,jsonmode=False):
  cmd=['/opt/mssql-tools18/bin/sqlcmd','-S','127.0.0.1,1433','-U',login,'-d',db,'-C','-b','-l','5','-t','20','-h','-1','-x','-r','1']
- cmd+=['-y','32767','-w','65535'] if jsonmode else ['-W']
+ cmd+=['-y','8000','-w','65535'] if jsonmode else ['-W']
  r=subprocess.run(cmd,input='SET NOCOUNT ON;\n'+statement+'\nGO\n',text=True,capture_output=True,timeout=30,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','SQLCMDPASSWORD':password})
  if r.returncode:fail('fixed metadata SQL failed')
  return ''.join(r.stdout.splitlines()).strip() if jsonmode else r.stdout.strip()

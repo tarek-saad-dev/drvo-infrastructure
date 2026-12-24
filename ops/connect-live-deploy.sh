@@ -83,6 +83,7 @@ chmod 0600 "$stage/release/route.py"
 chown -R "$user:$user" "$stage/release/instinct-bridge"
 timeout 180s runuser -u "$user" -- env HOME="$stage" npm --prefix "$stage/release/instinct-bridge" ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null
 chown -R root:root "$stage/release"
+chmod -R a+rX "$stage/release/instinct-bridge/node_modules"
 chmod 0600 "$stage/release/route.py"
 
 runuser -u "$user" -- "$nodebin" --check "$stage/release/connect-saas/live-server.cjs"

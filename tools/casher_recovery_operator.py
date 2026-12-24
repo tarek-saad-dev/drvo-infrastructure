@@ -3,7 +3,7 @@
 Only the fixed last132 target. No CLI SQL, paths, host, image, or credentials."""
 import datetime,hashlib,json,os,re,secrets,shutil,stat,subprocess,sys,tempfile,time,uuid
 from pathlib import Path
-IMAGE='mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff'
+IMAGE='mcr.microsoft.com/mssql/server:2025-latest'
 CLIENT='/opt/mssql-tools18/bin/sqlcmd'
 RECOVERY_DB='casher_accounting_recovery'
 BACKUP_CONTAINER='/var/opt/mssql/data/casher-restore.bak'

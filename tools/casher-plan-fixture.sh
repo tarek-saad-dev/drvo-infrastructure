@@ -37,7 +37,7 @@ trap cleanup EXIT
 # Pin the exact image from the first run; use a supported LTS runner.
 docker run --detach --name "$name" --network none --memory 4g --cpus 2 \
   -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_MEMORY_LIMIT_MB=2048 \
-  -e MSSQL_SA_PASSWORD="$password" mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff >/dev/null
+  -e MSSQL_SA_PASSWORD="$password" mcr.microsoft.com/mssql/server:2025-latest >/dev/null
 created=true
 client=''
 for candidate in /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd; do

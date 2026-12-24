@@ -20,4 +20,8 @@ jobs:
           persist-credentials: false
       - run: python3 -B -m unittest discover -s tools -p test_casher_plan_operator.py
       - run: python3 -B -m unittest discover -s tools -p test_casher_recovery_operator.py
+      - name: Discover SQL Server 2025 official image digest (disposable only)
+        run: |
+          docker pull mcr.microsoft.com/mssql/server:2025-latest
+          docker image inspect --format '{{index .RepoDigests 0}}' mcr.microsoft.com/mssql/server:2025-latest
       - run: bash -n tools/casher-plan-fixture.sh && bash tools/casher-plan-fixture.sh

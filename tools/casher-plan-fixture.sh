@@ -138,13 +138,14 @@ print('ACTUAL_SQL17_TYPED_RECOVERY_METADATA_AND_FALLBACK_PROOF=PASS')
 PY
 # Disposable SQL instance: verify its real service PID/UID/GID and private child visibility.
 fixture_pid="$(admin master <<< "SELECT CONVERT(int,SERVERPROPERTY('ProcessID'));")"
+printf "FIXTURE_SQL_PROCESS_ID=%s\n" "$fixture_pid"
 [[ "$fixture_pid" =~ ^[0-9]+$ ]]
 docker exec -u 0 "$name" sh -eu -c '
- pid="$1"; test "$(cat /proc/$pid/comm)" = sqlservr
+ pid="$1"; echo "FIXTURE_PROCESS_COMM=$(cat /proc/$pid/comm)"; test "$(cat /proc/$pid/comm)" = sqlservr
  set -- $(grep "^Uid:" /proc/$pid/status); uid="$3"; set -- $(grep "^Gid:" /proc/$pid/status); gid="$3"
- test "$uid" != 0
+ echo "FIXTURE_PROCESS_UID=$uid GID=$gid"; test "$uid" != 0
  parent=/var/opt/mssql/backup; child="$parent/drvo-casher-private"; before=$(stat -c %a "$parent")
- test ! -e "$child"; mkdir -m 700 "$child"; chown "$uid:$gid" "$child"
+ echo "FIXTURE_PARENT_MODE=$before"; test ! -e "$child"; mkdir -m 700 "$child"; chown "$uid:$gid" "$child"
  test "$(stat -c %a:%u:%g "$child")" = "700:$uid:$gid"
  test "$(stat -c %a "$parent")" = "$before"
 ' sh "$fixture_pid"

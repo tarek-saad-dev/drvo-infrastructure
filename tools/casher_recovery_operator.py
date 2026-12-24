@@ -193,16 +193,42 @@ def source_metadata(q,diagnostic=False,used_q=None):
  return major,folder,size
 def sql_service_identity(q,folder):
  stage('SQL_SERVICE_IDENTITY')
- pid=typed_uint(q("SELECT CONVERT(int,SERVERPROPERTY('ProcessID'));"))
- proc=Path('/proc')/str(pid)
- if (proc/'comm').read_text().strip()!='sqlservr' or (proc/'exe').resolve().name!='sqlservr':fail('service process identity unavailable')
- status=(proc/'status').read_text()
- uid=re.search(r'^Uid:\s+\d+\s+(\d+)\s+\d+\s+\d+$',status,re.M)
- gid=re.search(r'^Gid:\s+\d+\s+(\d+)\s+\d+\s+\d+$',status,re.M)
- if not uid or not gid or int(uid[1])==0:fail('SQL service identity unavailable')
- native=(proc/'root'/str(folder).lstrip('/')).stat();host=folder.stat()
- if (native.st_dev,native.st_ino)!=(host.st_dev,host.st_ino):fail('SQL service native filesystem differs')
- return int(uid[1]),int(gid[1])
+ # SQL Server's ProcessID property can be virtual on Linux. Bind the exact
+ # local SQL endpoint to the native listening socket owner instead.
+ if q("SELECT CASE WHEN DB_NAME()=N'master' AND DB_ID(N'last132') IS NOT NULL AND CONVERT(int,SERVERPROPERTY('ProductMajorVersion'))=17 THEN 1 ELSE 0 END;")!='1':fail('SQL identity mismatch')
+ inodes=set()
+ for table in (Path('/proc/net/tcp'),Path('/proc/net/tcp6')):
+  for line in table.read_text().splitlines()[1:]:
+   fields=line.split()
+   if len(fields)<10:fail('unexpected listener metadata')
+   address,port=fields[1].split(':')
+   if port=='0599' and fields[3]=='0A' and address in ('00000000','0100007F','00000000000000000000000000000000','0000000000000000FFFF00000100007F'):
+    inodes.add(fields[9])
+ if not inodes:fail('fixed SQL listener unavailable')
+ verified=set();identities=set()
+ for proc in Path('/proc').iterdir():
+  if not proc.name.isdigit():continue
+  try:
+   if (proc/'comm').read_text().strip()!='sqlservr':continue
+   if (proc/'exe').resolve().name!='sqlservr':continue
+   owned=set()
+   for fd in (proc/'fd').iterdir():
+    try:
+     match=re.fullmatch(r'socket:\[(\d+)\]',os.readlink(fd))
+     if match and match[1] in inodes:owned.add(match[1])
+    except FileNotFoundError:continue
+   if not owned:continue
+   status=(proc/'status').read_text()
+   uid=re.search(r'^Uid:\s+\d+\s+(\d+)\s+\d+\s+\d+$',status,re.M)
+   gid=re.search(r'^Gid:\s+\d+\s+(\d+)\s+\d+\s+\d+$',status,re.M)
+   if not uid or not gid or int(uid[1])==0:fail('SQL service identity unavailable')
+   native=(proc/'root'/str(folder).lstrip('/')).stat();host=folder.stat()
+   if (native.st_dev,native.st_ino)!=(host.st_dev,host.st_ino):fail('SQL service native filesystem differs')
+   verified.update(owned);identities.add((int(uid[1]),int(gid[1])))
+  except FileNotFoundError:continue
+  except PermissionError:continue
+ if verified!=inodes or len(identities)!=1:fail('fixed SQL listener owner unverified')
+ return next(iter(identities))
 def private_storage(folder,uid,gid,create=False):
  stage('BACKUP_PARENT_SAFETY')
  st=folder.lstat()

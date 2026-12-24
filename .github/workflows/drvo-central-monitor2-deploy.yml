@@ -1,0 +1,118 @@
+name: DRVO central monitor v2 release
+on:
+  pull_request:
+    paths:
+      - 'ops/drvo-central-monitor2-deploy.sh'
+      - '.github/workflows/drvo-central-monitor2-deploy.yml'
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash -n ops/drvo-central-monitor2-deploy.sh
+      - name: Verify narrow scope and pinned release
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          script = Path('ops/drvo-central-monitor2-deploy.sh').read_text()
+          for required in ('/opt/drvo', 'drvo-central.service', 'flock -n 9', 'node --check "$stage/central/server.mjs"',
+                           'node --test tests/central', 'CENTRAL_ROLLBACK_VERIFIED', 'CENTRAL_RELEASE_COMPLETE=',
+                           'CENTRAL_PUBLIC_FRONT_DOOR=PASS', 'CENTRAL_UNAUTHENTICATED_READ_DENIED=PASS',
+                           'CENTRAL_OPEN_PAGE=PASS', 'CENTRAL_OPEN_LIST=PASS', 'CENTRAL_INSTINCT_PUSH_DENIED=PASS',
+                           'CENTRAL_INSTINCT_REFRESH=PASS', 'CENTRAL_INSTINCT_TALLY=PASS', 'CENTRAL_INSTINCT_NO_RING=PASS'):
+              assert required in script, required
+          for forbidden in ('useradd', 'userdel', 'visudo', 'sudoers', '/etc/ssh', 'iptables', 'ufw', 'nginx',
+                            'sqlcmd', 'mysql', 'dropdb', 'rm -rf /', 'git reset --hard', 'git push'):
+              assert forbidden not in script, forbidden
+          assert re.search(r'^old=[a-f0-9]{40}$', script, re.M), 'old release pin'
+          assert re.search(r'^sha=[a-f0-9]{40}$', script, re.M), 'new release pin'
+          print('CENTRAL_RELEASE_SCRIPT_VALIDATION=PASS')
+          PY
+  deploy:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event_name == 'issue_comment' &&
+      github.event.issue.number == 35 &&
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo central monitor2 deploy'
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Switch the reviewed central release
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          bash -n ops/drvo-central-monitor2-deploy.sh
+          remote=$(cat ops/drvo-central-monitor2-deploy.sh)
+          timeout 600 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=25 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"
+      - name: Verify the public front door from outside
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if body=$(curl -4fsS --max-time 15 https://agents.drvotech.com/) && grep -q 'كل شغل DRVO' <<< "$body"; then
+              echo CENTRAL_PUBLIC_FRONT_DOOR_EXTERNAL=PASS
+              exit 0
+            fi
+            sleep 5
+          done
+          echo CENTRAL_PUBLIC_FRONT_DOOR_EXTERNAL=FAIL
+          exit 1
+      - name: Verify private data stays behind authentication
+        shell: bash
+        run: |
+          for path in '/' '/?section=overview' '/?section=instinct' '/?view=projects' '/?section=development'; do
+            code=$(curl -4sS -o /dev/null -w '%{http_code}' --max-time 10 "https://agents.drvotech.com$path")
+            echo "CENTRAL_EXTERNAL_${path}=${code}"
+            if [[ "$code" != 200 ]]; then echo CENTRAL_EXTERNAL_PAGE_OPEN=FAIL; exit 1; fi
+          done
+          code=$(curl -4sS -o /dev/null -w '%{http_code}' --max-time 10 https://agents.drvotech.com/v1/device)
+          if [[ "$code" != 401 ]]; then echo CENTRAL_EXTERNAL_DEVICE_DENIED=FAIL; exit 1; fi
+          code=$(curl -4sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'content-type: application/json' --data '{"generated_at":"2026-01-01T00:00:00Z"}' https://agents.drvotech.com/)
+          if [[ "$code" != 401 ]]; then echo CENTRAL_EXTERNAL_PUSH_DENIED=FAIL; exit 1; fi
+          echo CENTRAL_EXTERNAL_PAGE_OPEN=PASS
+          body=$(curl -4fsS --max-time 15 https://agents.drvotech.com/)
+          if grep -q 'ops\.cutsaloon\.com' <<< "$body"; then echo CENTRAL_EXTERNAL_PRIVATE_DATA=FAIL; exit 1; fi
+          if grep -q 'شغل انستكنت' <<< "$body"; then echo CENTRAL_EXTERNAL_INSTINCT_LEAK=FAIL; exit 1; fi
+          echo CENTRAL_EXTERNAL_NO_PRIVATE_DATA=PASS

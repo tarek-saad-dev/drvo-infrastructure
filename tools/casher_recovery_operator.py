@@ -111,25 +111,7 @@ def production(approval):
  run(['docker','image','inspect',IMAGE])
  docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
  capacity(docker_root,size*2+1024**3)
- mem=re.search(r'^MemAvailable:\s+(\d+) kB
- if path.exists() or path.is_symlink():fail('backup path collision')
- q(fixed_backup_sql(path))
- if not path.is_file() or path.is_symlink() or not path.stat().st_size:fail('backup inaccessible on native host')
- # Preserve original backup; restrict access to its owner. Never remove it.
- os.chmod(path,0o600);sha=digest(path)
- proof=restore_isolated(path,major,sha)
- receipt=dict(scope='production-recovery',sourceDatabase='last132',backupId=path.name,backupSha256=sha,approvalRef=approval,verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**proof)
- out=ROOT/(path.stem+'.receipt.json')
- with out.open('x') as f:
-  os.chmod(out,0o600);json.dump(receipt,f,sort_keys=True);f.flush();os.fsync(f.fileno())
- print(json.dumps(receipt,sort_keys=True))
-if __name__=='__main__':
- try:
-  if len(sys.argv)!=2:fail('one approved recovery reference required')
-  production(sys.argv[1])
- except Exception:
-  print('CASHER_RECOVERY_NOT_VERIFIED',file=sys.stderr);sys.exit(1)
-,Path('/proc/meminfo').read_text(),re.M)
+ mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
  if not mem or int(mem[1])<4*1024**2:fail('insufficient isolated recovery memory')
  path=folder/('casher-accounting-'+uuid.uuid4().hex+'.bak')
  if path.exists() or path.is_symlink():fail('backup path collision')

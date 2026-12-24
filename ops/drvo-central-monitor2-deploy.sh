@@ -21,7 +21,7 @@ root=/opt/drvo
 service=drvo-central.service
 env_file=/etc/drvo/central.env
 old=76d26b13fdfc6395c5f2c4910338887ba8437367
-sha=76d26b13fdfc6395c5f2c4910338887ba8437367
+sha=b8956526a51946f277ff578ebe7dd1770c54c596
 
 exec 9>/run/lock/drvo-central-release.lock
 flock -n 9 || { echo CENTRAL_RELEASE_LOCK_BUSY; exit 1; }

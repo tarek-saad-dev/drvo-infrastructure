@@ -110,14 +110,14 @@ function createApp({db,origin='http://127.0.0.1:18442',secure=true,basePath='',p
   const pathname=req.url.split('?',1)[0];
   if(basePath&&!pathname.startsWith(basePath+'/'))return page(res,404,'<p>غير متاح.</p>');
   const route=pathname.slice(basePath.length), value=cookieValue(req,'drvo_connect'), a=db.auth(value);
+  const opaqueOrigin=basePath&&(req.headers.origin===undefined||req.headers.origin==='null')&&[undefined,'same-origin','none'].includes(req.headers['sec-fetch-site']);
+  const validOrigin=req.headers.origin===origin||opaqueOrigin;
   if(route.startsWith('/_pair_')){
-   if(!a||(req.method!=='GET'&&(req.method!=='POST'||req.headers.origin!==origin)))return page(res,403,'<p>غير مصرح.</p>');
+   if(!a||(req.method!=='GET'&&(req.method!=='POST'||!validOrigin)))return page(res,403,'<p>غير مصرح.</p>');
    if(pairing?.handle(req,res,a.tenant_id))return;return page(res,404,'<p>غير متاح.</p>');
   }
   if(req.method==='GET'){if(route==='/')return a?dashboard(res,a):authPage(res);if(route==='/register')return a?redirect(res,'/'):authPage(res,true);return page(res,404,'<p>غير متاح.</p>')}
   const authRoute=route==='/login'||route==='/register';
-  const opaqueOrigin=basePath&&(req.headers.origin===undefined||req.headers.origin==='null')&&[undefined,'same-origin','none'].includes(req.headers['sec-fetch-site']);
-  const validOrigin=req.headers.origin===origin||opaqueOrigin;
   if(req.method!=='POST'||!validOrigin||!(req.headers['content-type']||'').startsWith('application/x-www-form-urlencoded')){
    if(authRoute&&req.method==='POST')return authPage(res,route==='/register',403,'تعذر التحقق من الطلب. افتح الصفحة من جديد وأعد المحاولة.');
    return page(res,403,'<p>طلب غير صالح. افتح الصفحة من جديد وأعد المحاولة.</p>');

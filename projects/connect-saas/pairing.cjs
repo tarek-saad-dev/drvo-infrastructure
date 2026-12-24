@@ -103,6 +103,7 @@ function createPairingManager({db,stateRoot,providerAuthorized=()=>false,portalF
       const next={...headers};
       if(typeof next.Location==='string'&&next.Location.startsWith(p))next.Location=basePath+next.Location;
       if(typeof next['Set-Cookie']==='string')next['Set-Cookie']=next['Set-Cookie'].replace('Path='+p,'Path='+basePath+p);
+      if(next['Referrer-Policy']==='no-referrer')next['Referrer-Policy']='same-origin';
       return origHead(code,next);
      }
      return origHead(code,headers);

@@ -1,0 +1,35 @@
+name: Casher PLAN operator disposable checks
+on:
+  pull_request:
+    paths:
+      - 'tools/casher_plan_*'
+      - 'tools/casher_metadata_*'
+      - 'tools/test_casher_metadata_operator.py'
+      - 'tools/casher-plan-parity-fixture.sh'
+      - '.github/workflows/casher-metadata-operator.yml'
+      - 'tools/casher_recovery_*'
+      - 'tools/test_casher_recovery_operator.py'
+      - 'tools/test_casher_recovery_workflow.py'
+      - '.github/workflows/casher-recovery-operator.yml'
+      - 'tools/test_casher_plan_operator.py'
+      - 'tools/casher-plan-fixture.sh'
+      - '.github/workflows/casher-plan-fixture.yml'
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools -p test_casher_plan_operator.py
+      - run: python3 -B -m unittest discover -s tools -p test_casher_recovery_operator.py
+      - run: python3 -B -m unittest discover -s tools -p test_casher_recovery_workflow.py
+      - run: python3 -B -m unittest discover -s tools -p test_casher_metadata_operator.py
+      - name: Pull pinned SQL Server 2025 image (disposable only)
+        run: |
+          docker pull mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
+          docker image inspect --format '{{index .RepoDigests 0}}' mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
+      - run: bash -n tools/casher-plan-fixture.sh && bash tools/casher-plan-fixture.sh

@@ -1,0 +1,98 @@
+name: Casher owner-approved recovery operator
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [prepare, recovery]
+        required: true
+      approved_infra_sha:
+        type: string
+        required: true
+      approval:
+        type: string
+        required: true
+      approval_ref:
+        type: string
+        required: true
+      candidate_sha:
+        type: string
+        required: false
+      accounting_manifest_digest:
+        type: string
+        required: false
+      accounting_plan_digest:
+        type: string
+        required: false
+      plan_approval_ref:
+        type: string
+        required: false
+      registry_manifest_digest:
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  operation:
+    if: github.repository == 'tarek-saad-dev/drvo-infrastructure' && github.ref == 'refs/heads/main' && github.actor == 'tarek-saad-dev' && github.triggering_actor == 'tarek-saad-dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fixed reviewed recovery operation
+        shell: bash
+        env:
+          OPERATION: ${{ inputs.operation }}
+          APPROVED_SHA: ${{ inputs.approved_infra_sha }}
+          APPROVAL: ${{ inputs.approval }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          ACCOUNTING_MANIFEST_DIGEST: ${{ inputs.accounting_manifest_digest }}
+          ACCOUNTING_PLAN_DIGEST: ${{ inputs.accounting_plan_digest }}
+          PLAN_APPROVAL_REF: ${{ inputs.plan_approval_ref }}
+          REGISTRY_MANIFEST_DIGEST: ${{ inputs.registry_manifest_digest }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          DBA_LOGIN: ${{ inputs.operation == 'recovery' && secrets.SQL_SERVER_USER || '' }}
+          DBA_PASSWORD: ${{ inputs.operation == 'recovery' && secrets.SQL_SERVER_PASSWORD || '' }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          umask 077
+          [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ && "$APPROVED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-parse HEAD)" == "$APPROVED_SHA" && -z "$(git status --porcelain --untracked-files=all)" ]]
+          [[ "$APPROVAL_REF" =~ ^[A-Za-z0-9_.:/-]{8,180}$ ]]
+          case "$OPERATION" in
+            prepare)
+              [[ "$APPROVAL" == 'APPROVE CASHER RECOVERY PREPARE' ]]
+              [[ -z "$DBA_LOGIN" && -z "$DBA_PASSWORD" && -z "$CANDIDATE_SHA$ACCOUNTING_MANIFEST_DIGEST$ACCOUNTING_PLAN_DIGEST$PLAN_APPROVAL_REF$REGISTRY_MANIFEST_DIGEST" ]]
+              extra_args=''
+              ;;
+            recovery)
+              [[ "$APPROVAL" == 'APPROVE CASHER LAST132 BACKUP AND ISOLATED RESTORE' ]]
+              [[ "$DBA_LOGIN" =~ ^[A-Za-z0-9_.-]{1,128}$ && -n "$DBA_PASSWORD" ]]
+              [[ "$DBA_PASSWORD" != *$'\n'* && "$DBA_PASSWORD" != *$'\r'* ]]
+              [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$ACCOUNTING_MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ && "$ACCOUNTING_PLAN_DIGEST" =~ ^[0-9a-f]{64}$ && "$PLAN_APPROVAL_REF" =~ ^[A-Za-z0-9_.:/-]{8,180}$ && "$REGISTRY_MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+              extra_args="$APPROVED_SHA $CANDIDATE_SHA $ACCOUNTING_MANIFEST_DIGEST $ACCOUNTING_PLAN_DIGEST $PLAN_APPROVAL_REF $REGISTRY_MANIFEST_DIGEST"
+              ;;
+            *) exit 64 ;;
+          esac
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          # Only the fixed reviewed main-branch program; no caller-supplied command/SQL.
+          encoded=$(base64 -w0 tools/casher_recovery_operator.py)
+          [[ "$encoded" =~ ^[A-Za-z0-9+/=]+$ ]]
+          remote="python3 -B -c 'import base64;exec(compile(base64.b64decode(\"$encoded\"),\"approved-casher-recovery\",\"exec\"))' $OPERATION $APPROVAL_REF $extra_args"
+          printf '%s\n%s\n' "$DBA_LOGIN" "$DBA_PASSWORD" | timeout 1800s ssh -T -i "$tmp/key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" root@"$VPS_HOST" "$remote"

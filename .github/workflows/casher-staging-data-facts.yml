@@ -1,0 +1,157 @@
+name: Casher staging data facts
+on:
+  issue_comment:
+    types: [created]
+  pull_request:
+    paths: ['.github/workflows/casher-staging-data-facts.yml']
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate fixed read-only script without server access
+        shell: bash
+        run: |
+          python3 - <<'CHECK'
+          from pathlib import Path
+          import re
+          import subprocess
+          text = Path('.github/workflows/casher-staging-data-facts.yml').read_text()
+          verify = text.split('\n  verify:\n', 1)[1]
+          body = verify.split('\n        run: |\n', 1)[1]
+          script = '\n'.join(line[10:] for line in body.splitlines()) + '\n'
+          remote = script.split("remote=$(cat <<'REMOTE'\n", 1)[1].split('\nREMOTE\n', 1)[0] + '\n'
+          for code in (script, remote):
+              subprocess.run(['bash', '-n'], input=code, text=True, check=True)
+          assert "-d last132_agent" in remote
+          assert "DB_NAME() <> N'last132_agent'" in remote
+          assert 'sys.server_role_members' in remote
+          assert 'sys.database_role_members' in remote
+          assert 'sys.database_permissions' in remote
+          assert 'sys.partitions' in remote
+          assert 'drvo_agent' in remote
+          for forbidden in ('gh workflow run', 'systemctl restart', 'systemctl stop', 'git fetch', 'git push', 'rm -rf'):
+              assert forbidden not in remote
+          assert not re.search(r'\b(INSERT|UPDATE|DELETE|MERGE|ALTER|DROP|CREATE|TRUNCATE|GRANT|REVOKE|DENY|BACKUP|RESTORE)\b', remote, re.I)
+          assert "github.event.comment.body == 'drvo casher staging data facts'" in text
+          assert 'unset SQLCMDPASSWORD' in remote
+          print('Staging data facts syntax and read-only scope: PASS')
+          CHECK
+  verify:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'issue_comment' &&
+      github.event.issue.number == 35 &&
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo casher staging data facts'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    concurrency:
+      group: drvo-casher-staging-data-facts
+      cancel-in-progress: false
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Read staging volume, login privileges and app login identity
+        shell: bash
+        env:
+          SQL_SERVER_PASSWORD: ${{ secrets.SQL_SERVER_PASSWORD }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}" "${SQL_SERVER_PASSWORD:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$SQL_SERVER_PASSWORD" != *$'\n'* && "$SQL_SERVER_PASSWORD" != *$'\r'* ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          remote=$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          set +x
+          umask 077
+          IFS= read -r SQLCMDPASSWORD
+          test -n "$SQLCMDPASSWORD"
+          export SQLCMDPASSWORD
+          trap 'unset SQLCMDPASSWORD' EXIT
+          client=$(command -v sqlcmd || true)
+          if [[ -z "$client" ]]; then
+            for p in /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd; do
+              if [[ -x "$p" ]]; then client="$p"; break; fi
+            done
+          fi
+          test -n "$client"
+          run_sql() {
+            "$client" -S 127.0.0.1,1433 -U sa -d last132_agent -C -b -l 8 -t 20 -h -1 -W -Q "SET NOCOUNT ON; $1"
+          }
+          run_sql "IF DB_NAME() <> N'last132_agent' THROW 50001, 'Unexpected database', 1;
+          SELECT N'DB_SIZE_MB=' + CONVERT(varchar(20), SUM(size) * 8 / 1024) FROM sys.database_files;
+          SELECT N'USER_TABLE_COUNT=' + CONVERT(varchar(20), COUNT(*)) FROM sys.tables;
+          SELECT TOP (10) N'TOP_TABLE=' + t.name + ':' + CONVERT(varchar(20), SUM(p.rows))
+          FROM sys.tables t JOIN sys.partitions p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
+          GROUP BY t.name ORDER BY SUM(p.rows) DESC;
+          SELECT N'SERVER_ROLE=' + r.name FROM sys.server_role_members m
+          JOIN sys.server_principals r ON r.principal_id = m.role_principal_id
+          JOIN sys.server_principals u ON u.principal_id = m.member_principal_id
+          WHERE u.name = N'drvo_agent';
+          SELECT N'DB_ROLE=' + r.name FROM sys.database_role_members m
+          JOIN sys.database_principals r ON r.principal_id = m.role_principal_id
+          JOIN sys.database_principals u ON u.principal_id = m.member_principal_id
+          WHERE u.name = N'drvo_agent';
+          SELECT N'DB_PERMISSION=' + p.permission_name + ':' + p.state_desc FROM sys.database_permissions p
+          WHERE p.grantee_principal_id = DATABASE_PRINCIPAL_ID(N'drvo_agent');
+          SELECT N'DEDICATED_LOGIN=' + CASE WHEN EXISTS(SELECT 1 FROM sys.server_principals WHERE name = N'drvo_agent' AND type = 'S' AND is_disabled = 0) THEN N'enabled' WHEN EXISTS(SELECT 1 FROM sys.server_principals WHERE name = N'drvo_agent') THEN N'not_enabled_sql_login' ELSE N'absent' END;" || {
+            echo 'STAGING_DATA_FACTS_QUERY_FAILED'
+            exit 1
+          }
+          unset SQLCMDPASSWORD
+          if command -v python3 >/dev/null 2>&1 && systemctl show drvo-erp-staging.service -p MainPID >/dev/null 2>&1; then
+            pid=$(systemctl show drvo-erp-staging.service -p MainPID --value)
+            if [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then
+              python3 - "$pid" <<'PY'
+          import sys
+          from pathlib import Path
+          try:
+              env = dict(x.split(b'=', 1) for x in Path('/proc/' + sys.argv[1] + '/environ').read_bytes().split(b'\0') if b'=' in x)
+              login = [env.get(k) for k in (b'DB_USER', b'CLOUD_DB_USER', b'LOCAL_DB_USER', b'DB_USERNAME') if env.get(k)]
+              if not login:
+                  print('APP_DB_LOGIN=unverified')
+              elif all(v == b'drvo_agent' for v in login):
+                  print('APP_DB_LOGIN=dedicated')
+              elif all(v == b'sa' for v in login):
+                  print('APP_DB_LOGIN=system_admin')
+              else:
+                  print('APP_DB_LOGIN=other_named_login')
+          except (OSError, ValueError):
+              print('APP_DB_LOGIN=unverified')
+          PY
+            else
+              echo 'APP_DB_LOGIN=unavailable'
+            fi
+          else
+            echo 'APP_DB_LOGIN=unavailable'
+          fi
+          echo 'STAGING_DATA_FACTS_COMPLETE_NO_WRITES'
+          REMOTE
+          )
+          printf '%s\n' "$SQL_SERVER_PASSWORD" | ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"
+          unset SQL_SERVER_PASSWORD

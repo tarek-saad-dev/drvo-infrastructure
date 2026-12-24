@@ -35,7 +35,7 @@ cleanup() {
 }
 trap cleanup EXIT
 # Pin the exact image from the first run; use a supported LTS runner.
-docker run --detach --name "$name" --network none --memory 4g --cpus 2 \
+docker run --detach --name "$name" --network none --cap-add SYS_PTRACE --memory 4g --cpus 2 \
   -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_MEMORY_LIMIT_MB=2048 \
   -e MSSQL_SA_PASSWORD="$password" mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901 >/dev/null
 created=true
@@ -136,6 +136,35 @@ assert major==17 and size>0
 print('ACTUAL_SQL17_ALLOCATION_AND_USED_PAGE_DIAGNOSTIC=PASS')
 print('ACTUAL_SQL17_TYPED_RECOVERY_METADATA_AND_FALLBACK_PROOF=PASS')
 PY
+# Disposable SQL instance: verify its real service PID/UID/GID and private child visibility.
+docker exec -u 0 "$name" sh -eu -c '
+ inodes=$(cat /proc/net/tcp /proc/net/tcp6 | while read -r sl local remote state tx tr retr uid timeout inode rest; do case "$local:$state" in *:0599:0A) echo "$inode";; esac; done)
+ echo "FIXTURE_SQL_LISTENER_COUNT=$(printf '%s' "$inodes" | wc -w)"
+ test -n "$inodes"
+ match=""
+ for proc in /proc/[0-9]*; do
+  test -r "$proc/comm" || continue
+  test "$(cat "$proc/comm")" = sqlservr || continue
+  for fd in "$proc"/fd/*; do
+   link=$(readlink "$fd" || true)
+   for inode in $inodes; do
+    if [ "$link" = "socket:[$inode]" ]; then match="$proc"; fi
+   done
+  done
+ done
+ echo "FIXTURE_SQL_LISTENER_OWNER_FOUND=$([ -n "$match" ] && echo YES || echo NO)"
+ test -n "$match"
+ test "$(basename "$(readlink "$match/exe")")" = sqlservr
+ set -- $(grep "^Uid:" "$match/status"); uid="$3"; set -- $(grep "^Gid:" "$match/status"); gid="$3"
+ test "$uid" != 0
+ parent=/var/opt/mssql/backup; child="$parent/drvo-casher-private"; before=$(stat -c %a "$parent")
+ test "$(stat -c %d:%i "$parent")" = "$(stat -c %d:%i "$match/root$parent")"
+ test ! -e "$child"; mkdir -m 700 "$child"; chown "$uid:$gid" "$child"
+ test "$(stat -c %a:%u:%g "$child")" = "700:$uid:$gid"
+ test "$(stat -c %a "$parent")" = "$before"
+' 
+[[ "$(admin master <<< "SELECT CONVERT(int,file_is_a_directory) FROM sys.dm_os_file_exists(N'/var/opt/mssql/backup/drvo-casher-private');")" == 1 ]]
+echo 'ACTUAL_SQL17_PRIVATE_DIRECTORY_AND_SERVICE_UID=PASS'
 # DBA recovery identity is deliberately separate from reader.
 admin master <<'SQL'
 BACKUP DATABASE last132 TO DISK='/var/opt/mssql/data/casher_plan_fixture.bak' WITH COPY_ONLY,CHECKSUM,INIT;

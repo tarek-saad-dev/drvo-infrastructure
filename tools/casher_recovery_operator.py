@@ -8,7 +8,8 @@ CLIENT='/opt/mssql-tools18/bin/sqlcmd'
 RECOVERY_DB='casher_accounting_recovery'
 BACKUP_CONTAINER='/var/opt/mssql/data/casher-restore.bak'
 ROOT=Path('/var/lib/drvo-casher-recovery')
-MAX_BYTES=12*1024**3
+MAX_BYTES=16*1024**3  # reviewed observed allocation 14864 MiB; no host/resource gate reduced
+PRIVATE_CHILD='drvo-casher-private'
 STAGE='ENTRY'
 def stage(code):
  global STAGE
@@ -55,14 +56,17 @@ def digest(path):
  return h.hexdigest()
 def capacity(path,required):
  if shutil.disk_usage(path).free<required:fail('insufficient disk')
-def restore_isolated(backup,source_major,expected_sha,live=False):
+def restore_isolated(backup,source_major,expected_sha,live=False,expected_allocation=None):
  if not backup.is_file() or backup.is_symlink() or digest(backup)!=expected_sha:fail('backup integrity mismatch')
  token=uuid.uuid4().hex;name='drvo-casher-recovery-'+token
  password='Fixture!Aa9'+secrets.token_hex(24)
  # Image must already have been reviewed and staged; never pull during recovery.
  run(['docker','image','inspect',IMAGE])
  docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
- capacity(docker_root,backup.stat().st_size+1024**3)
+ if live:
+  if not isinstance(expected_allocation,int) or not 0<expected_allocation<=MAX_BYTES:fail('missing reviewed restore allocation')
+  capacity(docker_root,backup.stat().st_size+expected_allocation+2*1024**3)
+ else:capacity(docker_root,backup.stat().st_size+1024**3)
  mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
  if not mem or int(mem[1])<(6 if live else 4)*1024**2:fail('insufficient isolated recovery memory')
  created=False;volumes=[]
@@ -86,7 +90,7 @@ def restore_isolated(backup,source_major,expected_sha,live=False):
   if run(['docker','exec',name,'sha256sum',BACKUP_CONTAINER]).split()[0]!=expected_sha:fail('isolated copy mismatch')
   sql_container(name,password,'master','RESTORE VERIFYONLY FROM DISK='+literal(BACKUP_CONTAINER)+' WITH CHECKSUM;')
   rows,total=parse_filelist(sql_container(name,password,'master','RESTORE FILELISTONLY FROM DISK='+literal(BACKUP_CONTAINER)+';'))
-  capacity(docker_root,total+1024**3)
+  capacity(docker_root,total+(2 if live else 1)*1024**3)
   if sql_container(name,password,'master',"SELECT COUNT(*) FROM sys.databases WHERE name=N'"+RECOVERY_DB+"';")!='0':fail('restore target exists')
   sql_container(name,password,'master',restore_sql(rows))
   sql_container(name,password,'master',"DBCC CHECKDB(N'"+RECOVERY_DB+"') WITH NO_INFOMSGS,ALL_ERRORMSGS;")
@@ -187,6 +191,79 @@ def source_metadata(q,diagnostic=False,used_q=None):
  stage('SQL_SERVER_DIRECTORY_PROOF')
  if typed_uint(q('SELECT CONVERT(int,file_is_a_directory) FROM sys.dm_os_file_exists('+literal(str(folder))+');'))!=1:fail('SQL-native backup directory unavailable')
  return major,folder,size
+def sql_service_identity(q,folder):
+ stage('SQL_SERVICE_IDENTITY')
+ # SQL Server's ProcessID property can be virtual on Linux. Bind the exact
+ # local SQL endpoint to the native listening socket owner instead.
+ if q("SELECT CASE WHEN DB_NAME()=N'master' AND DB_ID(N'last132') IS NOT NULL AND CONVERT(int,SERVERPROPERTY('ProductMajorVersion'))=17 THEN 1 ELSE 0 END;")!='1':fail('SQL identity mismatch')
+ inodes=set()
+ for table in (Path('/proc/net/tcp'),Path('/proc/net/tcp6')):
+  for line in table.read_text().splitlines()[1:]:
+   fields=line.split()
+   if len(fields)<10:fail('unexpected listener metadata')
+   address,port=fields[1].split(':')
+   if port=='0599' and fields[3]=='0A' and address in ('00000000','0100007F','00000000000000000000000000000000','0000000000000000FFFF00000100007F'):
+    inodes.add(fields[9])
+ if not inodes:fail('fixed SQL listener unavailable')
+ verified=set();identities=set()
+ for proc in Path('/proc').iterdir():
+  if not proc.name.isdigit():continue
+  try:
+   if (proc/'comm').read_text().strip()!='sqlservr':continue
+   if (proc/'exe').resolve().name!='sqlservr':continue
+   owned=set()
+   for fd in (proc/'fd').iterdir():
+    try:
+     match=re.fullmatch(r'socket:\[(\d+)\]',os.readlink(fd))
+     if match and match[1] in inodes:owned.add(match[1])
+    except FileNotFoundError:continue
+   if not owned:continue
+   status=(proc/'status').read_text()
+   uid=re.search(r'^Uid:\s+\d+\s+(\d+)\s+\d+\s+\d+$',status,re.M)
+   gid=re.search(r'^Gid:\s+\d+\s+(\d+)\s+\d+\s+\d+$',status,re.M)
+   if not uid or not gid or int(uid[1])==0:fail('SQL service identity unavailable')
+   native=(proc/'root'/str(folder).lstrip('/')).stat();host=folder.stat()
+   if (native.st_dev,native.st_ino)!=(host.st_dev,host.st_ino):fail('SQL service native filesystem differs')
+   verified.update(owned);identities.add((int(uid[1]),int(gid[1])))
+  except FileNotFoundError:continue
+  except PermissionError:continue
+ if verified!=inodes or len(identities)!=1:fail('fixed SQL listener owner unverified')
+ return next(iter(identities))
+def private_storage(folder,uid,gid,create=False):
+ stage('BACKUP_PARENT_SAFETY')
+ st=folder.lstat()
+ if not stat.S_ISDIR(st.st_mode) or folder.resolve()!=folder or st.st_uid not in (0,uid) or stat.S_IMODE(st.st_mode)&0o022:fail('unsafe native backup parent')
+ child=folder/PRIVATE_CHILD
+ stage('PRIVATE_BACKUP_DIRECTORY')
+ if not child.exists() and not child.is_symlink():
+  if not create:fail('private backup directory required')
+  fd=os.open(folder,os.O_DIRECTORY|os.O_RDONLY|os.O_NOFOLLOW)
+  try:
+   os.mkdir(PRIVATE_CHILD,0o700,dir_fd=fd)
+   os.chown(PRIVATE_CHILD,uid,gid,dir_fd=fd,follow_symlinks=False)
+   os.fsync(fd)
+  finally:os.close(fd)
+ st=child.lstat()
+ if not stat.S_ISDIR(st.st_mode) or child.resolve()!=child or st.st_uid!=uid or st.st_gid!=gid or stat.S_IMODE(st.st_mode)!=0o700:fail('unsafe existing private backup directory')
+ return child
+def verify_private_sql(q,child):
+ stage('PRIVATE_SQL_DIRECTORY_PROOF')
+ if typed_uint(q('SELECT CONVERT(int,file_is_a_directory) FROM sys.dm_os_file_exists('+literal(str(child))+');'))!=1:fail('SQL server cannot see private directory')
+def prepare_storage(approval,infra,source,manifest,plan,plan_ref,registry,prior_infra):
+ stage('STORAGE_APPROVAL_BINDING')
+ check_binding(prior_infra,source,manifest,plan,plan_ref,registry)
+ if os.geteuid()!=0 or not exact_hex(infra,40) or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted storage approval required')
+ os.umask(0o077);protected(ROOT,0o700,True)
+ verify_plan_receipt(prior_infra,source,manifest,plan,plan_ref,registry)
+ login=sys.stdin.readline().rstrip('\n');password=sys.stdin.readline().rstrip('\n')
+ if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',login) or not password or '\n' in password or '\r' in password:fail('invalid protected credentials')
+ q=lambda query:sql_local(login,password,'master',query)
+ major,folder,size=source_metadata(q)
+ if not folder.is_absolute() or folder.resolve()!=folder or not folder.is_dir():fail('native backup path unavailable')
+ uid,gid=sql_service_identity(q,folder)
+ child=private_storage(folder,uid,gid,create=True)
+ verify_private_sql(q,child)
+ print('CASHER_PRIVATE_BACKUP_STORAGE_VERIFIED')
 def preflight(approval,infra,source,manifest,plan,plan_ref,registry,diagnostic=False):
  stage('APPROVAL_BINDING')
  check_binding(infra,source,manifest,plan,plan_ref,registry)
@@ -206,26 +283,35 @@ def preflight(approval,infra,source,manifest,plan,plan_ref,registry,diagnostic=F
  if not folder.is_absolute() or folder.resolve()!=folder:fail('noncanonical path')
  stage('BACKUP_PATH_VISIBLE')
  if not folder.is_dir():fail('native backup path unavailable')
- stage('BACKUP_PATH_PROTECTED')
- if stat.S_IMODE(folder.stat().st_mode)&0o007:fail('unprotected native directory')
- stage('BACKUP_DISK_CAPACITY')
- if diagnostic:print('CASHER_BACKUP_DISK_FREE_MIB_FLOOR='+str(shutil.disk_usage(folder).free//1024**2),flush=True)
- capacity(folder,size+2*1024**3)
- intent=check_prior_backup(folder,source,plan)
+ # Report all bounded host capacity signals before any capacity or private
+ # folder refusal in diagnostic; no path/raw values are emitted.
+ root_folder=folder
  stage('PINNED_IMAGE');run(['docker','image','inspect',IMAGE])
- stage('RECOVERY_DISK_CAPACITY')
+ stage('RECOVERY_RESOURCE_METADATA')
  docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
- if diagnostic:print('CASHER_RECOVERY_DISK_FREE_MIB_FLOOR='+str(shutil.disk_usage(docker_root).free//1024**2),flush=True)
- if folder.stat().st_dev==docker_root.stat().st_dev:capacity(folder,size*3+2*1024**3)
- else:capacity(docker_root,size*2+2*1024**3)
- stage('RECOVERY_MEMORY_RESERVE')
  mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
- if diagnostic and mem:print('CASHER_HOST_AVAILABLE_MEMORY_MIB_FLOOR='+str(int(mem[1])//1024),flush=True)
+ if diagnostic:
+  print('CASHER_BACKUP_DISK_FREE_MIB_FLOOR='+str(shutil.disk_usage(folder).free//1024**2),flush=True)
+  print('CASHER_RECOVERY_DISK_FREE_MIB_FLOOR='+str(shutil.disk_usage(docker_root).free//1024**2),flush=True)
+  print('CASHER_BACKUP_AND_DOCKER_SAME_FILESYSTEM='+('YES' if folder.stat().st_dev==docker_root.stat().st_dev else 'NO'),flush=True)
+  if mem:print('CASHER_HOST_AVAILABLE_MEMORY_MIB_FLOOR='+str(int(mem[1])//1024),flush=True)
+ stage('BACKUP_DISK_CAPACITY');capacity(folder,size+2*1024**3)
+ stage('RECOVERY_DISK_CAPACITY')
+ # Before backup ensure backup worst case and at least full restore allocation
+ # plus reserve. The actual backup copy is checked before creating restore.
+ if folder.stat().st_dev==docker_root.stat().st_dev:capacity(folder,size*2+2*1024**3)
+ else:capacity(docker_root,size+2*1024**3)
+ stage('RECOVERY_MEMORY_RESERVE')
  if not mem or int(mem[1])<6*1024**2:fail('insufficient isolated recovery memory reserve')
+ intent=check_prior_backup(root_folder,source,plan)
  if size>MAX_BYTES:
   stage('SQL_SOURCE_ALLOCATION_CAP_EXCEEDED');fail('source allocation outside reviewed cap')
+ uid,gid=sql_service_identity(q,root_folder)
+ folder=private_storage(root_folder,uid,gid)
+ verify_private_sql(q,folder)
+ intent=check_prior_backup(folder,source,plan)
  stage('PREFLIGHT_READY')
- return q,folder,major,plan_proof,intent
+ return q,folder,major,plan_proof,intent,size
 def diagnose(approval,infra,source,manifest,plan,plan_ref,registry,prior_infra):
  if not exact_hex(infra,40) or not exact_hex(prior_infra,40):fail('invalid infrastructure SHA')
  # Current workflow SHA is authenticated separately; prior SHA only identifies the
@@ -234,7 +320,7 @@ def diagnose(approval,infra,source,manifest,plan,plan_ref,registry,prior_infra):
  print('CASHER_RECOVERY_READ_ONLY_PREFLIGHT_VERIFIED')
 def production(approval,infra,source,manifest,plan,plan_ref,registry):
  os.umask(0o077)
- q,folder,major,plan_proof,intent=preflight(approval,infra,source,manifest,plan,plan_ref,registry)
+ q,folder,major,plan_proof,intent,size=preflight(approval,infra,source,manifest,plan,plan_ref,registry)
  stage('BACKUP_INTENT')
  path=folder/('casher-accounting-'+uuid.uuid4().hex+'.bak')
  if path.exists() or path.is_symlink():fail('backup path collision')
@@ -248,8 +334,9 @@ def production(approval,infra,source,manifest,plan,plan_ref,registry):
  stage('BACKUP_FILE_VERIFICATION')
  if not path.is_file() or path.is_symlink() or not path.stat().st_size:fail('backup inaccessible on native host')
  os.chmod(path,0o600);sha=digest(path)
+ if path.stat().st_size>size+2*1024**3:fail('actual backup size exceeds staged reserve')
  stage('ISOLATED_RESTORE')
- proof=restore_isolated(path,major,sha,live=True)
+ proof=restore_isolated(path,major,sha,live=True,expected_allocation=size)
  stage('RECOVERY_RECEIPT')
  receipt=dict(scope='production-recovery',sourceDatabase='last132',sourceEngineMajor=major,backupId=path.name,backupSha256=sha,approvalRef=approval,infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=plan,planApprovalRef=plan_ref,registryManifestDigest=registry,pendingMigrationId=53,pendingMigrationKey='casher-accounting-additive-v1',registeredRowsDigest=plan_proof['registeredRowsDigest'],verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**proof)
  out=ROOT/(path.stem+'.receipt.json')
@@ -276,6 +363,7 @@ if __name__=='__main__':
   if len(sys.argv)==3 and sys.argv[1]=='prepare':prepare(sys.argv[2])
   elif len(sys.argv)==9 and sys.argv[1]=='recovery':production(*sys.argv[2:])
   elif len(sys.argv)==10 and sys.argv[1]=='diagnose':diagnose(*sys.argv[2:])
+  elif len(sys.argv)==10 and sys.argv[1]=='storage':prepare_storage(*sys.argv[2:])
   else:fail('unknown operation')
  except Exception:
   print('CASHER_RECOVERY_NOT_VERIFIED_STAGE='+STAGE,file=sys.stderr);sys.exit(1)

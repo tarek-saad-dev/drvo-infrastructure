@@ -35,6 +35,7 @@ class Gate(unittest.TestCase):
  def test_diagnostic_prior_sha(self):
   extra=('b'*40,'c'*64,'e'*64,'owner-plan-fixture','d'*64,'f'*40)
   self.assertEqual(parse('recovery',event(command('recovery','diagnose',extra)),ctx(),PIN)['prior_plan_infra_sha'],'f'*40)
+  self.assertEqual(parse('recovery',event(command('recovery','storage',extra)),ctx(),PIN)['operation'],'storage')
   with self.assertRaises(ValueError):parse('recovery',event(command('recovery','diagnose',extra[:-1]+('bad',))),ctx(),PIN)
  def test_manual_dispatch_preserved_and_validated(self):
   c=ctx();c['event_name']='workflow_dispatch'
@@ -55,7 +56,7 @@ class Gate(unittest.TestCase):
    self.assertIn("github.event.comment.author_association == 'OWNER'",auth)
    self.assertIn("github.event.comment.user.login == 'tarek-saad-dev'",auth)
    self.assertIn("github.triggering_actor == 'tarek-saad-dev'",auth)
-   self.assertIn("needs.authorize.outputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD" if family=='metadata' else "(needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose') && secrets.SQL_SERVER_PASSWORD",operation)
+   self.assertIn("needs.authorize.outputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD" if family=='metadata' else "(needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose' || needs.authorize.outputs.operation == 'storage') && secrets.SQL_SERVER_PASSWORD",operation)
    self.assertNotIn('github.event.comment.body',operation)
    self.assertNotIn('inputs.',operation)
 if __name__=='__main__':unittest.main()

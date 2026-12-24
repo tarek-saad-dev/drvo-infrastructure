@@ -57,6 +57,26 @@ class RecoveryContract(unittest.TestCase):
   self.assertIn('CASHER_SOURCE_ALLOCATION_CAP=EXCEEDED',out.getvalue())
   self.assertIn('CASHER_SOURCE_USED_DATA_MIB_CEIL=1',out.getvalue())
   self.assertNotIn('/var/opt/',out.getvalue())
+ def test_private_backup_child_and_unsafe_existing_refusal(self):
+  import os,stat
+  with tempfile.TemporaryDirectory() as d:
+   parent=Path(d);parent.chmod(0o755)
+   child=r.private_storage(parent,os.getuid(),os.getgid(),create=True)
+   self.assertEqual(stat.S_IMODE(parent.stat().st_mode),0o755)
+   self.assertEqual(stat.S_IMODE(child.stat().st_mode),0o700)
+   self.assertEqual(r.private_storage(parent,os.getuid(),os.getgid()),child)
+   child.chmod(0o755)
+   with self.assertRaises(ValueError):r.private_storage(parent,os.getuid(),os.getgid(),create=True)
+   self.assertEqual(stat.S_IMODE(child.stat().st_mode),0o755)
+   parent.chmod(0o777)
+   with self.assertRaises(ValueError):r.private_storage(parent,os.getuid(),os.getgid(),create=True)
+ def test_staged_capacity_refuses_and_preserves_file(self):
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as d:
+   backup=Path(d)/'retained.bak';backup.write_bytes(b'fixture')
+   with patch.object(r.shutil,'disk_usage',return_value=type('Disk',(),{'free':1024})()):
+    with self.assertRaises(ValueError):r.capacity(Path(d),2*1024**3)
+   self.assertEqual(backup.read_bytes(),b'fixture')
  def test_digest(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'test';p.write_bytes(b'abc');self.assertEqual(r.digest(p),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')

@@ -15,10 +15,20 @@ user=drvo-connect-preview
 port=18442
 exec 9>/run/lock/drvo-connect-preview.lock
 flock -n 9
-# Fail closed on previous installs, existing identity, or port collisions.
-[[ ! -e "$root" && ! -L "$root" && ! -e "$state" && ! -L "$state" && ! -e "$unit" && ! -L "$unit" ]]
-! getent passwd "$user" >/dev/null
-! getent group "$user" >/dev/null
+# No overwrite of an active install. Resume only a rolled-back empty preview.
+[[ ! -e "$root" && ! -L "$root" && ! -L "$state" && ! -e "$unit" && ! -L "$unit" ]]
+resume=false
+if getent passwd "$user" >/dev/null;then
+ [[ -d "$state" && "$(stat -c %U:%G:%a "$state")" == "$user:$user:700" ]]
+ [[ "$(getent passwd "$user" | cut -d: -f6-7)" == "$state:/usr/sbin/nologin" ]]
+ [[ "$(id -gn "$user")" == "$user" && "$(id -nG "$user")" == "$user" ]]
+ [[ -f "$state/control.sqlite" && ! -L "$state/control.sqlite" && "$(stat -c %U:%G:%a "$state/control.sqlite")" == "$user:$user:600" ]]
+ [[ "$(find "$state" -mindepth 1 -maxdepth 1 -printf '%f\n')" == control.sqlite ]]
+ resume=true
+else
+ [[ ! -e "$state" ]]
+ ! getent group "$user" >/dev/null
+fi
 ! ss -H -ltn "sport = :$port" | grep -q .
 ! systemctl cat "$service" >/dev/null 2>&1
 systemctl is-active --quiet nginx
@@ -27,6 +37,10 @@ nodebin=$(command -v node)
 nodebin=$(readlink -f "$nodebin")
 [[ "$nodebin" == /usr/bin/node || "$nodebin" == /usr/local/bin/node ]]
 "$nodebin" -e "require('node:sqlite');if(Number(process.versions.node.split('.')[0])<22)process.exit(1)"
+if [[ "$resume" == true ]];then
+ runuser -u "$user" -- "$nodebin" -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("/var/lib/drvo-connect-preview/control.sqlite",{readOnly:true});try{for(const table of ["tenant","session","sender","pilot_consent","verified_binding"]){if(d.prepare("SELECT count(*) AS n FROM "+table).get().n!==0)process.exit(1)}if(d.prepare("SELECT count(*) AS n FROM invite").get().n>1)process.exit(1)}finally{d.close()}'
+ echo CONNECT_EMPTY_PREVIEW_STATE_RESUME_VERIFIED
+fi
 df -Pk /opt | awk 'NR==2 {print "DISK_AVAILABLE_KIB_BEFORE="$4;if($4<524288)exit 1}'
 awk '/^MemAvailable:/ {print "MEM_AVAILABLE_KIB="$2;if($2<524288)exit 1}' /proc/meminfo
 stage=$(mktemp -d /opt/.drvo-connect-stage.XXXXXXXX)
@@ -50,8 +64,10 @@ cleanup(){
  exit "$rc"
 }
 trap cleanup EXIT
-useradd --system --user-group --home-dir "$state" --shell /usr/sbin/nologin "$user"
-created_user=true
+if [[ "$resume" == false ]];then
+ useradd --system --user-group --home-dir "$state" --shell /usr/sbin/nologin "$user"
+ created_user=true
+fi
 chown "$user:$user" "$stage"
 runuser -u "$user" -- env HOME="$stage" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C "$stage" init -q src
 timeout 90s runuser -u "$user" -- env HOME="$stage" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C "$stage/src" fetch -q --depth=1 --no-tags https://github.com/tarek-saad-dev/drvo-infrastructure.git "$sha"
@@ -124,8 +140,18 @@ systemctl is-active --quiet "$service"
 curl -fsS --max-time 5 "http://127.0.0.1:$port/_drvo-connect-preview/" | grep -q 'DRVO Connect'
 python3 "$root/route.py" add
 route_added=true
-curl -fsS --max-time 10 --resolve agents.drvotech.com:443:127.0.0.1 https://agents.drvotech.com/_drvo-connect-preview/ | grep -q 'DRVO Connect'
-curl -fsS --max-time 10 https://agents.drvotech.com/_drvo-connect-preview/ | grep -q 'DRVO Connect'
+verified=false
+for _ in $(seq 1 12);do
+ if curl -fsS --max-time 5 --resolve agents.drvotech.com:443:127.0.0.1 https://agents.drvotech.com/_drvo-connect-preview/ 2>/dev/null | grep -q 'DRVO Connect';then verified=true;break;fi
+ sleep 2
+done
+[[ "$verified" == true ]] || { echo CONNECT_PREVIEW_LOCAL_TLS_NOT_READY;exit 1; }
+verified=false
+for _ in $(seq 1 6);do
+ if curl -fsS --max-time 5 https://agents.drvotech.com/_drvo-connect-preview/ 2>/dev/null | grep -q 'DRVO Connect';then verified=true;break;fi
+ sleep 2
+done
+[[ "$verified" == true ]] || { echo CONNECT_PREVIEW_EXTERNAL_TLS_NOT_READY;exit 1; }
 systemctl is-active --quiet drvo-instinct-bridge.service
 df -Pk /opt | awk 'NR==2 {print "DISK_AVAILABLE_KIB_AFTER="$4}'
 echo "CONNECT_PREVIEW_READY_SHA=$sha"

@@ -62,7 +62,7 @@ created_root=true
 for file in app.cjs preview-test.cjs relay.cjs;do
  runuser -u "$user" -- git -C "$stage/src" show "$sha:projects/connect-saas/$file" > "$root/connect-saas/$file"
 done
-for file in relay.cjs number-routing.cjs;do
+for file in relay.cjs number-routing.cjs media.cjs messenger.cjs messenger-intake.cjs voice.cjs;do
  runuser -u "$user" -- git -C "$stage/src" show "$sha:projects/instinct-bridge/$file" > "$root/instinct-bridge/$file"
 done
 runuser -u "$user" -- git -C "$stage/src" show "$sha:ops/connect-preview-route.py" > "$root/route.py"

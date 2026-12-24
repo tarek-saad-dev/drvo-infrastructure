@@ -29,6 +29,29 @@ jobs:
           for forbidden in ('/etc/ssh','sudoers','/var/lib/drvo-instinct','systemctl stop drvo-instinct','systemctl restart drvo-instinct','npm install'):
               assert forbidden not in s
           PY
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Test only packaged runtime files
+        run: |
+          set -euo pipefail
+          temp=$(mktemp -d)
+          trap 'rm -rf -- "$temp"' EXIT
+          python3 - "$temp" <<'PY'
+          import pathlib, re, shutil, sys
+          d=pathlib.Path(sys.argv[1])
+          s=pathlib.Path('ops/connect-preview-deploy.sh').read_text()
+          lists=re.findall(r'^for file in ([a-z0-9. -]+);do$',s,re.M)
+          assert len(lists)==2
+          for directory,files in zip(('connect-saas','instinct-bridge'),lists):
+              (d/directory).mkdir()
+              for f in files.split():
+                  shutil.copyfile(pathlib.Path('projects')/directory/f,d/directory/f)
+          PY
+          TEST_STATE="$temp/state" node -e '
+            const {store}=require(process.argv[1]); const {testRoute}=require(process.argv[2]);
+            (async()=>{const db=store(process.env.TEST_STATE);try{const id=await db.register({invite:db.invite(),login:"smoke",label:"Smoke",password:"synthetic-password"});db.numbers(id,"201000000001","201000000002");db.add(id,"201000000003");if((await testRoute({db,tenantId:id})).count!==2)throw Error("routing");}finally{db.close()}})().catch(()=>process.exit(1))
+          ' "$temp/connect-saas/app.cjs" "$temp/connect-saas/preview-test.cjs"
   deploy:
     if: >-
       github.repository == 'tarek-saad-dev/drvo-infrastructure' &&

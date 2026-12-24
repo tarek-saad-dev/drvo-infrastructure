@@ -41,14 +41,16 @@ async function existingSdk(){
  const {default:makeWASocket,useMultiFileAuthState}=await import(pathToFileURL(file).href);
  return {TelegramClient,StringSession,NewMessage,pino,makeWASocket,useMultiFileAuthState};
 }
-async function openPairedWorkspace({db,registry,stateRoot,tenantId,approvedUse=false,loadSdk=existingSdk,timeoutMs=30000}){
+async function openPairedWorkspace({db,registry,stateRoot,tenantId,approvedUse=false,loadSdk=existingSdk,timeoutMs=30000,onClosed=()=>{}}){
  if(!approvedUse)throw Error('provider-authorization-required');
+ if(!db.pilotState(tenantId)?.consented)throw Error('owner-consent-required');
  const cfg=loadPairedState({db,stateRoot,tenantId});
  const lock=path.join(cfg.dir,'worker.lock');
  const fd=fs.openSync(lock,'wx',0o600);fs.closeSync(fd);let locked=true;
  function unlock(){if(locked){fs.unlinkSync(lock);locked=false}}
  let telegram,whatsapp,bridge,save=Promise.resolve(),saveFailed=false;
- let onSave;
+ let onSave,cleaning;
+ function cleanup(){if(cleaning)return cleaning;cleaning=Promise.resolve().then(async()=>{if(onSave)whatsapp?.ev.off('creds.update',onSave);await save;unlock();onClosed()});return cleaning}
  try{
   const sdk=await loadSdk();
   telegram=new sdk.TelegramClient(new sdk.StringSession(cfg.session),cfg.apiId,cfg.apiHash,{connectionRetries:3});
@@ -67,12 +69,12 @@ async function openPairedWorkspace({db,registry,stateRoot,tenantId,approvedUse=f
    whatsapp.ev.on('connection.update',listener);
   });
   await save;if(saveFailed)throw Error('session-save-failed');
-  bridge=await attachAuthorizedBridge({db,registry,tenantId,telegram,whatsapp,newMessageEvent:new sdk.NewMessage({incoming:true}),approvedUse:true});
-  return {async close(){try{await bridge.close()}finally{whatsapp.ev.off('creds.update',onSave);await save;unlock()}}};
+  bridge=await attachAuthorizedBridge({db,registry,tenantId,telegram,whatsapp,newMessageEvent:new sdk.NewMessage({incoming:true}),approvedUse:true,onClosed:()=>{void cleanup()}});
+  return {async close(){try{await bridge.close()}finally{await cleanup()}}};
  }catch{
   try{if(onSave)whatsapp?.ev.off('creds.update',onSave);whatsapp?.end(undefined)}catch{}
   try{await telegram?.disconnect()}catch{}
   await save;unlock();throw Error('paired-workspace-not-ready');
  }
 }
-module.exports={loadPairedState,openPairedWorkspace};
+module.exports={loadPairedState,openPairedWorkspace,existingSdk};

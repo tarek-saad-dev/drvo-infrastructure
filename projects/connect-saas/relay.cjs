@@ -6,7 +6,7 @@ const {phoneJid,createRelay,tgText}=require('../instinct-bridge/relay.cjs');
 const {incoming,createRouting,requestCaption}=require('../instinct-bridge/number-routing.cjs');
 const numeric=x=>typeof x==='string'&&/^[1-9][0-9]{0,20}$/.test(x);
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
-function createRegistry({db,dir,maxTenants=5}){
+function createRegistry({db,dir,maxTenants=5,requireConsent=false}){
  if(!path.isAbsolute(dir))throw Error('private-dir-required');
  fs.mkdirSync(dir,{recursive:true,mode:0o700});
  if(!fs.lstatSync(dir).isDirectory()||(fs.statSync(dir).mode&0o077))throw Error('private-dir-required');
@@ -23,7 +23,7 @@ function createRegistry({db,dir,maxTenants=5}){
   if(!fs.lstatSync(tenantDir).isDirectory()||(fs.statSync(tenantDir).mode&0o077))throw Error('private-dir-required');
   let active=true,closing;const inFlight=new Set();
   function track(p){inFlight.add(p);void p.then(()=>inFlight.delete(p),()=>inFlight.delete(p));return p}
-  const allowed={has(sender){if(!active||typeof sender!=='string')return false;const current=db.view(tenantId);return current.bot===whatsappNumber&&[current.owner,...current.senders].includes(sender?.split('@')[0])&&sender===phoneJid(sender.split('@')[0])}};
+  const allowed={has(sender){if(!active||typeof sender!=='string'||(requireConsent&&!db.pilotState(tenantId)?.consented))return false;const current=db.view(tenantId);return current.bot===whatsappNumber&&[current.owner,...current.senders].includes(sender?.split('@')[0])&&sender===phoneJid(sender.split('@')[0])}};
   const routing=createRouting({allowlist:allowed,dir:tenantDir});
   const start=Math.floor(Date.now()/1000);
   const relay=createRelay({

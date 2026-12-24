@@ -9,6 +9,7 @@ verify_casher_plan_parity() {
   git -C "$candidate" fetch -q --no-tags --depth=1 https://github.com/tarek-saad-dev/casher.git "$sha"
   [[ "$(git -C "$candidate" rev-parse "$sha:scripts/drvo/casher-accounting-bundle-core.ts")" == dac0c9d5195bc7d57ef2a5caee8609aac74932e1 ]]
   git -C "$candidate" show "$sha:scripts/drvo/casher-accounting-bundle-core.ts" > "$stage/core.ts"
+  echo 'PARITY_EXACT_CORE_BLOB=PASS'
   manifest="$(PYTHONPATH="$root" python3 -B - "$candidate" "$stage" "$sha" <<'PY'
 import subprocess,sys
 from pathlib import Path
@@ -21,6 +22,7 @@ PY
 )"
   state="$({ cat "$root/casher_plan_metadata_state.sql"; printf '\nGO\n'; } | docker exec -i -e SQLCMDPASSWORD="$reader_password" "$name" "$client" -S 127.0.0.1 -U drvo_casher_metadata_reader -d last132 -C -b -h -1 -y 8000 -w 65535 -x)"
   digest="$(PYTHONPATH="$root" python3 -B -c 'import json,sys;from casher_metadata_provision_operator import plan_digest;print(plan_digest(json.loads("".join(sys.stdin.read().splitlines())),sys.argv[1],sys.argv[2]))' "$sha" "$manifest" <<< "$state")"
+  echo 'PARITY_METADATA_DIGEST_BUILT=PASS'
   cat > "$stage/parity.ts" <<'TS'
 import sql from 'mssql';
 import {loadAccountingBundle,planAccountingBundle} from './core';
@@ -34,13 +36,14 @@ async function main(){
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});
 TS
-  npm install --prefix "$stage" --ignore-scripts --no-audit --no-fund --silent mssql@12.2.1 tsx@4.23.11
+  npm install --prefix "$stage" --ignore-scripts --no-audit --no-fund mssql@12.2.1 tsx@4.23.11
+  echo 'PARITY_NODE_DEPS_READY=PASS'
   cp "$(command -v node)" "$stage/node"
   chmod -R a+rX "$stage"
   docker cp "$stage" "$name:/tmp/casher-plan-parity"
   docker exec -u 0 "$name" chmod a+rx /tmp/casher-plan-parity
   node_result="$(SQL_FIXTURE_PASSWORD="$reader_password" docker exec -e SQL_FIXTURE_PASSWORD "$name" /tmp/casher-plan-parity/node /tmp/casher-plan-parity/node_modules/tsx/dist/cli.mjs /tmp/casher-plan-parity/parity.ts "$sha")"
-  [[ "$node_result" == "$manifest|$digest" ]]
+  if [[ "$node_result" != "$manifest|$digest" ]]; then echo 'PARITY_DIGEST_MISMATCH'; printf 'Fixture infra=%s|%s core=%s\n' "$manifest" "$digest" "$node_result"; exit 1; fi
   rm -rf -- "$candidate" "$stage"
   echo 'EXACT_CASHER_CORE_METADATA_PLAN_DIGEST_PARITY=PASS'
 }

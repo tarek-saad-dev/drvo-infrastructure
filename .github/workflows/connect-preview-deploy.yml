@@ -22,6 +22,7 @@ jobs:
           bash -n ops/connect-preview-deploy.sh
           bash -n ops/connect-preview-update.sh
           bash -n ops/connect-preview-invite.sh
+          bash -n ops/connect-preview-isolation.sh
           python3 -B -c 'import ast;ast.parse(open("ops/connect-preview-route.py").read())'
           python3 - <<'PY'
           from pathlib import Path
@@ -65,7 +66,7 @@ jobs:
       github.event.comment.author_association == 'OWNER' &&
       github.actor == 'tarek-saad-dev' &&
       github.event.comment.user.login == 'tarek-saad-dev' &&
-      (github.event.comment.body == 'drvo connect preview deploy' || github.event.comment.body == 'drvo connect preview update' || startsWith(github.event.comment.body, 'drvo connect preview invite sha256:'))
+      (github.event.comment.body == 'drvo connect preview deploy' || github.event.comment.body == 'drvo connect preview update' || github.event.comment.body == 'drvo connect preview isolation' || startsWith(github.event.comment.body, 'drvo connect preview invite sha256:'))
     concurrency:
       group: drvo-production-admin
       cancel-in-progress: false
@@ -102,6 +103,7 @@ jobs:
           case "$OPERATION" in
             'drvo connect preview deploy') script=ops/connect-preview-deploy.sh ;;
             'drvo connect preview update') script=ops/connect-preview-update.sh ;;
+            'drvo connect preview isolation') script=ops/connect-preview-isolation.sh ;;
             'drvo connect preview invite sha256:'*)
               [[ "$OPERATION" =~ ^drvo\ connect\ preview\ invite\ sha256:([a-f0-9]{64})$ ]]
               invite_digest="${BASH_REMATCH[1]}"

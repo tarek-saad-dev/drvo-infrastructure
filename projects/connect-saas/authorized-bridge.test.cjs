@@ -47,3 +47,13 @@ test('verified identity is reserved across runtime restarts, and paired number c
  assert.throws(()=>db.numbers(a,'201000000006','201000000002'),/binding-change-requires-unlink/);
  db.numbers(a,'201000000001','201000000007');assert.equal(db.view(a).owner,'201000000007');
 });
+test('revoked provider authorization stops both directions even before worker shutdown',async t=>{
+ const {db,a,registry}=await fixture(t),m=mock();let approved=true;
+ const bridge=await attachAuthorizedBridge({db,registry,tenantId:a,...m,approvedUse:true,providerAuthorized:()=>approved});
+ m.whatsapp.ev.emit('messages.upsert',{type:'notify',messages:[{key:{id:'before',remoteJid:'201000000002@s.whatsapp.net',fromMe:false},messageTimestamp:date(),message:{conversation:'before'}}]});
+ await new Promise(r=>setImmediate(r));assert.equal(m.tgMessages.length,1);
+ approved=false;
+ m.whatsapp.ev.emit('messages.upsert',{type:'notify',messages:[{key:{id:'after',remoteJid:'201000000002@s.whatsapp.net',fromMe:false},messageTimestamp:date(),message:{conversation:'after'}}]});
+ for(const h of m.handlers)h({isPrivate:true,message:{id:101,date:date(),senderId:'30',chatId:'30',replyTo:{replyToMsgId:99},message:'late'}});
+ await new Promise(r=>setImmediate(r));assert.equal(m.tgMessages.length,1);assert.deepEqual(m.waMessages,[]);await bridge.close();
+});

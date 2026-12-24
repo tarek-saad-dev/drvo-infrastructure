@@ -3,7 +3,7 @@ on:
   pull_request:
     paths:
       - 'ops/drvo-central-monitor2-deploy.sh'
-      - '.github/workflows/drvo-central-monitor2-deploy.yml'
+      - '.github/workflows/drvo-central-monitor2-release.yml'
   issue_comment:
     types: [created]
 permissions: {}
@@ -114,5 +114,5 @@ jobs:
           echo CENTRAL_EXTERNAL_PAGE_OPEN=PASS
           body=$(curl -4fsS --max-time 15 https://agents.drvotech.com/)
           if grep -q 'ops\.cutsaloon\.com' <<< "$body"; then echo CENTRAL_EXTERNAL_PRIVATE_DATA=FAIL; exit 1; fi
-          if grep -q 'شغل انستكنت' <<< "$body"; then echo CENTRAL_EXTERNAL_INSTINCT_LEAK=FAIL; exit 1; fi
+          if grep -qE 'class="tally"|class="row ' <<< "$body"; then echo CENTRAL_EXTERNAL_INSTINCT_LEAK=FAIL; exit 1; fi
           echo CENTRAL_EXTERNAL_NO_PRIVATE_DATA=PASS

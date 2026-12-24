@@ -8,7 +8,7 @@ function fixture(t){
  const put=(name,text)=>fs.writeFileSync(path.join(dir,name),text,{mode:0o600});
  put('setup-complete','ready');put('telegram.session','mock-only');put('bridge.env',['WA_OWNER_NUMBER=201000000002','WA_BOT_NUMBER=201000000001','TG_API_ID=123','TG_API_HASH='+ 'a'.repeat(32),'STATE_DIR='+dir].join('\n'));put('whatsapp/creds.json','{}');
  const config={bot:'201000000001',owner:'201000000002',senders:[]};
- const db={view:()=>config,bindVerifiedAccounts(){}};
+ const db={view:()=>config,bindVerifiedAccounts(){},pilotState:()=>({consented:true})};
  return {root,id,dir,db,config};
 }
 test('existing paired files are scoped to workspace and refuse unsafe modes and mismatched accounts',t=>{

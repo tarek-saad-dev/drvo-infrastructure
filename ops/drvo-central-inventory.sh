@@ -22,4 +22,14 @@ else
 fi
 echo "CENTRAL_SERVICE_STATE=$(systemctl is-active "$service" 2>/dev/null || true)"
 systemctl show "$service" -p ActiveEnterTimestamp -p ExecMainStartTimestamp 2>/dev/null || true
+# The monitor's closed-card state, read only: does the file exist, who owns it, how big,
+# and how many entries it holds.
+state=/var/lib/drvo-central/instinct-closed.json
+if [[ -f "$state" ]]; then
+  echo "CENTRAL_STATE_FILE=$(stat -c '%s bytes owner=%U mode=%a' "$state")"
+  echo "CENTRAL_STATE_ENTRIES=$(grep -o '"title"' "$state" | wc -l)"
+  echo "CENTRAL_STATE_TITLES=$(grep -o '"title":"[^"]*"' "$state" | head -5 | tr '\n' ';')"
+else
+  echo CENTRAL_STATE_FILE_MISSING
+fi
 echo CENTRAL_INVENTORY_COMPLETE

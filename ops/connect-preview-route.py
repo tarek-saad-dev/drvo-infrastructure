@@ -4,7 +4,7 @@ import os, re, sys, subprocess, pathlib, tempfile
 DOMAIN = 'agents.drvotech.com'
 PREFIX = '/_drvo-connect-preview/'
 RUN = pathlib.Path('/opt/drvo-connect-preview/.route')
-MARK = '\n    # DRVO-CONNECT-PREVIEW-BEGIN\n    location ^~ /_drvo-connect-preview/ {\n        proxy_pass http://127.0.0.1:18442;\n        access_log off;\n        error_log /dev/null crit;\n        client_max_body_size 8k;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-Proto https;\n        proxy_buffering off;\n        proxy_request_buffering off;\n        proxy_cache off;\n    }\n    # DRVO-CONNECT-PREVIEW-END\n'
+MARK = '\n    # DRVO-CONNECT-PREVIEW-BEGIN\n    location ^~ /_drvo-connect-preview/ {\n        proxy_pass http://127.0.0.1:18442/_drvo-connect-preview/;\n        access_log off;\n        error_log /dev/null crit;\n        client_max_body_size 8k;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-Proto https;\n        proxy_buffering off;\n        proxy_request_buffering off;\n        proxy_cache off;\n    }\n    # DRVO-CONNECT-PREVIEW-END\n'
 def run(*args):
     return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
 def atomic(p, s):

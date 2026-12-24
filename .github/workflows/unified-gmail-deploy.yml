@@ -1,0 +1,94 @@
+name: Unified Gmail personal inbox deployment
+on:
+  pull_request:
+    paths:
+      - 'projects/unified-gmail/**'
+      - 'ops/unified-gmail-deploy.sh'
+      - '.github/workflows/unified-gmail-deploy.yml'
+  workflow_dispatch:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: bash -n ops/unified-gmail-deploy.sh
+      - run: python3 -m py_compile projects/unified-gmail/mail-route.py
+      - name: Typecheck and build unified-gmail
+        working-directory: projects/unified-gmail
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm run build
+
+  deploy:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'tarek-saad-dev' &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event_name == 'issue_comment' &&
+          github.event.issue.number == 35 &&
+          !github.event.issue.pull_request &&
+          github.event.issue.state == 'open' &&
+          github.event.comment.author_association == 'OWNER' &&
+          github.event.comment.user.login == 'tarek-saad-dev' &&
+          github.event.comment.body == 'drvo unified-gmail deploy'
+        )
+      )
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Deploy Unified Gmail to VPS
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+
+          bash -n ops/unified-gmail-deploy.sh
+          remote=$(cat ops/unified-gmail-deploy.sh)
+          printf '%s\n' "$GITHUB_SHA" | timeout 360 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=25 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"
+
+          curl -fsS --max-time 15 https://agents.drvotech.com/mail/api/health | grep -q '"ok":true'
+          curl -fsS --max-time 15 https://agents.drvotech.com/mail/ | grep -q 'Unified Gmail'
+          echo UNIFIED_GMAIL_EXTERNAL_HTTPS_VERIFIED=true

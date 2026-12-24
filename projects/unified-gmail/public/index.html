@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Unified Gmail</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Login / First-Time Setup Overlay -->
+  <div id="login-screen" class="login-screen hidden">
+    <form id="login-form" class="login-card">
+      <div class="brand-row">
+        <div class="brand-icon">M</div>
+        <div>
+          <h1>Unified Gmail</h1>
+          <p id="login-subtitle">Personal Multi-Account Inbox</p>
+        </div>
+      </div>
+      <label class="field">
+        <span id="login-password-label">Dashboard Password</span>
+        <input id="login-password" type="password" placeholder="Enter your password" required autocomplete="current-password" />
+      </label>
+      <label id="login-confirm-wrap" class="field hidden">
+        <span>Confirm Password</span>
+        <input id="login-password-confirm" type="password" placeholder="Re-enter password" autocomplete="new-password" />
+      </label>
+      <div id="login-error" class="error-text hidden"></div>
+      <button id="login-submit-btn" type="submit" class="btn btn-primary full-width">Sign In</button>
+    </form>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-row compact">
+          <div class="brand-icon">M</div>
+          <span class="brand-title">Unified Gmail</span>
+        </div>
+        <button id="btn-compose" class="btn btn-primary full-width">+ Compose</button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button id="nav-all" class="nav-item active" data-account="">
+          <span class="nav-left">
+            <span class="dot" style="background: #8b5cf6"></span>
+            <span>All Inboxes</span>
+          </span>
+          <span id="badge-all" class="badge hidden">0</span>
+        </button>
+
+        <div class="nav-section-header">
+          <span>Accounts</span>
+          <button id="btn-add-account" class="icon-btn" title="Add Gmail Account">+</button>
+        </div>
+
+        <div id="accounts-list" class="accounts-list"></div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="live-status">
+          <span id="live-dot" class="status-dot"></span>
+          <span id="live-label">Connecting...</span>
+        </div>
+        <button id="btn-logout" class="btn btn-ghost btn-sm">Logout</button>
+      </div>
+    </aside>
+
+    <!-- Email List Pane -->
+    <section class="list-pane">
+      <div class="list-toolbar">
+        <input id="search-input" type="search" placeholder="Search emails..." />
+        <button id="btn-unread-toggle" class="btn btn-ghost btn-sm" title="Show unread only">Unread</button>
+        <button id="btn-sync" class="btn btn-ghost btn-sm" title="Sync all accounts now">Sync</button>
+      </div>
+      <div id="email-list" class="email-list"></div>
+    </section>
+
+    <!-- Email Reader Pane -->
+    <main class="reader-pane">
+      <div id="reader-empty" class="reader-empty">
+        <div class="empty-icon">✉</div>
+        <p>Select an email to read</p>
+        <small>All your Gmail accounts appear here in real time.</small>
+      </div>
+
+      <div id="reader-content" class="reader-content hidden">
+        <div class="reader-header">
+          <div class="reader-top-row">
+            <span id="reader-account-pill" class="account-pill"></span>
+            <div class="reader-actions">
+              <button id="btn-toggle-read" class="btn btn-ghost btn-sm">Mark Unread</button>
+              <button id="btn-reply" class="btn btn-primary btn-sm">Reply</button>
+            </div>
+          </div>
+          <h2 id="reader-subject" dir="auto"></h2>
+          <div class="reader-meta">
+            <div><strong>From:</strong> <span id="reader-from"></span></div>
+            <div><strong>To:</strong> <span id="reader-to"></span></div>
+            <div><strong>Date:</strong> <span id="reader-date"></span></div>
+          </div>
+          <div id="reader-attachments" class="attachments-bar hidden"></div>
+        </div>
+
+        <div class="reader-body-wrap">
+          <iframe id="reader-iframe" class="reader-iframe" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+          <pre id="reader-text" class="reader-text hidden" dir="auto"></pre>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Add Account Modal -->
+  <div id="modal-add-account" class="modal-backdrop hidden">
+    <form id="form-add-account" class="modal-card">
+      <div class="modal-header">
+        <h3>Connect Gmail Account</h3>
+        <button type="button" class="icon-btn close-modal" data-close="modal-add-account">✕</button>
+      </div>
+      <p class="modal-hint">
+        Requires 2-Step Verification and a 16-character
+        <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Google App Password</a>.
+        Your password is encrypted with AES-256-GCM before saving.
+      </p>
+      <label class="field">
+        <span>Label (e.g., Personal, Work)</span>
+        <input id="acc-label" type="text" placeholder="Personal" required />
+      </label>
+      <label class="field">
+        <span>Gmail Address</span>
+        <input id="acc-email" type="email" placeholder="you@gmail.com" required />
+      </label>
+      <label class="field">
+        <span>App Password (16 characters)</span>
+        <input id="acc-password" type="password" placeholder="xxxx xxxx xxxx xxxx" required />
+      </label>
+      <label class="field">
+        <span>Badge Color</span>
+        <input id="acc-color" type="color" value="#3b82f6" />
+      </label>
+      <div id="add-acc-error" class="error-text hidden"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost close-modal" data-close="modal-add-account">Cancel</button>
+        <button type="submit" id="btn-save-account" class="btn btn-primary">Test & Connect</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Compose / Reply Modal -->
+  <div id="modal-compose" class="modal-backdrop hidden">
+    <form id="form-compose" class="modal-card wide">
+      <div class="modal-header">
+        <h3 id="compose-title">New Email</h3>
+        <button type="button" class="icon-btn close-modal" data-close="modal-compose">✕</button>
+      </div>
+      <label class="field">
+        <span>From Account</span>
+        <select id="compose-from" required></select>
+      </label>
+      <label class="field">
+        <span>To</span>
+        <input id="compose-to" type="text" placeholder="recipient@example.com" required />
+      </label>
+      <label class="field">
+        <span>Subject</span>
+        <input id="compose-subject" type="text" placeholder="Subject" required dir="auto" />
+      </label>
+      <label class="field">
+        <span>Message</span>
+        <textarea id="compose-body" rows="8" placeholder="Write your message..." required dir="auto"></textarea>
+      </label>
+      <div id="compose-error" class="error-text hidden"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost close-modal" data-close="modal-compose">Cancel</button>
+        <button type="submit" id="btn-send-email" class="btn btn-primary">Send Email</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

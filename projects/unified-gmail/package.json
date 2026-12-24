@@ -1,0 +1,35 @@
+{
+  "name": "unified-gmail",
+  "version": "1.0.0",
+  "description": "Unified Gmail multi-account IMAP/SMTP sync core",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "test:connect": "tsx src/test-connection.ts",
+    "test:watch": "tsx src/test-connection.ts --watch"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "imapflow": "^2.15.2",
+    "mailparser": "^3.15.9",
+    "nodemailer": "^11.1.0"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^5.0.6",
+    "@types/mailparser": "^3.9.0",
+    "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

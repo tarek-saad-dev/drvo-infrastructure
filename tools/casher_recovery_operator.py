@@ -3,7 +3,7 @@
 Only the fixed last132 target. No CLI SQL, paths, host, image, or credentials."""
 import datetime,hashlib,json,os,re,secrets,shutil,stat,subprocess,sys,tempfile,time,uuid
 from pathlib import Path
-IMAGE='mcr.microsoft.com/mssql/server:2025-latest'
+IMAGE='mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901'
 CLIENT='/opt/mssql-tools18/bin/sqlcmd'
 RECOVERY_DB='casher_accounting_recovery'
 BACKUP_CONTAINER='/var/opt/mssql/data/casher-restore.bak'
@@ -98,13 +98,14 @@ def protected(path,mode,directory=False):
  if s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=mode or not (stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode)):fail('unprotected operator configuration')
 def production(approval):
  if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted DBA approval reference required')
- protected(ROOT,0o700,True)
+ os.umask(0o077);protected(ROOT,0o700,True)
  # Trusted operator supplies existing authorized credential through stdin, never persisted or echoed.
  login=sys.stdin.readline().rstrip('\n');password=sys.stdin.readline().rstrip('\n')
  if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',login) or not password or '\n' in password or '\r' in password:fail('invalid protected credentials')
  q=lambda query:sql_local(login,password,'master',query)
  raw=q("SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion')),CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultBackupPath')),COALESCE(SUM(CONVERT(bigint,m.size))*8192,0) FROM sys.master_files m WHERE m.database_id=DB_ID(N'last132');")
  major,folder,size=raw.split('|');size=int(size);major=int(major);folder=Path(folder.rstrip('/'))
+ if major>17 or major<16:fail('unsupported source SQL Server major version')
  if not folder.is_absolute() or folder.resolve()!=folder or not folder.is_dir() or stat.S_IMODE(folder.stat().st_mode)&0o007 or not 0<size<=MAX_BYTES:fail('unverified native backup storage or source size')
  capacity(folder,size+1024**3)
  if q("SELECT COUNT(*) FROM sys.databases WHERE name=N'last132' AND state_desc=N'ONLINE' AND is_encrypted=0;")!='1':fail('source offline/unknown or encrypted')

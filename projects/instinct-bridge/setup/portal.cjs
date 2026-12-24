@@ -32,7 +32,7 @@ const validPhone=s=>/^[1-9][0-9]{7,14}$/.test(s||'');
 const validConfig=f=> validPhone(f.owner)&&validPhone(f.bot)&&f.owner!==f.bot&&validPhone(f.telegram)&&/^[1-9][0-9]{0,9}$/.test(f.apiId||'')&&Number(f.apiId)<=2147483647&&/^[0-9a-f]{32}$/i.test(f.apiHash||'');
 function createPortal({tokenHash,begin,now=Date.now,ttl=25*60*1000,basePath='/'}){
  if(!/^[a-f0-9]{64}$/.test(tokenHash))throw Error('Invalid token hash');
- if(!/^\/(?:[a-z0-9_-]+\/)?$/.test(basePath))throw Error('Invalid base path');
+ if(!/^\/(?:[a-z0-9_-]+\/)*$/.test(basePath))throw Error('Invalid base path');
  const until=now()+ttl; let session=null,used=false,failures=0,stage='config',pairing='',decision=null,closed=false,diagnostic='UNKNOWN_UNKNOWN';
  const nonce=random(), csrf=random();
  function page(body,refresh=false){return '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DRVO | ربط Instinct</title>'+(refresh?'<meta http-equiv="refresh" content="3">':'')+'<style nonce="'+nonce+'">body{font:17px system-ui;background:#f4f6f8;color:#17232d;margin:0;padding:22px}main{max-width:490px;margin:30px auto;background:white;padding:22px;border-radius:18px}h1{font-size:26px}p{line-height:1.8}label{display:block;margin:12px 0}input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #b6c3c7;border-radius:10px;font-size:17px;direction:ltr}button{background:#176646;color:white;border:0;padding:14px;width:100%;border-radius:10px;font-size:17px;margin-top:14px}code{font-size:26px;display:block;text-align:center;direction:ltr;letter-spacing:2px}small{color:#53616a}</style><main><h1>ربط Instinct</h1>'+body+'</main></html>'}

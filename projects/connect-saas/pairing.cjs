@@ -66,7 +66,7 @@ async function pairWorkspace({db,tenantId,stateRoot,approvedUse=false,providerAu
   try{whatsapp?.end(undefined)}catch{}try{await telegram?.disconnect()}catch{}await saving;vault?.close();
  }
 }
-function createPairingManager({db,stateRoot,providerAuthorized=()=>false,portalFactory,performPair=pairWorkspace,getVaultKey=null,ttl=25*60*1000,maxConcurrent=3}){
+function createPairingManager({db,stateRoot,providerAuthorized=()=>false,portalFactory,performPair=pairWorkspace,getVaultKey=null,basePath='',ttl=25*60*1000,maxConcurrent=3}){
  const entries=new Map(),paths=new Map();
  function cancel(tenantId){const e=entries.get(tenantId);if(!e)return;entries.delete(tenantId);paths.delete(e.path);clearTimeout(e.timer);e.abort.abort()}
  return {
@@ -77,7 +77,7 @@ function createPairingManager({db,stateRoot,providerAuthorized=()=>false,portalF
    const secret=crypto.randomBytes(32).toString('hex'),p='/_pair_'+crypto.randomBytes(16).toString('hex')+'/',abort=new AbortController();
    const create=portalFactory||require('../instinct-bridge/setup/portal.cjs').createPortal;
    const entry={path:p,abort,tenantId,finished:false};
-   const portal=create({tokenHash:crypto.createHash('sha256').update(secret).digest('hex'),basePath:p,ttl,begin:async(f,c)=>{
+   const portal=create({tokenHash:crypto.createHash('sha256').update(secret).digest('hex'),basePath:basePath+p,ttl,begin:async(f,c)=>{
     let vaultKey;
     try{
      if(getVaultKey)vaultKey=getVaultKey(tenantId);
@@ -90,10 +90,12 @@ function createPairingManager({db,stateRoot,providerAuthorized=()=>false,portalF
    return p+'#'+secret;
   },
   handle(req,res,tenantId){
-   const p=req.url.match(/^\/_pair_[a-f0-9]{32}\//)?.[0];if(!p)return false;
+   const rawUrl=req.url.split('?',1)[0];
+   const scoped=basePath&&rawUrl.startsWith(basePath+'/')?rawUrl.slice(basePath.length):rawUrl;
+   const p=scoped.match(/^\/_pair_[a-f0-9]{32}\//)?.[0];if(!p)return false;
    const e=paths.get(p);
    if(!e||e.tenantId!==tenantId||!providerAuthorized(tenantId)||!db.pilotState(tenantId)?.consented){res.writeHead(403,{'Cache-Control':'no-store'});res.end('غير مصرح');return true}
-   req.url='/'+req.url.slice(p.length);e.portal.server.emit('request',req,res);return true;
+   req.url='/'+scoped.slice(p.length);e.portal.server.emit('request',req,res);return true;
   },
   cancel,close(){for(const id of [...entries.keys()])cancel(id)}
  };

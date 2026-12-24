@@ -18,8 +18,8 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 root=/opt/drvo
 service=drvo-central.service
 env_file=/etc/drvo/central.env
-old=6066a22c9dc4ae4e234e3643ab9a6eca40688604
-sha=c4403cdcc1e2d508cd70a21353b490aab690d6fb
+old=c4403cdcc1e2d508cd70a21353b490aab690d6fb
+sha=a0a44e87032278ea954c04670251a03010420821
 
 exec 9>/run/lock/drvo-central-release.lock
 flock -n 9 || { echo CENTRAL_RELEASE_LOCK_BUSY; exit 1; }
@@ -37,6 +37,15 @@ node -e 'if(Number(process.versions.node.split(".")[0])<20)process.exit(1)'
 systemctl is-active --quiet "$service" || { echo CENTRAL_SERVICE_NOT_ACTIVE; exit 1; }
 [[ -f "$env_file" && "$(stat -c %a "$env_file")" == 600 ]] || { echo CENTRAL_ENV_PERMISSIONS_UNEXPECTED; exit 1; }
 echo CENTRAL_PRECONDITIONS=PASS
+
+# His closed cards live in a small state file the service writes. Create it with the service
+# user as owner and prove that user can write there; if it cannot, the release stops rather than
+# shipping a close button whose record dies with the next restart.
+svc_user=$(systemctl show -p User --value "$service" 2>/dev/null || true)
+[[ -z "$svc_user" ]] && svc_user=root
+install -d -m 0700 -o "$svc_user" -g "$svc_user" /var/lib/drvo-central
+runuser -u "$svc_user" -- test -w /var/lib/drvo-central || { echo CENTRAL_STATE_DIR_NOT_WRITABLE; exit 1; }
+echo "CENTRAL_STATE_DIR_WRITABLE=PASS user=$svc_user"
 
 # Fetch exactly the reviewed commit and stage a private copy of it before anything is switched.
 timeout 180s git -C "$root" fetch --quiet --no-tags origin "$sha" || { echo CENTRAL_FETCH_FAILED; exit 1; }

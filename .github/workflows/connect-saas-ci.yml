@@ -23,3 +23,8 @@ jobs:
         with:
           node-version: '24'
       - run: node --test projects/connect-saas/*.test.cjs projects/instinct-bridge/*.test.cjs projects/instinct-bridge/setup/*.test.cjs
+      - name: Pinned provider SDK compatibility (offline session test)
+        working-directory: projects/instinct-bridge
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node ../connect-saas/sdk-vault-check.cjs

@@ -1,0 +1,39 @@
+# Install only after operator-reviewed provisioning and authorization.
+[Unit]
+Description=DRVO Connect private tenant worker %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=dc-%i
+Group=dc-%i
+Environment=CONNECT_WORKER_SLOT=%i
+EnvironmentFile=/etc/drvo-connect/workers/%i.env
+LoadCredentialEncrypted=vault-key:/etc/drvo-connect/credentials/%i.cred
+ExecStart=/usr/bin/node /opt/drvo-connect-private/connect-saas/worker-service.cjs
+StateDirectory=drvo-connect-worker-%i
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadOnlyPaths=/run/drvo-connect-control/%i
+InaccessiblePaths=-/var/lib/drvo-connect-preview -/var/lib/drvo-instinct-bridge
+MemoryMax=384M
+CPUQuota=50%
+TasksMax=64
+LimitCORE=0
+TimeoutStopSec=20s
+RuntimeMaxSec=24h
+Restart=no
+# Intentionally no [Install] section: no automatic boot or unattended activation.

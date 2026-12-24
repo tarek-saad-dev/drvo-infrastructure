@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Manual DBA recovery gate. No migration, schema apply, flags or history edits.
+Only the fixed last132 target. No CLI SQL, paths, host, image, or credentials."""
+import datetime,hashlib,json,os,re,secrets,shutil,stat,subprocess,sys,tempfile,time,uuid
+from pathlib import Path
+IMAGE='mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff'
+CLIENT='/opt/mssql-tools18/bin/sqlcmd'
+RECOVERY_DB='casher_accounting_recovery'
+BACKUP_CONTAINER='/var/opt/mssql/data/casher-restore.bak'
+ROOT=Path('/var/lib/drvo-casher-recovery')
+MAX_BYTES=12*1024**3
+def fail(msg): raise ValueError(msg)
+def run(args,*,env=None,stdin=None,timeout=120):
+ r=subprocess.run(args,input=stdin,text=True,capture_output=True,timeout=timeout,env=env)
+ if r.returncode: fail('operation failed')
+ return r.stdout.strip()
+def sql_args(login,db):
+ return [CLIENT,'-S','127.0.0.1,1433','-U',login,'-d',db,'-C','-b','-l','5','-t','600','-h','-1','-W','-s','|','-x','-r','1']
+def sql_text(q):return 'SET NOCOUNT ON;\n'+q+'\nGO\n'
+def sql_local(login,password,db,q):
+ return run(sql_args(login,db),env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','SQLCMDPASSWORD':password},stdin=sql_text(q),timeout=650)
+def sql_container(name,password,db,q):
+ # Secret is stdin environment inherited by docker only; never put it in argv.
+ env=dict(os.environ,SQLCMDPASSWORD=password)
+ return run(['docker','exec','-i','-e','SQLCMDPASSWORD',name,*sql_args('sa',db)],env=env,stdin=sql_text(q),timeout=650)
+def literal(s):return "N'"+s.replace("'","''")+"'"
+def fixed_backup_sql(path):
+ if not re.fullmatch(r'/[A-Za-z0-9_./-]+/casher-accounting-[0-9a-f]{32}\.bak',str(path)) or '..' in Path(path).parts:fail('invalid backup path')
+ return 'BACKUP DATABASE [last132] TO DISK='+literal(str(path))+' WITH COPY_ONLY,CHECKSUM,NOINIT;'
+def parse_filelist(raw):
+ rows=[];names=set();total=0
+ for line in raw.splitlines():
+  cols=line.split('|')
+  if len(cols)<7:fail('unexpected FILELISTONLY output')
+  name,kind=cols[0].strip(),cols[2].strip()
+  if not re.fullmatch(r'[A-Za-z0-9_. -]{1,128}',name) or name in names or kind not in ('D','L') or not cols[4].strip().isdigit():fail('unsupported backup layout')
+  size=int(cols[4]); total+=size; names.add(name);rows.append((name,kind))
+ if not 2<=len(rows)<=32 or not {'D','L'}<={k for _,k in rows} or total<=0 or total>MAX_BYTES:fail('unsupported restore capacity')
+ return rows,total
+def restore_sql(rows):
+ moves=[]
+ for i,(name,kind) in enumerate(rows):
+  if not re.fullmatch(r'[A-Za-z0-9_. -]{1,128}',name) or kind not in ('D','L'):fail('unsupported logical file')
+  moves.append('MOVE '+literal(name)+' TO '+literal('/var/opt/mssql/data/casher-restore-'+str(i)+('.mdf' if kind=='D' else '.ldf')))
+ return 'RESTORE DATABASE ['+RECOVERY_DB+'] FROM DISK='+literal(BACKUP_CONTAINER)+' WITH '+','.join(moves)+',CHECKSUM,RECOVERY;'
+def digest(path):
+ h=hashlib.sha256()
+ with path.open('rb') as f:
+  for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk)
+ return h.hexdigest()
+def capacity(path,required):
+ if shutil.disk_usage(path).free<required:fail('insufficient disk')
+def restore_isolated(backup,source_major,expected_sha):
+ if not backup.is_file() or backup.is_symlink() or digest(backup)!=expected_sha:fail('backup integrity mismatch')
+ name='drvo-casher-recovery-'+uuid.uuid4().hex
+ password='Fixture!Aa9'+secrets.token_hex(24)
+ # Image must already have been reviewed and staged; never pull during recovery.
+ run(['docker','image','inspect',IMAGE])
+ docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
+ capacity(docker_root,backup.stat().st_size+1024**3)
+ mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
+ if not mem or int(mem[1])<4*1024**2:fail('insufficient isolated recovery memory')
+ created=False;volumes=[]
+ try:
+  run(['docker','create','--name',name,'--network','none','--memory','4g','--cpus','2','-e','ACCEPT_EULA=Y','-e','MSSQL_PID=Developer','-e','MSSQL_MEMORY_LIMIT_MB=2048','-e','MSSQL_SA_PASSWORD',IMAGE],env=dict(os.environ,MSSQL_SA_PASSWORD=password))
+  created=True;run(['docker','start',name])
+  if run(['docker','inspect','--format','{{.HostConfig.NetworkMode}}',name])!='none' or run(['docker','port',name]):fail('restore container not isolated')
+  mounts=json.loads(run(['docker','inspect','--format','{{json .Mounts}}',name]))
+  if any(m['Type']!='volume' for m in mounts):fail('unexpected restore mount')
+  volumes=[m['Name'] for m in mounts]
+  deadline=time.monotonic()+150
+  while True:
+   try: major=int(sql_container(name,password,'master',"SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion'));"));break
+   except (ValueError,subprocess.TimeoutExpired):
+    if time.monotonic()>deadline:fail('restore engine unavailable')
+    time.sleep(2)
+  if major<source_major:fail('restore engine older than source')
+  run(['docker','cp',str(backup),name+':'+BACKUP_CONTAINER],timeout=300)
+  run(['docker','exec','-u','0',name,'chown','mssql:root',BACKUP_CONTAINER])
+  run(['docker','exec','-u','0',name,'chmod','400',BACKUP_CONTAINER])
+  if run(['docker','exec',name,'sha256sum',BACKUP_CONTAINER]).split()[0]!=expected_sha:fail('isolated copy mismatch')
+  sql_container(name,password,'master','RESTORE VERIFYONLY FROM DISK='+literal(BACKUP_CONTAINER)+' WITH CHECKSUM;')
+  rows,total=parse_filelist(sql_container(name,password,'master','RESTORE FILELISTONLY FROM DISK='+literal(BACKUP_CONTAINER)+';'))
+  capacity(docker_root,total+1024**3)
+  if sql_container(name,password,'master',"SELECT COUNT(*) FROM sys.databases WHERE name=N'"+RECOVERY_DB+"';")!='0':fail('restore target exists')
+  sql_container(name,password,'master',restore_sql(rows))
+  sql_container(name,password,'master',"DBCC CHECKDB(N'"+RECOVERY_DB+"') WITH NO_INFOMSGS,ALL_ERRORMSGS;")
+  if sql_container(name,password,'master',"SELECT COUNT(*) FROM msdb.dbo.restorehistory r JOIN msdb.dbo.backupset b ON b.backup_set_id=r.backup_set_id WHERE r.destination_database_name=N'"+RECOVERY_DB+"' AND b.database_name=N'last132' AND b.is_copy_only=1 AND b.has_backup_checksums=1 AND b.is_damaged=0;")!='1':fail('restore linkage unverified')
+  return {'restoreDatabase':RECOVERY_DB,'restoreEngineMajor':major,'copyOnly':True,'checksumVerified':True,'restoreVerified':True,'integrityVerified':True}
+ finally:
+  if created:
+   run(['docker','rm','-fv',name],timeout=120)
+   if subprocess.run(['docker','container','inspect',name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:fail('restore cleanup failed')
+   for volume in volumes:
+    if subprocess.run(['docker','volume','inspect',volume],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:fail('restore volume cleanup failed')
+def protected(path,mode,directory=False):
+ s=path.lstat()
+ if s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=mode or not (stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode)):fail('unprotected operator configuration')
+def production(approval):
+ if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted DBA approval reference required')
+ protected(ROOT,0o700,True)
+ # Trusted operator supplies existing authorized credential through stdin, never persisted or echoed.
+ login=sys.stdin.readline().rstrip('\n');password=sys.stdin.readline().rstrip('\n')
+ if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',login) or not password or '\n' in password or '\r' in password:fail('invalid protected credentials')
+ q=lambda query:sql_local(login,password,'master',query)
+ raw=q("SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion')),CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultBackupPath')),COALESCE(SUM(CONVERT(bigint,m.size))*8192,0) FROM sys.master_files m WHERE m.database_id=DB_ID(N'last132');")
+ major,folder,size=raw.split('|');size=int(size);major=int(major);folder=Path(folder.rstrip('/'))
+ if not folder.is_absolute() or folder.resolve()!=folder or not folder.is_dir() or stat.S_IMODE(folder.stat().st_mode)&0o007 or not 0<size<=MAX_BYTES:fail('unverified native backup storage or source size')
+ capacity(folder,size+1024**3)
+ if q("SELECT COUNT(*) FROM sys.databases WHERE name=N'last132' AND state_desc=N'ONLINE' AND is_encrypted=0;")!='1':fail('source offline/unknown or encrypted')
+ run(['docker','image','inspect',IMAGE])
+ docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
+ capacity(docker_root,size*2+1024**3)
+ mem=re.search(r'^MemAvailable:\s+(\d+) kB
+ if path.exists() or path.is_symlink():fail('backup path collision')
+ q(fixed_backup_sql(path))
+ if not path.is_file() or path.is_symlink() or not path.stat().st_size:fail('backup inaccessible on native host')
+ # Preserve original backup; restrict access to its owner. Never remove it.
+ os.chmod(path,0o600);sha=digest(path)
+ proof=restore_isolated(path,major,sha)
+ receipt=dict(scope='production-recovery',sourceDatabase='last132',backupId=path.name,backupSha256=sha,approvalRef=approval,verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**proof)
+ out=ROOT/(path.stem+'.receipt.json')
+ with out.open('x') as f:
+  os.chmod(out,0o600);json.dump(receipt,f,sort_keys=True);f.flush();os.fsync(f.fileno())
+ print(json.dumps(receipt,sort_keys=True))
+if __name__=='__main__':
+ try:
+  if len(sys.argv)!=2:fail('one approved recovery reference required')
+  production(sys.argv[1])
+ except Exception:
+  print('CASHER_RECOVERY_NOT_VERIFIED',file=sys.stderr);sys.exit(1)
+,Path('/proc/meminfo').read_text(),re.M)
+ if not mem or int(mem[1])<4*1024**2:fail('insufficient isolated recovery memory')
+ path=folder/('casher-accounting-'+uuid.uuid4().hex+'.bak')
+ if path.exists() or path.is_symlink():fail('backup path collision')
+ q(fixed_backup_sql(path))
+ if not path.is_file() or path.is_symlink() or not path.stat().st_size:fail('backup inaccessible on native host')
+ # Preserve original backup; restrict access to its owner. Never remove it.
+ os.chmod(path,0o600);sha=digest(path)
+ proof=restore_isolated(path,major,sha)
+ receipt=dict(scope='production-recovery',sourceDatabase='last132',backupId=path.name,backupSha256=sha,approvalRef=approval,verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**proof)
+ out=ROOT/(path.stem+'.receipt.json')
+ with out.open('x') as f:
+  os.chmod(out,0o600);json.dump(receipt,f,sort_keys=True);f.flush();os.fsync(f.fileno())
+ print(json.dumps(receipt,sort_keys=True))
+if __name__=='__main__':
+ try:
+  if len(sys.argv)!=2:fail('one approved recovery reference required')
+  production(sys.argv[1])
+ except Exception:
+  print('CASHER_RECOVERY_NOT_VERIFIED',file=sys.stderr);sys.exit(1)

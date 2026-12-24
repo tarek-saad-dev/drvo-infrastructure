@@ -128,3 +128,18 @@ digest="$(docker exec "$name" sha256sum /var/opt/mssql/data/casher_plan_fixture.
 [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
 printf '{"scope":"fixture-only","sourceDatabase":"last132","restoreDatabase":"casher_plan_fixture_recovered","backupSha256":"%s","copyOnly":true,"checksumVerified":true,"restoreVerified":true,"integrityVerified":true}\n' "$digest"
 
+
+# Exercise the actual portable restore adapter against a second isolated instance.
+backup="/var/opt/mssql/data/casher-accounting-$(openssl rand -hex 16).bak"
+sql_text="$(PYTHONPATH="$(dirname -- "${BASH_SOURCE[0]}")" python3 -B -c 'from pathlib import Path; from casher_recovery_operator import fixed_backup_sql; import sys; print(fixed_backup_sql(Path(sys.argv[1])))' "$backup")"
+admin master <<< "$sql_text"
+major="$(admin master <<< "SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion'));")"
+tmp="$(mktemp -d)"
+# Keep source fixture cleanup trap; remove local backup using explicit cleanup even on failure.
+docker cp "$name:$backup" "$tmp/fixture.bak"
+docker stop "$name" >/dev/null
+rc=0
+python3 -B "$(dirname -- "${BASH_SOURCE[0]}")/casher_recovery_fixture.py" "$tmp/fixture.bak" "$major" || rc=$?
+rm -rf -- "$tmp"
+[[ "$rc" == 0 ]]
+echo 'PORTABLE_RECOVERY_SECOND_ISOLATED_INSTANCE=PASS'

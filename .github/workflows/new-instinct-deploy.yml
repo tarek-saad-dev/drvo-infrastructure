@@ -1,0 +1,81 @@
+name: new-instinct deployment
+on:
+  pull_request:
+    paths: ['ops/new-instinct-deploy.sh', '.github/workflows/new-instinct-deploy.yml']
+  workflow_dispatch:
+    inputs:
+      sha: { description: 'Exact commit of tarek-saad-dev/new-instinct (on main, CI green)', required: true, type: string }
+      domain: { description: 'Public host name, or - for none', required: true, default: '-', type: string }
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - run: bash -n ops/new-instinct-deploy.sh && shellcheck -S error ops/new-instinct-deploy.sh
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' && github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: { contents: read }
+    env:
+      SHA: ${{ inputs.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require an exact commit on main with green CI
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          r=repos/tarek-saad-dev/new-instinct
+          s=$(gh api "$r/compare/$SHA...main" --jq .status); [[ "$s" == identical || "$s" == ahead ]]
+          [[ $(gh api "$r/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push" --jq '[.workflow_runs[]|select(.conclusion=="success")]|length') -ge 1 ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: tarek-saad-dev/new-instinct, ref: '${{ inputs.sha }}', persist-credentials: false }
+      - run: |
+          docker build -q -t "new-instinct-agent:$SHA" -f deploy/Dockerfile.agent .
+          docker build -q -t "new-instinct-desktop:$SHA" desktop
+          docker save -o images.tar "new-instinct-agent:$SHA" "new-instinct-desktop:$SHA"
+          tar -czf bundle.tgz images.tar deploy
+          ls -lh bundle.tgz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: { name: bundle, path: bundle.tgz, retention-days: 1, compression-level: 0 }
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions: { contents: read }
+    concurrency: { group: drvo-production-admin, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { name: bundle }
+      - name: Deploy to the server
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          SHA: ${{ inputs.sha }}
+          DOMAIN: ${{ inputs.domain }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$DOMAIN" =~ ^[a-z0-9.-]+$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          bash -n ops/new-instinct-deploy.sh
+          remote=$(cat ops/new-instinct-deploy.sh)
+          { printf '%s %s\n' "$SHA" "$DOMAIN"; cat bundle.tgz; } | timeout 1300 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=25 -o ServerAliveInterval=20 \
+            -i "$tmp/key" "drvo-automation@$VPS_HOST" "admin $remote"

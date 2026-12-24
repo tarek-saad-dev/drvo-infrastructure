@@ -79,11 +79,11 @@ jobs:
               file.write_bytes(subprocess.check_output(['git','-C',str(root),'show',sha+':'+name]))
           if p.manifest(root,sha)!=sys.argv[3]:raise SystemExit('Manifest mismatch')
           PY
-              PYTHONPATH=tools python3 -B - "$CANDIDATE_SHA" "$REGISTRY_MANIFEST" <<'PY'
+              PYTHONPATH=tools python3 -B - "$CANDIDATE_SHA" "$REGISTRY_MANIFEST" "$MANIFEST" <<'PY'
           import hashlib,json,sys
           from pathlib import Path
           d=json.loads(Path('docs/casher-registry-manifest.json').read_text())
-          if d.get('sourceSha')!=sys.argv[1] or hashlib.sha256(json.dumps(d['manifest'],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()!=sys.argv[2]:raise SystemExit('Registry manifest mismatch')
+          if d.get('sourceSha')!=sys.argv[1] or d.get('bundleManifestDigest')!=sys.argv[3] or d.get('registryManifestDigest')!=sys.argv[2] or hashlib.sha256(json.dumps(d['manifest'],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()!=sys.argv[2]:raise SystemExit('Registry manifest mismatch')
           PY
               ;;
             *) exit 64 ;;

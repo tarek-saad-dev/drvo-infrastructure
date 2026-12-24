@@ -1,0 +1,749 @@
+{
+  "sourceSha": "7e9cafc9a722f110390d77b521200c85b7e80e95",
+  "manifest": [
+    {
+      "migrationId": 1,
+      "migrationKey": "platform-core",
+      "name": "DRVO-003 Platform Core schema",
+      "dependencies": [],
+      "checksum": "dce97a5ca86264c039dce963221e990ab28c1dfe59112c403cdc36e52899c5ed",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Drop only newly created DRVO platform tables after confirming they are empty and unused."
+      }
+    },
+    {
+      "migrationId": 2,
+      "migrationKey": "platform-bootstrap",
+      "name": "DRVO-003 Platform bootstrap tenant and mappings",
+      "dependencies": [
+        "platform-core"
+      ],
+      "checksum": "5fa254c2bdf5cb0d376a7f26e24c86da877cb260f93643099a7a6a206a63b837",
+      "control": {
+        "kind": "data",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Restore the approved pre-migration backup or reverse only the bootstrap tenant/mapping rows after reconciliation."
+      }
+    },
+    {
+      "migrationId": 3,
+      "migrationKey": "booking-prerequisites",
+      "name": "DRVO-004 Booking scheduling prerequisites",
+      "dependencies": [
+        "platform-bootstrap"
+      ],
+      "checksum": "7288fb9fb165e7968125cc7640e4f96b792a68bd4aec26515c471c5e0b42e9d3",
+      "control": {
+        "kind": "verification",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "none",
+        "rollbackStrategy": "No schema/data mutation; no rollback required."
+      }
+    },
+    {
+      "migrationId": 4,
+      "migrationKey": "queue-prerequisites",
+      "name": "DRVO-005 Queue scheduling prerequisites",
+      "dependencies": [
+        "platform-bootstrap"
+      ],
+      "checksum": "7b538c1bff6abc5ae5087a87c1c94b6ceb22de2e562ecf2e584b54831fd241f1",
+      "control": {
+        "kind": "verification",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "none",
+        "rollbackStrategy": "No schema/data mutation; no rollback required."
+      }
+    },
+    {
+      "migrationId": 5,
+      "migrationKey": "operational-calendar-prerequisites",
+      "name": "DRVO-006 Operational calendar prerequisites",
+      "dependencies": [
+        "platform-bootstrap"
+      ],
+      "checksum": "8c54d8fdec774cffc590558fd151529ed6560aeaf1c3c7130a18764daa7de248",
+      "control": {
+        "kind": "verification",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "none",
+        "rollbackStrategy": "No schema/data mutation; no rollback required."
+      }
+    },
+    {
+      "migrationId": 6,
+      "migrationKey": "treasury-movement-registry",
+      "name": "DRVO-007 Treasury movement registry",
+      "dependencies": [
+        "platform-bootstrap"
+      ],
+      "checksum": "22d790bd64169e47c610161508619091286873752bfe9d6494a72eeb407bad8c",
+      "control": {
+        "kind": "mixed",
+        "risk": "HIGH",
+        "requiresBackup": true,
+        "lockProfile": "potentially-blocking",
+        "rollbackStrategy": "Restore the approved backup; manual down migration is intentionally not automated for TblCashMove changes."
+      }
+    },
+    {
+      "migrationId": 7,
+      "migrationKey": "booking-hold-key",
+      "name": "DRVO-004 Booking HoldKey NVARCHAR(200)",
+      "dependencies": [
+        "booking-prerequisites"
+      ],
+      "checksum": "5b55a8a9feaa6301bf87253c2712cc68e05532e3476eeb373c52c9117c13b91b",
+      "control": {
+        "kind": "schema",
+        "risk": "HIGH",
+        "requiresBackup": true,
+        "lockProfile": "potentially-blocking",
+        "rollbackStrategy": "Restore the approved backup; shrinking HoldKey automatically is not supported."
+      }
+    },
+    {
+      "migrationId": 8,
+      "migrationKey": "ins-cash-move-sales-guard",
+      "name": "DRVO-009 InsCashMoveSales Treasury coexistence guard",
+      "dependencies": [
+        "treasury-movement-registry"
+      ],
+      "checksum": "ad7cb9b01374971ebb17e15ef2aacabecc61f6738fa00095a1236c0991804b69",
+      "control": {
+        "kind": "mixed",
+        "risk": "HIGH",
+        "requiresBackup": true,
+        "lockProfile": "potentially-blocking",
+        "rollbackStrategy": "Restore approved backup; re-create prior InsCashMoveSales body from scripts/audit-branches/_insCashMoveSales.sql if rollback required."
+      }
+    },
+    {
+      "migrationId": 9,
+      "migrationKey": "commercial-subscription-tenant-apps",
+      "name": "DRVO-012 Commercial plans, subscriptions, industry pack and installed-app state",
+      "dependencies": [
+        "platform-core",
+        "platform-bootstrap"
+      ],
+      "checksum": "a711f08b6e4ff2954611145120ed6d26634e55d0c67a9ecbc35bc3b792f96427",
+      "control": {
+        "kind": "mixed",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive schema: roll back by reverting the application commit (legacy code reads only TenantAppEntitlement.Enabled and ignores new tables/columns), then forward-fix. Restore the approved backup only when explicitly required. Dropping DRVO-012 tables/columns is not a normal rollback and needs explicit approval before any real use."
+      }
+    },
+    {
+      "migrationId": 10,
+      "migrationKey": "master-data-tenancy",
+      "name": "DRVO-015 Shared master-data tenancy (TenantId on customers, catalog, payment methods, expense categories, employees)",
+      "dependencies": [
+        "platform-core",
+        "platform-bootstrap"
+      ],
+      "checksum": "228bfbad49e6101fc3ea04998751d784921ad0d32c5242b9754d3fc059adb428",
+      "control": {
+        "kind": "mixed",
+        "risk": "HIGH",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive schema with CASHER_BOOT backfill: there is no safe app-only rollback once tenant-aware code is live, because pre-DRVO-015 code inserts master-data rows without TenantId and those inserts fail against the NOT NULL column. Roll back by forward-fix. If the application commit must be reverted, first restore the approved backup or relax TenantId to NULL under explicit approval. Dropping the DRVO-015 columns, keys or indexes is not a normal rollback and needs explicit approval before any real use."
+      }
+    },
+    {
+      "migrationId": 11,
+      "migrationKey": "tenant-brand-profile",
+      "name": "DRVO-017 Tenant brand profile (display name, logo, contact, colors, receipt footer, timezone, booking origins)",
+      "dependencies": [
+        "platform-core",
+        "platform-bootstrap"
+      ],
+      "checksum": "0ee043c4260234d091457160dfc50953ee88f5da9eee4967162d4e25192210f1",
+      "control": {
+        "kind": "mixed",
+        "risk": "LOW",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive schema: roll back by reverting the application commit (pre-DRVO-017 code never reads dbo.TenantBrandProfile and ignores the admin.tenant page row), then forward-fix. Dropping the table is not a normal rollback and needs explicit approval before any real use."
+      }
+    },
+    {
+      "migrationId": 12,
+      "migrationKey": "messaging-tenancy",
+      "name": "DRVO-018 Messaging, WhatsApp and AI receptionist multi-tenancy",
+      "dependencies": [
+        "platform-core",
+        "platform-bootstrap"
+      ],
+      "checksum": "bd2f33c78aeca03fa96a391c26ab14ed8e376da07ef0378012f69a404958c98e",
+      "control": {
+        "kind": "mixed",
+        "risk": "HIGH",
+        "requiresBackup": true,
+        "lockProfile": "potentially-blocking",
+        "rollbackStrategy": "Expand-only for data: TenantId columns stay NULLable, so reverting the application commit keeps legacy inserts working (legacy code ignores TenantId), then forward-fix and re-run apply to backfill rows written during the rollback. Global unique constraints on provider message ids, idempotency keys, conversation identity and knowledge keys are replaced by tenant-leading unique indexes; during an app rollback uniqueness still holds per tenant (NULL TenantId rows are unique among themselves). Recreating the global constraints or dropping DRVO-018 tables/columns is not a normal rollback and needs explicit approval. Restore the approved backup only when explicitly required."
+      }
+    },
+    {
+      "migrationId": 13,
+      "migrationKey": "public-self-service-signup",
+      "name": "DRVO public self-service signup control-plane table",
+      "dependencies": [
+        "commercial-subscription-tenant-apps",
+        "master-data-tenancy"
+      ],
+      "checksum": "38c03cf22444a46ead751747d5cbc39605a2b5f02a79fb17006bacc1399829c5",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive table only. Application rollback ignores dbo.PublicSignupRegistration. Do not drop provisioned tenants during rollback; forward-fix the signup path instead."
+      }
+    },
+    {
+      "migrationId": 14,
+      "migrationKey": "tenant-plan-requests",
+      "name": "DRVO tenant plan quote and manual review requests (no payment collection)",
+      "dependencies": [
+        "commercial-subscription-tenant-apps"
+      ],
+      "checksum": "e9ae8a4dc956fcf1d9c0034c343573b217f6586dcdafd4584fd07f438d5f4e9a",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive only; revert the feature code without dropping the request/audit table."
+      }
+    },
+    {
+      "migrationId": 15,
+      "migrationKey": "modular-commercial-drafts",
+      "name": "DRVO modular price catalog and tenant draft-selection foundation (no paid entitlements)",
+      "dependencies": [
+        "commercial-subscription-tenant-apps",
+        "tenant-plan-requests"
+      ],
+      "checksum": "29dc0e7d2214d0170cf188b3c4fa1ad96872fda258da3a42a3eca071bce99aaa",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive new tables only; roll back application code and leave draft/catalog tables intact. Never drop tenant history."
+      }
+    },
+    {
+      "migrationId": 16,
+      "migrationKey": "modular-draft-selection-catalog",
+      "name": "Insert-only unpriced draft catalog pointers for tenant app selection",
+      "dependencies": [
+        "modular-commercial-drafts"
+      ],
+      "checksum": "a7feb5c9c805b9e03dbd9d345752783cde87d715e1237d4a32ff97113582ed19",
+      "control": {
+        "kind": "data",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive unpriced draft rows only. Revert the API/UI; do not delete historical draft selections."
+      }
+    },
+    {
+      "migrationId": 17,
+      "migrationKey": "modular-quote-requests",
+      "name": "Nonpayable modular quote inquiry snapshots (no amounts or orders)",
+      "dependencies": [
+        "modular-draft-selection-catalog"
+      ],
+      "checksum": "88712b40a751cee4df9f45ee692e697a0a87ccda1d29d6d6460b382430c77c82",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive-only inquiry table; application rollback leaves existing inquiry history intact."
+      }
+    },
+    {
+      "migrationId": 18,
+      "migrationKey": "modular-inquiry-reviews",
+      "name": "Operator audit of unpriced modular inquiries without orders or payment",
+      "dependencies": [
+        "modular-quote-requests"
+      ],
+      "checksum": "23f6a17254b115b73cdde20b94f9628e35803a60342eb5a7c1c5a15d0ffd4f57",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive-only review table/index; code rollback does not delete reviews or tenant requests."
+      }
+    },
+    {
+      "migrationId": 19,
+      "migrationKey": "tariff-research-review",
+      "name": "Internal non-billable tariff proposal snapshots and independent review",
+      "dependencies": [
+        "modular-inquiry-reviews"
+      ],
+      "checksum": "3f220a1d6dc6e83613a54f20db2e67cf2c6fd26dfb8d50ec6bd4440b965eaec7",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive research table. Revert the operator feature; retain immutable research and audit rows."
+      }
+    },
+    {
+      "migrationId": 20,
+      "migrationKey": "employee-late-deduction",
+      "name": "Automatic employee late deduction cases, settings, and exemption flag",
+      "dependencies": [
+        "platform-core"
+      ],
+      "checksum": "b72a8e5ef6a7757cf0b97d2173f2535f720f02e10bd5aa096a4b211bd78141ec",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive HR schema only. Disable the feature switch and retain tables/column; do not drop historical case or ledger rows."
+      }
+    },
+    {
+      "migrationId": 21,
+      "migrationKey": "booking-cashier-handoff",
+      "name": "Optional barber-to-cashier booking handoff for POS settlement",
+      "dependencies": [
+        "tariff-research-review"
+      ],
+      "checksum": "e16e64b5c00b706161fda24d04e40de8f500e2531169b82b29b10ca0789e98ff",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive handoff table only. Disable portal/POS handoff UI; retain rows for audit."
+      }
+    },
+    {
+      "migrationId": 22,
+      "migrationKey": "retail-product-catalog",
+      "name": "Retail product catalog fields, stock policy, and sale cost snapshot",
+      "dependencies": [
+        "master-data-tenancy"
+      ],
+      "checksum": "b50a83dfe6d9051d1d0d90b1ba1c0a209e84ac0f66a170a275cd2245e3975ab5",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive columns/tables only. Retain ProductCode and policy rows; do not drop historical movements. Disable strict stock mode via TblInventoryStockPolicy.AllowNegativeStock=1 if needed."
+      }
+    },
+    {
+      "migrationId": 23,
+      "migrationKey": "referral-discounts",
+      "name": "Tenant-safe permanent referral codes, one-time claims and 20% discount vouchers",
+      "dependencies": [
+        "master-data-tenancy"
+      ],
+      "checksum": "a7dad6d6d2fb23845f9dc1f9e6970719dc512fa88780e5fd948b445bdc302457",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive tables only; disable referral issuance and lookup routes, preserve historical codes and claims. Never drop data during rollback."
+      }
+    },
+    {
+      "migrationId": 24,
+      "migrationKey": "pos-sale-idempotency",
+      "name": "Tenant-owned serializable POS invoice request ID and replay ledger",
+      "dependencies": [
+        "master-data-tenancy"
+      ],
+      "checksum": "508018ef66ca156bfbba6f895d1db8ad4f1dffa697dd0b3f7cc687c7907e9823",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Additive ledger only. Disable POS_SALE_IDEMPOTENCY_ENABLED to leave invoice posting unchanged; retain recorded request IDs. Never drop financially referenced rows."
+      }
+    },
+    {
+      "migrationId": 25,
+      "migrationKey": "customer-education-occupation-profile",
+      "name": "Optional customer student education or adult occupation fields",
+      "dependencies": [
+        "master-data-tenancy"
+      ],
+      "checksum": "2657299cf44b360c126f231eef20bfa650e03c04ea4c63b60de278e4c1fd65c9",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Nullable additive columns only. Roll back application form/API usage; leave columns and existing records intact."
+      }
+    },
+    {
+      "migrationId": 26,
+      "migrationKey": "cut-club-member-wallet-auth",
+      "name": "CUT CLUB verified member account, pending OTP and revocable session tables",
+      "dependencies": [
+        "platform-core",
+        "master-data-tenancy"
+      ],
+      "checksum": "7bcf95bc5d0121907a1b2fa844d4b7c5cdff948628ac508d964270c3d287f1ee",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Disable CUT_CLUB_MEMBER_WALLET_ENABLED and CUT_CLUB_WEBSITE_AUTH_ENABLED; revoke customer sessions before rollback. Retain the additive tables and immutable audit references; never delete historical loyalty ledger, vouchers or customer records."
+      }
+    },
+    {
+      "migrationId": 27,
+      "migrationKey": "cut-offer-campaign",
+      "name": "Tenant-scoped offer registration, referral and redemption foundation",
+      "dependencies": [
+        "master-data-tenancy",
+        "customer-education-occupation-profile"
+      ],
+      "checksum": "620f5dab9a3ca8523ab8281dbcb30d3d76eadfa0337b875e74bfe7324dc4352e",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Disable campaign reads/writes; retain additive tables, audit records and nullable FacultyName. Do not delete historic redemptions."
+      }
+    },
+    {
+      "migrationId": 28,
+      "migrationKey": "cut-education-catalog",
+      "name": "Tenant education catalog",
+      "dependencies": [
+        "cut-offer-campaign"
+      ],
+      "checksum": "c7043fd01055f10d8208cbbd46beb6a00aa210f4306847299d1dcfaf626ba1e1",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Disable catalog UI and reads; retain approved entries and existing customer profiles."
+      }
+    },
+    {
+      "migrationId": 29,
+      "migrationKey": "cut-offer-operations",
+      "name": "Campaign operations audit",
+      "dependencies": [
+        "cut-offer-campaign"
+      ],
+      "checksum": "f68d400ab6fc3335789868a3791e9afbb654fc83b1a110ab9e5812d0f597af00",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Disable operations routes; retain audit entries and campaign data."
+      }
+    },
+    {
+      "migrationId": 30,
+      "migrationKey": "agent-tool-storage",
+      "name": "Agent tool audit and escalation storage",
+      "dependencies": [
+        "platform-core"
+      ],
+      "checksum": "6afc650b6b0b29f63d632fd76ffe822ac719f3635336a8bbefb473cf487759cc",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Drop dbo.TblAgentToolAudit and dbo.TblBotEscalation. Both tables are new, are written only by the agent tool SQL sinks, and are referenced by no existing object, so dropping them loses no pre-existing data and needs no application rollback. Reverting the application commit first also stops the writes."
+      }
+    },
+    {
+      "migrationId": 31,
+      "migrationKey": "agent-tool-actor",
+      "name": "Agent tool audit caller columns",
+      "dependencies": [
+        "agent-tool-storage"
+      ],
+      "checksum": "2d1f01ef47a0e8de1c8a9f8475e672f657d0e330c728d50860950b5bf6a58ad8",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": false,
+        "lockProfile": "short",
+        "rollbackStrategy": "Drop the two columns: ALTER TABLE dbo.TblAgentToolAudit DROP CONSTRAINT DF_TblAgentToolAudit_Actor, COLUMN Actor, COLUMN ActorRef. No other object references them, and the application falls back to the base insert when they are absent."
+      }
+    },
+    {
+      "migrationId": 40,
+      "migrationKey": "partners-financial-overrides",
+      "name": "Partner financial override SQL state and audit",
+      "dependencies": [
+        "master-data-tenancy"
+      ],
+      "checksum": "446f96db120b3afb66cc764435ec99686b05ca97e6328fb11213b3a143d13ce7",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Retain tables and audit; before activation only, keep verified external state. After cutover never roll back to file-only readers without a reviewed export and frozen writes."
+      }
+    },
+    {
+      "migrationId": 41,
+      "migrationKey": "pos-sale-invoice-history",
+      "name": "Retain unique historical POS invoice numbering",
+      "dependencies": [
+        "pos-sale-idempotency"
+      ],
+      "checksum": "497c1488df7f0f0532f2e2deedd935bfe116033a5ecefca8b83a08e2618dc90f",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Retain additive filtered unique index and request history; do not delete or renumber historic financial records. Investigate any duplicate preflight failure before applying."
+      }
+    },
+    {
+      "migrationId": 42,
+      "migrationKey": "cut-club-member-moderation",
+      "name": "CUT CLUB member suspension, moderation audit and unique-phone auto-link metadata",
+      "dependencies": [
+        "cut-club-member-wallet-auth"
+      ],
+      "checksum": "55eb07664cdb212d6b5f5d68eafb02b8b0c4dbe33a3812205cc94a8838caa5e4",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Disable CUT_CLUB_MEMBER_WALLET_ENABLED and CUT_CLUB_AUTO_LINK_UNIQUE_PHONE_ENABLED, preserving additive access columns and immutable audit history. Do not delete wallet or customer data."
+      }
+    },
+    {
+      "migrationId": 43,
+      "migrationKey": "referral-program-drafts",
+      "name": "Immutable tenant-scoped referral program draft revisions",
+      "dependencies": [
+        "referral-discounts"
+      ],
+      "checksum": "1f7b9b82c437314b504c46460a7527219e204e52d46926f7a20e565e843c33da",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Disable draft administration; retain version history. No financial writes or data deletion."
+      }
+    },
+    {
+      "migrationId": 44,
+      "migrationKey": "referral-program-lifecycle",
+      "name": "Append-only administrative referral program lifecycle",
+      "dependencies": [
+        "referral-program-drafts"
+      ],
+      "checksum": "43551bda207a14805a1a4a6f9882fc5ec27eb3dd256030629060b884b9392486",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Disable administrative lifecycle flag; preserve approval history and immutable drafts. No financial writes."
+      }
+    },
+    {
+      "migrationId": 45,
+      "migrationKey": "referral-program-allocation",
+      "name": "Immutable referral allocation evidence",
+      "dependencies": [
+        "referral-program-lifecycle",
+        "referral-discounts"
+      ],
+      "checksum": "1da674df120119863c9e484da3e82f6151bab44a7bd0a74a34c907389be13f91",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Keep allocation history; no production caller, wallet or checkout activation."
+      }
+    },
+    {
+      "migrationId": 46,
+      "migrationKey": "referral-program-vouchers",
+      "name": "Link dynamic percent vouchers to immutable allocations in existing ledger",
+      "dependencies": [
+        "referral-program-allocation"
+      ],
+      "checksum": "1359fc4cdff016855d3bacfa979532a8780782474ad0e65c1fe51418c7f1a8b1",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Disable dynamic voucher issuance; preserve all existing vouchers and allocation evidence; do not narrow constraint or delete earned rewards."
+      }
+    },
+    {
+      "migrationId": 47,
+      "migrationKey": "referral-program-credit",
+      "name": "Promotional credit spend evidence and owner index",
+      "dependencies": [
+        "referral-program-vouchers"
+      ],
+      "checksum": "d2658bbcd658ae3d2b734160c4ac3df98847a23c18117c9b628380a0f137ff7c",
+      "control": {
+        "kind": "schema",
+        "risk": "MEDIUM",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Disable credit spend path; preserve earned allocations and immutable spend evidence. Never delete balance history."
+      }
+    },
+    {
+      "migrationId": 48,
+      "migrationKey": "referral-credit-restoration",
+      "name": "Append-only promotional credit full refund restoration",
+      "dependencies": [
+        "referral-program-credit"
+      ],
+      "checksum": "3bca293046988a6f537761148b261a1dc2aabdd78c40503dd70c7715c5f2637b",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Disable credit spending and restoration consumers; preserve spend and restoration history."
+      }
+    },
+    {
+      "migrationId": 49,
+      "migrationKey": "cut-club-reward-command",
+      "name": "CUT CLUB reward purchase receipts",
+      "dependencies": [
+        "cut-club-member-wallet-auth"
+      ],
+      "checksum": "eeb5ee885fb0969059496f2d3513ea2457fef52d7eae04b4a525d8544103d00a",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Switch website reward purchase off; keep the receipt table and every purchased voucher."
+      }
+    },
+    {
+      "migrationId": 50,
+      "migrationKey": "cut-club-reward-pricing-v2",
+      "name": "CUT CLUB rewards priced in coins and gems",
+      "dependencies": [
+        "cut-club-reward-command"
+      ],
+      "checksum": "6f5b1a6a8e910fa0eee145af50dad88e0cd5451be18fcb9bffcbd6fde8559b25",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Switch CUT_CLUB_REWARD_PRICING_V2_ENABLED off; the new columns default to 0 and stay unread. Keep every receipt and voucher."
+      }
+    },
+    {
+      "migrationId": 51,
+      "migrationKey": "cut-club-mystery-box",
+      "name": "CUT CLUB mystery box prize table",
+      "dependencies": [
+        "cut-club-reward-pricing-v2"
+      ],
+      "checksum": "2b40936dcf2831104b7b2c2e64011a12bf85659ad1c1d4d5ec54375c04a81181",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Switch CUT_CLUB_MYSTERY_BOX_ENABLED off; the prize table and index stay unread. Keep every receipt, voucher and prize row."
+      }
+    },
+    {
+      "migrationId": 52,
+      "migrationKey": "cut-club-referral-tree",
+      "name": "CUT CLUB referral tree settings and rewards",
+      "dependencies": [
+        "referral-discounts"
+      ],
+      "checksum": "1e052c240a69e87b73cf77f98fdaf7afd194e7b8c58e320e0645eaff839b596a",
+      "control": {
+        "kind": "schema",
+        "risk": "LOW",
+        "requiresBackup": true,
+        "lockProfile": "short",
+        "rollbackStrategy": "Switch CUT_CLUB_REFERRAL_TREE_ENABLED and CUT_CLUB_REFERRAL_TREE_ADMIN_ENABLED off; the new tables stay unread. Keep every award row and ledger movement."
+      }
+    },
+    {
+      "migrationId": 53,
+      "migrationKey": "casher-accounting-additive-v1",
+      "name": "Casher atomic accounting additive schema and readiness",
+      "dependencies": [
+        "cut-club-referral-tree"
+      ],
+      "checksum": "a639cf9c99b987835bbbc17624daac93dec26bbd04f1718c0f464d015735b7cb",
+      "control": {
+        "kind": "schema",
+        "risk": "HIGH",
+        "requiresBackup": true,
+        "requiresManualApproval": true,
+        "lockProfile": "potentially-blocking",
+        "rollbackStrategy": "Atomic rollback before receipt; after receipt retain schema and pause capture while retaining readers and exclusion. Never roll back to unguarded writers."
+      }
+    }
+  ],
+  "legacyChecksums": {
+    "platform-core": [
+      "d2a5174da3249257fb2bc3e20dd335498065124f21cae4d888fb342652c9bb22"
+    ],
+    "treasury-movement-registry": [
+      "2a200262d459b05b77205defb1485dead9e2348b0d31dd20c2eac23f934a7235"
+    ],
+    "booking-hold-key": [
+      "971d67d20237d63323ac6ca5fed3b7ab54ef0e77c33aa23a29a9cfa825473c6c"
+    ],
+    "ins-cash-move-sales-guard": [
+      "c75fa1fc5d99928ff3e16bf79d7b3598f9c067be21e603ce69af1f127f5ab712"
+    ]
+  },
+  "bundleManifestDigest": "518425a64bee20e3286b3d8d405678250c19ac8b9b74c27faffbfec79b0d0831",
+  "registryManifestDigest": "039bd9b23e6f9a4d6f666400a1c80a432f7c004d30300087ed51387b410bcbaf"
+}

@@ -35,6 +35,12 @@ class Contract(unittest.TestCase):
    subprocess.run(['bash','-n'],input='\n'.join(lines)+'\n',text=True,check=True)
   source=(root/'tools/casher_metadata_provision_operator.py').read_text().replace('GUARD_SQL=None','GUARD_SQL='+repr((root/'tools/casher_plan_metadata_guard.sql').read_text())).replace('STATE_SQL=None','STATE_SQL='+repr((root/'tools/casher_plan_metadata_state.sql').read_text()))
   compile(source,'fixture_metadata_operator','exec')
+ def test_exact_candidate_registry_manifest_pin(self):
+  import hashlib,json
+  d=json.loads((Path(__file__).parent.parent/'docs/casher-registry-manifest.json').read_text())
+  self.assertEqual(d['sourceSha'],'7e9cafc9a722f110390d77b521200c85b7e80e95')
+  self.assertEqual(hashlib.sha256(json.dumps(d['manifest'],ensure_ascii=False,separators=(',',':')).encode()).hexdigest(),'039bd9b23e6f9a4d6f666400a1c80a432f7c004d30300087ed51387b410bcbaf')
+  self.assertEqual(len(d['manifest']),45)
  def test_registry_exact_pending_and_aliases(self):
   import hashlib,json
   entries=[dict(migrationId=1,migrationKey='old',checksum='a'*64),dict(migrationId=53,migrationKey='casher-accounting-additive-v1',checksum='b'*64)]

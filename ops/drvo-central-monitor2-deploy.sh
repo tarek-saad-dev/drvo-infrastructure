@@ -5,7 +5,8 @@
 # no SSH policy, no database, no secret rotation and no other project. Rolls back automatically
 # and reports every gate it checked.
 #
-# Monitor v3: per-card freshness, chat pointers, and a close action on every card. The close
+# Same commit, re-applied to prove one thing: a card he closed stays closed across a restart,
+# because the closed set and the queue are read back from the state file on start. The close
 # form and the queue live on / with their own query value, because the public proxy only forwards
 # / and the /v1 paths it knows.
 set -Eeuo pipefail
@@ -18,7 +19,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 root=/opt/drvo
 service=drvo-central.service
 env_file=/etc/drvo/central.env
-old=c4403cdcc1e2d508cd70a21353b490aab690d6fb
+old=a0a44e87032278ea954c04670251a03010420821
 sha=a0a44e87032278ea954c04670251a03010420821
 
 exec 9>/run/lock/drvo-central-release.lock

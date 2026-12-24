@@ -10,9 +10,10 @@ class WorkflowGate(unittest.TestCase):
   self.shell='\n'.join(line[10:] for line in self.text.split('        run: |\n',1)[1].splitlines())+'\n'
  def test_trigger_scope(self):
   self.assertIn('workflow_dispatch:',self.text)
-  for forbidden in ['pull_request:','pull_request_target:','issue_comment:','  push:']:
+  self.assertIn('github.event.issue.number == 114',self.text)
+  for forbidden in ['pull_request:','pull_request_target:','  push:']:
    self.assertNotIn(forbidden,self.text)
-  for gate in ["github.ref == 'refs/heads/main'","github.actor == 'tarek-saad-dev'","github.triggering_actor == 'tarek-saad-dev'","github.repository == 'tarek-saad-dev/drvo-infrastructure'","inputs.operation == 'recovery' && secrets.SQL_SERVER_USER","inputs.operation == 'recovery' && secrets.SQL_SERVER_PASSWORD","StrictHostKeyChecking=yes","base64 -w0 tools/casher_recovery_operator.py"]:
+  for gate in ["github.ref == 'refs/heads/main'","github.actor == 'tarek-saad-dev'","github.triggering_actor == 'tarek-saad-dev'","github.repository == 'tarek-saad-dev/drvo-infrastructure'","needs.authorize.outputs.operation == 'recovery' && secrets.SQL_SERVER_USER","needs.authorize.outputs.operation == 'recovery' && secrets.SQL_SERVER_PASSWORD","StrictHostKeyChecking=yes","base64 -w0 tools/casher_recovery_operator.py"]:
    self.assertIn(gate,self.text)
   subprocess.run(['bash','-n'],input=self.shell,text=True,check=True)
  def exercise(self,changes,success):

@@ -74,3 +74,18 @@ test('one-screen setup and local test report each allowed number without showing
  const after=await get();assert.doesNotMatch(after,/نجح الاختبار المحاكى/);
  assert.deepEqual(db.view(other).senders,[]);
 });
+test('HTTPS preview prefixes routes, redirects and cookies; does not enable live pairing',async t=>{
+ const db=fixture(t),id=await account(db,'preview');const origin='https://agents.drvotech.com',basePath='/_drvo-connect-preview';
+ const s=createApp({db,origin,basePath});await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>s.close(r)));
+ const base='http://127.0.0.1:'+s.address().port;
+ const page=await (await fetch(base+basePath+'/')).text();
+ assert.match(page,/action="\/_drvo-connect-preview\/login"/);assert.match(page,/href="\/_drvo-connect-preview\/register"/);
+ assert.equal((await fetch(base+'/')).status,404);
+ const login=await fetch(base+basePath+'/login',{method:'POST',redirect:'manual',headers:{origin,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({login:'preview',password})});
+ assert.equal(login.status,303);assert.equal(login.headers.get('location'),basePath+'/');assert.match(login.headers.get('set-cookie'),/Path=\/_drvo-connect-preview\/; HttpOnly; SameSite=Strict; Max-Age=43200; Secure/);
+ const cookie=login.headers.get('set-cookie').split(';')[0];
+ const html=await (await fetch(base+basePath+'/',{headers:{cookie}})).text();
+ const csrf=html.match(/name="csrf" value="([a-f0-9]{64})"/)[1];
+ const pair=await fetch(base+basePath+'/pair',{method:'POST',redirect:'manual',headers:{origin,cookie,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf})});assert.equal(pair.status,400);
+ assert.equal(db.pilotState(id).consented,false);
+});

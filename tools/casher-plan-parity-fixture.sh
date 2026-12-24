@@ -22,9 +22,18 @@ for name,_ in p.FILES:
 print(p.manifest(Path(stage),sha))
 PY
 )"
-  state="$({ cat "$root/casher_plan_metadata_state.sql"; printf '\nGO\n'; } | docker exec -i -e SQLCMDPASSWORD="$reader_password" "$name" "$client" -S 127.0.0.1 -U drvo_casher_metadata_reader -d last132 -C -b -h -1 -y 8000 -w 65535 -x)"
-  digest="$(PYTHONPATH="$root" python3 -B -c 'import json,sys;from casher_metadata_provision_operator import plan_digest;print(plan_digest(json.loads("".join(sys.stdin.read().splitlines())),sys.argv[1],sys.argv[2]))' "$sha" "$manifest" <<< "$state")"
+  state="$({ cat "$root/casher_plan_metadata_state.sql"; printf '\nGO\n'; } | docker exec -i -e SQLCMDPASSWORD="$reader_password" "$name" "$client" -S 127.0.0.1 -U drvo_casher_metadata_reader -d last132 -C -b -y 0 -w 65535 -x)"
+  digest="$(PYTHONPATH="$root" python3 -B -c 'import json,sys;from casher_metadata_provision_operator import plan_digest;print(plan_digest(json.loads((lambda s:s[s.index("{"):])("".join(sys.stdin.read().splitlines()))),sys.argv[1],sys.argv[2]))' "$sha" "$manifest" <<< "$state")"
   echo 'PARITY_METADATA_DIGEST_BUILT=PASS'
+  registry_rows="$({ printf '%s\n' 'SET NOCOUNT ON; DECLARE @rows nvarchar(max)=(SELECT MigrationId,MigrationKey,Checksum FROM dbo.DrvoSchemaMigration ORDER BY MigrationId FOR JSON PATH,INCLUDE_NULL_VALUES); SELECT @rows AS result;' GO; } | docker exec -i -e SQLCMDPASSWORD="$reader_password" "$name" "$client" -S 127.0.0.1 -U drvo_casher_metadata_reader -d last132 -C -b -y 0 -w 65535 -x)"
+  PYTHONPATH="$root" python3 -B - "$sha" <<'PY' "$registry_rows"
+import hashlib,json,sys
+from casher_metadata_provision_operator import registry_evidence
+raw=''.join(sys.argv[2].splitlines());rows=json.loads(raw[raw.index('['):]);entries=[dict(migrationId=1,migrationKey='fixture-old',checksum='a'*64),dict(migrationId=53,migrationKey='casher-accounting-additive-v1',checksum='b'*64)]
+digest=hashlib.sha256(json.dumps(entries,separators=(',',':')).encode()).hexdigest();proof=registry_evidence(dict(sourceSha=sys.argv[1],manifest=entries),sys.argv[1],digest,rows)
+assert proof['pendingMigrationId']==53
+print('ACTUAL_REGISTRY_PENDING_IDENTITY=PASS')
+PY
   cat > "$stage/parity.ts" <<'TS'
 import sql from 'mssql';
 import {loadAccountingBundle,planAccountingBundle,readSchemaState} from './core';
@@ -46,7 +55,7 @@ TS
   docker cp "$stage" "$name:/tmp/casher-plan-parity"
   docker exec -u 0 "$name" chmod a+rx /tmp/casher-plan-parity
   node_result="$(SQL_FIXTURE_PASSWORD="$reader_password" docker exec -e SQL_FIXTURE_PASSWORD "$name" /tmp/casher-plan-parity/node /tmp/casher-plan-parity/node_modules/tsx/dist/cli.mjs /tmp/casher-plan-parity/parity.ts "$sha")"
-  if [[ "$(head -n1 <<< "$node_result")" != "$manifest|$digest" ]]; then echo 'PARITY_DIGEST_MISMATCH'; printf 'Fixture fixed SQL state=%s\n' "$state"; printf 'Fixture infra=%s|%s core=%s\n' "$manifest" "$digest" "$node_result"; exit 1; fi
+  if [[ "$(head -n1 <<< "$node_result")" != "$manifest|$digest" ]]; then echo 'PARITY_DIGEST_MISMATCH'; printf 'Fixture infra=%s|%s core=%s\n' "$manifest" "$digest" "$node_result"; exit 1; fi
   rm -rf -- "$candidate" "$stage"
   echo 'EXACT_CASHER_CORE_METADATA_PLAN_DIGEST_PARITY=PASS'
 }

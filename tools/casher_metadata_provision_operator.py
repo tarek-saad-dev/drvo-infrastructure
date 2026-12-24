@@ -20,11 +20,14 @@ def protected(p,mode,directory=False):
  s=p.lstat()
  if s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=mode or not (stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode)):fail('unsafe credential path')
 def query(login,password,db,statement,jsonmode=False):
- cmd=['/opt/mssql-tools18/bin/sqlcmd','-S','127.0.0.1,1433','-U',login,'-d',db,'-C','-b','-l','5','-t','20','-h','-1','-x','-r','1']
- cmd+=['-y','8000','-w','65535'] if jsonmode else ['-W']
+ cmd=['/opt/mssql-tools18/bin/sqlcmd','-S','127.0.0.1,1433','-U',login,'-d',db,'-C','-b','-l','5','-t','20','-x','-r','1']
+ cmd+=['-y','0','-w','65535'] if jsonmode else ['-h','-1','-W']
  r=subprocess.run(cmd,input='SET NOCOUNT ON;\n'+statement+'\nGO\n',text=True,capture_output=True,timeout=30,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','SQLCMDPASSWORD':password})
  if r.returncode:fail('fixed metadata SQL failed')
- return ''.join(r.stdout.splitlines()).strip() if jsonmode else r.stdout.strip()
+ if not jsonmode:return r.stdout.strip()
+ raw=''.join(r.stdout.splitlines()).strip();start=min((i for i in (raw.find('{'),raw.find('[')) if i>=0),default=-1)
+ if start<0:fail('metadata JSON absent')
+ return raw[start:]
 def reader(password):
  if query(LOGIN,password,DB,GUARD_SQL)!='CASHER_METADATA_READER_VERIFIED':fail('effective grant guard failed')
 def provisioning_sql(password):
@@ -103,7 +106,7 @@ def plan(infra,source,manifest,approval,registry_digest,registry_encoded):
  digest=plan_digest(state,source,manifest)
  if len(registry_encoded)>100000:fail('registry manifest too large')
  document=json.loads(base64.b64decode(registry_encoded,validate=True))
- rows=json.loads(query(LOGIN,password,DB,'SELECT MigrationId,MigrationKey,Checksum FROM dbo.DrvoSchemaMigration ORDER BY MigrationId FOR JSON PATH,INCLUDE_NULL_VALUES;',True))
+ rows=json.loads(query(LOGIN,password,DB,'DECLARE @rows nvarchar(max)=(SELECT MigrationId,MigrationKey,Checksum FROM dbo.DrvoSchemaMigration ORDER BY MigrationId FOR JSON PATH,INCLUDE_NULL_VALUES); SELECT @rows AS result;',True))
  registry=registry_evidence(document,source,registry_digest,rows)
  result=dict(status='ready-to-apply',database=DB,infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=digest,planApprovalRef=approval,verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**registry)
  if not PLAN_ROOT.exists() and not PLAN_ROOT.is_symlink():PLAN_ROOT.mkdir(mode=0o700)

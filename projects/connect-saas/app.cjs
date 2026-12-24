@@ -96,8 +96,9 @@ function createApp({db,origin='http://127.0.0.1:18442',secure=true,basePath='',p
   page(res,code,'<h1>'+esc(t.label)+'</h1><p>ربط Telegram وWhatsApp</p>'+(notice?'<p class="note" role="alert">'+esc(notice)+'</p>':'')+status+pilot+setup+'<div class="logout">'+form('logout','<button class="alt">تسجيل الخروج</button>',a.csrf)+'</div>')
  }
  const server=http.createServer(async(req,res)=>{try{
-  if(basePath&&!req.url.startsWith(basePath+'/'))return page(res,404,'<p>غير متاح.</p>');
-  const route=req.url.slice(basePath.length), value=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('drvo_connect='))?.slice(13), a=db.auth(value);
+  const pathname=req.url.split('?',1)[0];
+  if(basePath&&!pathname.startsWith(basePath+'/'))return page(res,404,'<p>غير متاح.</p>');
+  const route=pathname.slice(basePath.length), value=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('drvo_connect='))?.slice(13), a=db.auth(value);
   if(route.startsWith('/_pair_')){
    if(!a||(req.method!=='GET'&&(req.method!=='POST'||req.headers.origin!==origin)))return page(res,403,'<p>غير مصرح.</p>');
    if(pairing?.handle(req,res,a.tenant_id))return;return page(res,404,'<p>غير متاح.</p>');

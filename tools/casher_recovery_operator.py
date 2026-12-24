@@ -56,6 +56,15 @@ def digest(path):
  return h.hexdigest()
 def capacity(path,required):
  if shutil.disk_usage(path).free<required:fail('insufficient disk')
+def staged_pre_backup_capacity(backup_root,docker_root,allocation):
+ # Check each irreversible stage individually before creating a backup. The
+ # actual backup will consume capacity; no restore starts until rechecked.
+ if not isinstance(allocation,int) or not 0<allocation<=MAX_BYTES:fail('missing reviewed allocation')
+ capacity(backup_root,allocation+2*1024**3)
+ capacity(docker_root,allocation+2*1024**3)
+def staged_post_backup_capacity(docker_root,backup_bytes,allocation):
+ if not isinstance(allocation,int) or not 0<allocation<=MAX_BYTES or not isinstance(backup_bytes,int) or not 0<backup_bytes<=allocation+2*1024**3:fail('missing reviewed restore allocation or backup size')
+ capacity(docker_root,backup_bytes+allocation+2*1024**3)
 def restore_isolated(backup,source_major,expected_sha,live=False,expected_allocation=None):
  if not backup.is_file() or backup.is_symlink() or digest(backup)!=expected_sha:fail('backup integrity mismatch')
  token=uuid.uuid4().hex;name='drvo-casher-recovery-'+token
@@ -64,8 +73,7 @@ def restore_isolated(backup,source_major,expected_sha,live=False,expected_alloca
  run(['docker','image','inspect',IMAGE])
  docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
  if live:
-  if not isinstance(expected_allocation,int) or not 0<expected_allocation<=MAX_BYTES:fail('missing reviewed restore allocation')
-  capacity(docker_root,backup.stat().st_size+expected_allocation+2*1024**3)
+  staged_post_backup_capacity(docker_root,backup.stat().st_size,expected_allocation)
  else:capacity(docker_root,backup.stat().st_size+1024**3)
  mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
  if not mem or int(mem[1])<(6 if live else 4)*1024**2:fail('insufficient isolated recovery memory')
@@ -260,6 +268,12 @@ def prepare_storage(approval,infra,source,manifest,plan,plan_ref,registry,prior_
  q=lambda query:sql_local(login,password,'master',query)
  major,folder,size=source_metadata(q)
  if not folder.is_absolute() or folder.resolve()!=folder or not folder.is_dir():fail('native backup path unavailable')
+ stage('STORAGE_RESOURCE_PRECHECK')
+ run(['docker','image','inspect',IMAGE])
+ docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
+ staged_pre_backup_capacity(folder,docker_root,size)
+ mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
+ if not mem or int(mem[1])<6*1024**2:fail('insufficient isolated recovery memory reserve')
  uid,gid=sql_service_identity(q,folder)
  child=private_storage(folder,uid,gid,create=True)
  verify_private_sql(q,child)
@@ -297,10 +311,10 @@ def preflight(approval,infra,source,manifest,plan,plan_ref,registry,diagnostic=F
   if mem:print('CASHER_HOST_AVAILABLE_MEMORY_MIB_FLOOR='+str(int(mem[1])//1024),flush=True)
  stage('BACKUP_DISK_CAPACITY');capacity(folder,size+2*1024**3)
  stage('RECOVERY_DISK_CAPACITY')
- # Before backup ensure backup worst case and at least full restore allocation
- # plus reserve. The actual backup copy is checked before creating restore.
- if folder.stat().st_dev==docker_root.stat().st_dev:capacity(folder,size*2+2*1024**3)
- else:capacity(docker_root,size+2*1024**3)
+ # Staging permission is not restore permission: independently prove each
+ # allocation before backup, then inspect actual remaining disk + backup size.
+ staged_pre_backup_capacity(folder,docker_root,size)
+ if diagnostic:print('CASHER_STAGING_INDIVIDUAL_CAPACITY_PASS_ACTUAL_RESTORE_RECHECK_REQUIRED',flush=True)
  stage('RECOVERY_MEMORY_RESERVE')
  if not mem or int(mem[1])<6*1024**2:fail('insufficient isolated recovery memory reserve')
  intent=check_prior_backup(root_folder,source,plan)

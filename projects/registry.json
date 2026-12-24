@@ -1081,6 +1081,27 @@
           "note": "Read-only health, authenticated hosted pages, isolated rollback source tests; temporary stage removed. Not a live rollback."
         }
       ]
+    },
+    {
+      "repository": "tarek-saad-dev/new-instinct",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "partial",
+      "production": {
+        "environment": "production",
+        "source_path": "/opt/new-instinct/current",
+        "services": [],
+        "containers": [
+          "new-instinct-agent-1",
+          "new-instinct-desktop-1",
+          "new-instinct-egress-1"
+        ],
+        "runtime_user": "new-instinct (uid 10001)",
+        "configured_domains": [],
+        "database": null,
+        "mapping_note": "Three unprivileged containers; dashboard on loopback 3510. Deployed only through new-instinct-deploy.yml.",
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/51678445067"
+      }
     }
   ],
   "infrastructure": {

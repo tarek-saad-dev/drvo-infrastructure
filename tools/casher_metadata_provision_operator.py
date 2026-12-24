@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Fixed private metadata principal/PLAN operation. No candidate code, no business SQL."""
+import datetime,fcntl,hashlib,json,os,re,secrets,stat,subprocess,sys
+from pathlib import Path
+ROOT=Path('/etc/drvo-query-reader')
+PLAN_ROOT=Path('/var/lib/drvo-casher-recovery')
+LOGIN='drvo_casher_metadata_reader'
+DB='last132'
+ACTIVE=ROOT/'casher-metadata-reader.password'
+PENDING=ROOT/'casher-metadata-reader.pending'
+LOCK=ROOT/'casher-metadata-reader.lock'
+CORE_BLOB='dac0c9d5195bc7d57ef2a5caee8609aac74932e1'
+# These two strings are embedded by the reviewed infra workflow; no caller SQL.
+GUARD_SQL=None
+STATE_SQL=None
+def fail(msg):raise ValueError(msg)
+def sha(s,n):return isinstance(s,str) and re.fullmatch('[0-9a-f]{'+str(n)+'}',s) is not None
+def ref(s):return isinstance(s,str) and re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',s) is not None
+def protected(p,mode,directory=False):
+ s=p.lstat()
+ if s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=mode or not (stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode)):fail('unsafe credential path')
+def query(login,password,db,statement,jsonmode=False):
+ cmd=['/opt/mssql-tools18/bin/sqlcmd','-S','127.0.0.1,1433','-U',login,'-d',db,'-C','-b','-l','5','-t','20','-h','-1','-x','-r','1']
+ cmd+=['-y','0','-w','65535'] if jsonmode else ['-W']
+ r=subprocess.run(cmd,input='SET NOCOUNT ON;\n'+statement+'\nGO\n',text=True,capture_output=True,timeout=30,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','SQLCMDPASSWORD':password})
+ if r.returncode:fail('fixed metadata SQL failed')
+ return ''.join(r.stdout.splitlines()).strip() if jsonmode else r.stdout.strip()
+def reader(password):
+ if query(LOGIN,password,DB,GUARD_SQL)!='CASHER_METADATA_READER_VERIFIED':fail('effective grant guard failed')
+def provisioning_sql(password):
+ if not re.fullmatch(r'Casher!Aa9[0-9a-f]{48}',password):fail('invalid generated credential')
+ return """SET XACT_ABORT ON;
+ IF DB_NAME()<>N'master' THROW 51630,'Wrong instance context',1;
+ IF DB_ID(N'last132') IS NULL OR SUSER_ID(N'drvo_casher_metadata_reader') IS NOT NULL THROW 51631,'Existing or absent target',1;
+ IF EXISTS(SELECT 1 FROM last132.sys.database_principals WHERE name=N'drvo_casher_metadata_reader') THROW 51631,'Existing user',1;
+ BEGIN TRANSACTION;
+ CREATE LOGIN [drvo_casher_metadata_reader] WITH PASSWORD='"""+password+"""', DEFAULT_DATABASE=[last132], CHECK_POLICY=ON;
+ USE [last132];
+ CREATE USER [drvo_casher_metadata_reader] FOR LOGIN [drvo_casher_metadata_reader];
+ GRANT CONNECT TO [drvo_casher_metadata_reader];
+ GRANT VIEW DEFINITION TO [drvo_casher_metadata_reader];
+ COMMIT TRANSACTION;
+ SELECT N'CASHER_METADATA_PROVISIONED';"""
+def assert_absent(p):
+ if p.exists() or p.is_symlink():fail('existing credential state')
+def promote():
+ protected(PENDING,0o600);password=PENDING.read_text().strip();reader(password)
+ if ACTIVE.exists() or ACTIVE.is_symlink():
+  protected(ACTIVE,0o600)
+  if not os.path.samefile(PENDING,ACTIVE):fail('active/pending mismatch')
+ else:os.link(PENDING,ACTIVE,follow_symlinks=False)
+ PENDING.unlink()
+ fd=os.open(ROOT,os.O_RDONLY|os.O_DIRECTORY)
+ try:os.fsync(fd)
+ finally:os.close(fd)
+def provision(admin_login,admin_password):
+ assert_absent(ACTIVE);assert_absent(PENDING)
+ if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',admin_login) or not admin_password or '\n' in admin_password or '\r' in admin_password:fail('invalid administrator input')
+ if query(admin_login,admin_password,'master',"SELECT CASE WHEN DB_ID(N'last132') IS NOT NULL AND SUSER_ID(N'drvo_casher_metadata_reader') IS NULL AND NOT EXISTS(SELECT 1 FROM last132.sys.database_principals WHERE name=N'drvo_casher_metadata_reader') THEN 1 ELSE 0 END;")!='1':fail('principal exists or target unavailable')
+ password='Casher!Aa9'+secrets.token_hex(24)
+ with PENDING.open('x') as f:
+  os.chmod(PENDING,0o600);f.write(password+'\n');f.flush();os.fsync(f.fileno())
+ if query(admin_login,admin_password,'master',provisioning_sql(password))!='CASHER_METADATA_PROVISIONED':fail('provisioning not verified')
+ promote()
+def plan_digest(state,source,manifest):
+ if not sha(source,40) or not sha(manifest,64):fail('invalid candidate identity')
+ if list(state)!=['objects','ledgerColumns','ledgerChecks','ledgerIndexes','receiptPresent'] or state['objects'] or state['receiptPresent']:fail('partial/existing accounting schema')
+ cols={r['name'] for r in state['ledgerColumns']}
+ if not set('ID EmpID BranchID EntryDate EntryDirection EntryReason Amount PayrollMonth RefType RefID CashMoveID AttendanceID Notes IsVoided CreatedByUserID CreatedAt'.split())<=cols:fail('baseline columns missing')
+ reasons=state['ledgerChecks']; reason=next((r for r in reasons if r['name']=='CK_TblEmpLedgerEntry_EntryReason'),None)
+ if not reason or reason['is_disabled'] or reason['is_not_trusted'] or not reason['definition'] or 'product_target' in reason['definition'].lower() or any(r['name']=='CK_ProductTargetLedgerReasonBinding' for r in reasons):fail('baseline reason constraint mismatch')
+ groups={}
+ for row in state['ledgerIndexes']:
+  filter=re.sub(r'[\[\]()\s]','',(row['filter_definition'] or '').lower())
+  if row['is_unique'] and not row['is_disabled'] and row['has_filter'] and row['key_ordinal']>0 and all(s in filter for s in ['isvoided=0','reftypeisnotnull','refidisnotnull']):
+   groups.setdefault(row['name'],set()).add(row['column_name'])
+ if not any({'RefType','RefID','EntryReason'}<=s for s in groups.values()):fail('baseline index mismatch')
+ body=dict(key='casher-accounting-additive-v1',database=DB,sourceSha=source,manifestDigest=manifest,state=state,status='ready-to-apply')
+ return hashlib.sha256(json.dumps(body,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+def plan(infra,source,manifest,approval):
+ if not sha(infra,40) or not ref(approval):fail('invalid PLAN approval')
+ protected(ACTIVE,0o600);password=ACTIVE.read_text().strip();reader(password)
+ state=json.loads(query(LOGIN,password,DB,STATE_SQL,True))
+ digest=plan_digest(state,source,manifest)
+ result=dict(status='ready-to-apply',database=DB,infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=digest,planApprovalRef=approval,verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+ if not PLAN_ROOT.exists() and not PLAN_ROOT.is_symlink():PLAN_ROOT.mkdir(mode=0o700)
+ protected(PLAN_ROOT,0o700,True)
+ receipt=PLAN_ROOT/('plan-'+source+'-'+manifest+'-'+digest+'.json')
+ # Same exact evidence may be refreshed only by a new explicit owner PLAN action.
+ tmp=PLAN_ROOT/('plan-pending-'+secrets.token_hex(16))
+ with tmp.open('x') as f:
+  os.chmod(tmp,0o600);json.dump(result,f,sort_keys=True,separators=(',',':'));f.flush();os.fsync(f.fileno())
+ if receipt.exists() or receipt.is_symlink():protected(receipt,0o600)
+ os.replace(tmp,receipt)
+ print(json.dumps(result,sort_keys=True))
+def main():
+ if os.geteuid()!=0:fail('root operator required')
+ os.umask(0o077)
+ if not ROOT.exists() and not ROOT.is_symlink():ROOT.mkdir(mode=0o700)
+ protected(ROOT,0o700,True)
+ fd=os.open(LOCK,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+ try:
+  protected(LOCK,0o600);fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+  op=sys.argv[1]
+  if op=='provision' and len(sys.argv)==3 and ref(sys.argv[2]):
+   provision(sys.stdin.readline().rstrip('\n'),sys.stdin.readline().rstrip('\n'));print('CASHER_METADATA_PROVISION_VERIFIED')
+  elif op=='reconcile' and len(sys.argv)==3 and ref(sys.argv[2]):
+   promote();print('CASHER_METADATA_RECONCILED')
+  elif op=='plan' and len(sys.argv)==6:plan(*sys.argv[2:])
+  else:fail('invalid fixed operation')
+ finally:os.close(fd)
+if __name__=='__main__':
+ try:main()
+ except Exception:print('CASHER_METADATA_OPERATION_REFUSED',file=sys.stderr);sys.exit(1)

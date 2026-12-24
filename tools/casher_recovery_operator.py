@@ -106,10 +106,21 @@ def protected(path,mode,directory=False):
 def exact_hex(value,n):return isinstance(value,str) and re.fullmatch('[0-9a-f]{'+str(n)+'}',value) is not None
 def check_binding(infra,source,manifest,plan,plan_ref):
  if not exact_hex(infra,40) or not exact_hex(source,40) or not exact_hex(manifest,64) or not exact_hex(plan,64) or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',plan_ref):fail('invalid candidate/PLAN approval binding')
+def verify_plan_receipt(infra,source,manifest,plan,plan_ref):
+ receipt=ROOT/('plan-'+source+'-'+manifest+'-'+plan+'.json')
+ protected(receipt,0o600)
+ if receipt.stat().st_size>8192:fail('PLAN receipt too large')
+ proof=json.loads(receipt.read_text())
+ expected=dict(status='ready-to-apply',database='last132',infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=plan,planApprovalRef=plan_ref)
+ if any(proof.get(k)!=v for k,v in expected.items()):fail('actual PLAN receipt binding mismatch')
+ checked=datetime.datetime.fromisoformat(proof['verifiedAtUtc'])
+ age=(datetime.datetime.now(datetime.timezone.utc)-checked).total_seconds()
+ if not 0<=age<=86400:fail('actual PLAN receipt expired')
 def production(approval,infra,source,manifest,plan,plan_ref):
  check_binding(infra,source,manifest,plan,plan_ref)
  if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted DBA approval reference required')
  os.umask(0o077);protected(ROOT,0o700,True)
+ verify_plan_receipt(infra,source,manifest,plan,plan_ref)
  # Trusted operator supplies existing authorized credential through stdin, never persisted or echoed.
  login=sys.stdin.readline().rstrip('\n');password=sys.stdin.readline().rstrip('\n')
  if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',login) or not password or '\n' in password or '\r' in password:fail('invalid protected credentials')

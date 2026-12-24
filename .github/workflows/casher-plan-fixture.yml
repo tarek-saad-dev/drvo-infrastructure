@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'tools/casher_plan_*'
+      - 'tools/casher_metadata_*'
+      - 'tools/test_casher_metadata_operator.py'
+      - 'tools/casher-plan-parity-fixture.sh'
+      - '.github/workflows/casher-metadata-operator.yml'
       - 'tools/casher_recovery_*'
       - 'tools/test_casher_recovery_operator.py'
       - 'tools/test_casher_recovery_workflow.py'
@@ -23,6 +27,7 @@ jobs:
       - run: python3 -B -m unittest discover -s tools -p test_casher_plan_operator.py
       - run: python3 -B -m unittest discover -s tools -p test_casher_recovery_operator.py
       - run: python3 -B -m unittest discover -s tools -p test_casher_recovery_workflow.py
+      - run: python3 -B -m unittest discover -s tools -p test_casher_metadata_operator.py
       - name: Pull pinned SQL Server 2025 image (disposable only)
         run: |
           docker pull mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901

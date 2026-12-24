@@ -9,7 +9,7 @@ umask 077
 [[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]]
 name="drvo-sqlserver-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 password="Fixture!Aa9$(openssl rand -hex 24)"
-reader_password="Fixture!Bb8$(openssl rand -hex 24)"
+reader_password="Casher!Aa9$(openssl rand -hex 24)"
 created=false
 cleanup() {
   local rc=$?
@@ -84,15 +84,17 @@ echo 'FIXTURE_ISOLATION=PASS'
 admin master <<SQL
 CREATE DATABASE last132;
 CREATE DATABASE unrelated_fixture;
-CREATE LOGIN drvo_casher_metadata_reader WITH PASSWORD='$reader_password', DEFAULT_DATABASE=last132, CHECK_POLICY=ON;
 SQL
 admin last132 <<'SQL'
 CREATE TABLE dbo.items(id int PRIMARY KEY, label nvarchar(20));
 INSERT dbo.items VALUES(1,N'fixture');
-CREATE USER drvo_casher_metadata_reader FOR LOGIN drvo_casher_metadata_reader;
-GRANT CONNECT TO drvo_casher_metadata_reader;
-GRANT VIEW DEFINITION TO drvo_casher_metadata_reader;
+CREATE TABLE dbo.TblEmpLedgerEntry (ID int PRIMARY KEY, EmpID int, BranchID int, EntryDate date, EntryDirection nvarchar(20), EntryReason nvarchar(20) NOT NULL, Amount decimal(12,2), PayrollMonth nvarchar(7), RefType nvarchar(20), RefID int, CashMoveID int, AttendanceID int, Notes nvarchar(100), IsVoided bit NOT NULL, CreatedByUserID int, CreatedAt datetime2, CONSTRAINT CK_TblEmpLedgerEntry_EntryReason CHECK(EntryReason IN(N'advance',N'payout')));
+CREATE UNIQUE INDEX UX_TblEmpLedgerEntry_ActiveRefReason ON dbo.TblEmpLedgerEntry(RefType,RefID,EntryReason) WHERE IsVoided=0 AND RefType IS NOT NULL AND RefID IS NOT NULL;
 SQL
+provision_sql="$(PYTHONPATH="$(dirname -- "${BASH_SOURCE[0]}")" CASher_fixture_reader_password="$reader_password" python3 -B -c 'import os; from casher_metadata_provision_operator import provisioning_sql; print(provisioning_sql(os.environ["CASher_fixture_reader_password"]))')"
+[[ "$(admin master <<< "$provision_sql")" == CASHER_METADATA_PROVISIONED ]]
+if admin master <<< "$provision_sql" >/dev/null 2>&1; then echo 'PROVISION_REPLAY_NOT_REFUSED';exit 1;fi
+echo 'METADATA_PROVISION_REPLAY_REFUSED=PASS'
 reader() { sql drvo_casher_metadata_reader "$reader_password" last132; }
 guard="$(dirname -- "${BASH_SOURCE[0]}")/casher_plan_metadata_guard.sql"
 reader <<< "SELECT permission_name FROM sys.fn_my_permissions(NULL,'DATABASE') ORDER BY permission_name; SELECT permission_name FROM sys.fn_my_permissions(NULL,'SERVER') ORDER BY permission_name;"
@@ -111,6 +113,8 @@ if reader < "$guard" >/dev/null 2>&1; then echo 'PUBLIC_COLUMN_GRANT_NOT_REFUSED
 admin last132 <<< 'REVOKE SELECT ON OBJECT::dbo.items(label) FROM public;'
 [[ "$(reader < "$guard")" == CASHER_METADATA_READER_VERIFIED ]]
 echo 'EXTRA_GRANT_REFUSAL=PASS'
+source "$(dirname -- "${BASH_SOURCE[0]}")/casher-plan-parity-fixture.sh"
+verify_casher_plan_parity
 # DBA recovery identity is deliberately separate from reader.
 admin master <<'SQL'
 BACKUP DATABASE last132 TO DISK='/var/opt/mssql/data/casher_plan_fixture.bak' WITH COPY_ONLY,CHECKSUM,INIT;

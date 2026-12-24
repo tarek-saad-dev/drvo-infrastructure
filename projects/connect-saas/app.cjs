@@ -76,13 +76,17 @@ const css=`*{box-sizing:border-box}body{margin:0;background:#f4f7f6;color:#152a2
 function createApp({db,origin='http://127.0.0.1:18442',secure=true,basePath='',pairing=null,runtime=null,providerAuthorized=()=>false}){
  if(basePath!==''&&(!/^\/[a-z0-9_-]+$/.test(basePath)||pairing||runtime))throw Error('invalid-preview-prefix');
  const url=loc=>basePath+loc;
- const nonce=rand();let pending=0,attempts=0,reset=0,testing=false;
+ const nonce=rand(), formKey=crypto.randomBytes(32);let pending=0,attempts=0,reset=0,testing=false;
+ const equalToken=(a,b)=>token(a)&&token(b)&&crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b));
+ const cookieValue=(req,name)=>(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(name+'='))?.slice(name.length+1);
+ const signForm=id=>crypto.createHmac('sha256',formKey).update(id).digest('hex');
+ const formCookie=id=>'drvo_connect_form='+id+'; Path='+url('/')+'; HttpOnly; SameSite=Strict; Max-Age=900'+(secure?'; Secure':'');
  const form=(action,body,csrf='')=>`<form method="post" action="${url('/'+action)}">${csrf?'<input type="hidden" name="csrf" value="'+esc(csrf)+'">':''}${body}</form>`;
  const field=(name,label,attrs='')=>`<label for="${name}">${label}</label><input id="${name}" name="${name}" required ${attrs}>`;
- function page(res,code,body){res.writeHead(code,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'nonce-"+nonce+"'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>DRVO Connect</title><style nonce="'+nonce+'">'+css+'</style><main><header><div class="brand">DRVO <b>Connect</b></div><span class="pill">نسخة تجريبية</span></header>'+body+'</main></html>')}
+ function page(res,code,body){res.writeHead(code,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':basePath?'same-origin':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'nonce-"+nonce+"'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>DRVO Connect</title><style nonce="'+nonce+'">'+css+'</style><main><header><div class="brand">DRVO <b>Connect</b></div><span class="pill">نسخة تجريبية</span></header>'+body+'</main></html>')}
  const cookie=(v,max)=>'drvo_connect='+v+'; Path='+url('/')+'; HttpOnly; SameSite=Strict; Max-Age='+max+(secure?'; Secure':'');
  function redirect(res,loc,c){res.writeHead(303,{Location:url(loc),'Cache-Control':'no-store',...(c?{'Set-Cookie':c}:{})});res.end()}
- function authPage(res,join=false,code=200,notice=''){page(res,code,'<div class="login"><h1>'+ (join?'أنشئ مساحة عملك':'ربط حساباتك في مكان واحد')+'</h1><p>ربط تيليجرام وواتساب — تجربة محاكاة فقط. استخدم بيانات وأرقامًا تجريبية وكلمة مرور جديدة غير مستخدمة في حساباتك.</p><section>'+ (notice?'<p class="note">'+esc(notice)+'</p>':'')+form(join?'register':'login',(join?field('invite','كود الدعوة','autocomplete="off" type="password" maxlength="64"')+field('label','اسم مساحة العمل','maxlength="80"'): '')+field('login','اسم المستخدم','autocomplete="username" maxlength="40"')+field('password','كلمة المرور','type="password" maxlength="128" autocomplete="'+(join?'new-password':'current-password')+'"')+'<button>'+ (join?'إنشاء الحساب':'دخول')+'</button>')+'<p><a href="'+url(join?'/':'/register')+'">'+(join?'لديك حساب؟ ادخل':'معاك دعوة؟ أنشئ حساب')+'</a></p></section></div>')}
+ function authPage(res,join=false,code=200,notice=''){const formId=rand();if(basePath)res.setHeader('Set-Cookie',formCookie(formId));page(res,code,'<div class="login"><h1>'+ (join?'أنشئ مساحة عملك':'ربط حساباتك في مكان واحد')+'</h1><p>ربط تيليجرام وواتساب — تجربة محاكاة فقط. استخدم بيانات وأرقامًا تجريبية وكلمة مرور جديدة غير مستخدمة في حساباتك.</p><section>'+ (notice?'<p class="note">'+esc(notice)+'</p>':'')+form(join?'register':'login',(basePath?'<input type="hidden" name="form_csrf" value="'+signForm(formId)+'">':'')+(join?field('invite','كود الدعوة','autocomplete="off" type="password" maxlength="64"')+field('label','اسم مساحة العمل','maxlength="80"'): '')+field('login','اسم المستخدم','autocomplete="username" maxlength="40"')+field('password','كلمة المرور','type="password" maxlength="128" autocomplete="'+(join?'new-password':'current-password')+'"')+'<button>'+ (join?'إنشاء الحساب':'دخول')+'</button>')+'<p><a href="'+url(join?'/':'/register')+'">'+(join?'لديك حساب؟ ادخل':'معاك دعوة؟ أنشئ حساب')+'</a></p></section></div>')}
  function dashboard(res,a,code=200,notice='',result=null){
   const t=db.view(a.tenant_id),configured=Boolean(t.owner&&t.bot);
   const fields=form('numbers','<div class="grid"><div>'+field('bot','رقم البوت على واتساب','type="tel" autocomplete="tel" inputmode="tel" maxlength="18" placeholder="+20..." value="'+esc(t.bot||'')+'"')+'</div><div>'+field('owner','رقمك الشخصي','type="tel" inputmode="tel" maxlength="18" placeholder="+20..." value="'+esc(t.owner||'')+'"')+'</div></div><button class="primary">حفظ الأرقام</button>',a.csrf);
@@ -98,20 +102,27 @@ function createApp({db,origin='http://127.0.0.1:18442',secure=true,basePath='',p
  const server=http.createServer(async(req,res)=>{try{
   const pathname=req.url.split('?',1)[0];
   if(basePath&&!pathname.startsWith(basePath+'/'))return page(res,404,'<p>غير متاح.</p>');
-  const route=pathname.slice(basePath.length), value=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('drvo_connect='))?.slice(13), a=db.auth(value);
+  const route=pathname.slice(basePath.length), value=cookieValue(req,'drvo_connect'), a=db.auth(value);
   if(route.startsWith('/_pair_')){
    if(!a||(req.method!=='GET'&&(req.method!=='POST'||req.headers.origin!==origin)))return page(res,403,'<p>غير مصرح.</p>');
    if(pairing?.handle(req,res,a.tenant_id))return;return page(res,404,'<p>غير متاح.</p>');
   }
   if(req.method==='GET'){if(route==='/')return a?dashboard(res,a):authPage(res);if(route==='/register')return a?redirect(res,'/'):authPage(res,true);return page(res,404,'<p>غير متاح.</p>')}
-  if(req.method!=='POST'||req.headers.origin!==origin||!(req.headers['content-type']||'').startsWith('application/x-www-form-urlencoded'))return page(res,403,'<p>طلب غير صالح.</p>');
+  const authRoute=route==='/login'||route==='/register';
+  const opaqueOrigin=basePath&&(req.headers.origin===undefined||req.headers.origin==='null')&&[undefined,'same-origin','none'].includes(req.headers['sec-fetch-site']);
+  const validOrigin=req.headers.origin===origin||opaqueOrigin;
+  if(req.method!=='POST'||!validOrigin||!(req.headers['content-type']||'').startsWith('application/x-www-form-urlencoded')){
+   if(authRoute&&req.method==='POST')return authPage(res,route==='/register',403,'تعذر التحقق من الطلب. افتح الصفحة من جديد وأعد المحاولة.');
+   return page(res,403,'<p>طلب غير صالح. افتح الصفحة من جديد وأعد المحاولة.</p>');
+  }
   let chunks=[],len=0;for await(const c of req){len+=c.length;if(len>4096){res.writeHead(413);return res.end()}chunks.push(c)}
   const f=Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString('utf8')));
-  if(route==='/login'||route==='/register'){
+  if(authRoute){
+   if(basePath){const formId=cookieValue(req,'drvo_connect_form');if(!token(formId)||!equalToken(f.form_csrf,signForm(formId)))return authPage(res,route==='/register',403,'انتهت صلاحية النموذج. أعد إدخال البيانات وحاول مرة أخرى.');}
    if(Date.now()>reset){attempts=0;reset=Date.now()+60000}if(++attempts>20||pending>=2)return page(res,429,'<p>حاول بعد دقيقة.</p>');
    pending++;try{let id=route==='/register'?await db.register(f):await db.login(f.login,f.password);if(!id)throw Error('invalid');return redirect(res,'/',cookie(db.session(id),TTL/1000))}catch{return authPage(res,route==='/register',403,'تعذر تسجيل الدخول أو إنشاء الحساب. تحقق من البيانات.')}finally{pending--}
   }
-  if(!a||!token(f.csrf)||!crypto.timingSafeEqual(Buffer.from(f.csrf),Buffer.from(a.csrf)))return page(res,403,'<p>غير مصرح.</p>');
+  if(!a||!equalToken(f.csrf,a.csrf))return page(res,403,'<p>غير مصرح.</p>');
   try{
    if(route==='/consent'){if(f.accept!=='yes')throw Error('consent-required');db.consentPilot(a.tenant_id)}
    else if(route==='/withdraw'){db.withdrawPilot(a.tenant_id);pairing?.cancel(a.tenant_id);await runtime?.stop(a.tenant_id)}

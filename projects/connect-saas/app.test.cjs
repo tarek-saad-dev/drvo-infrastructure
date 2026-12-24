@@ -84,11 +84,35 @@ test('HTTPS preview prefixes routes, redirects and cookies; does not enable live
  assert.equal((await fetch(base+basePath+'/invalid?utm_source=chatgpt.com')).status,404);
  assert.match(page,/action="\/_drvo-connect-preview\/login"/);assert.match(page,/href="\/_drvo-connect-preview\/register"/);
  assert.equal((await fetch(base+'/')).status,404);
- const login=await fetch(base+basePath+'/login',{method:'POST',redirect:'manual',headers:{origin,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({login:'preview',password})});
+ const login=await fetch(base+basePath+'/login',{method:'POST',redirect:'manual',headers:{origin,cookie:tracked.headers.get('set-cookie').split(';')[0],'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({login:'preview',password,form_csrf:page.match(/name="form_csrf" value="([a-f0-9]{64})"/)[1]})});
  assert.equal(login.status,303);assert.equal(login.headers.get('location'),basePath+'/');assert.match(login.headers.get('set-cookie'),/Path=\/_drvo-connect-preview\/; HttpOnly; SameSite=Strict; Max-Age=43200; Secure/);
  const cookie=login.headers.get('set-cookie').split(';')[0];
  const html=await (await fetch(base+basePath+'/',{headers:{cookie}})).text();
  const csrf=html.match(/name="csrf" value="([a-f0-9]{64})"/)[1];
  const pair=await fetch(base+basePath+'/pair',{method:'POST',redirect:'manual',headers:{origin,cookie,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf})});assert.equal(pair.status,400);
  assert.equal(db.pilotState(id).consented,false);
+});
+
+
+test('mobile preview supports registration with opaque or missing Origin only with CSRF-bound cookie; rejects cross-site',async t=>{
+ const db=fixture(t),invite=db.invite(),origin='https://agents.drvotech.com',basePath='/_drvo-connect-preview';
+ const app=createApp({db,origin,basePath});await new Promise(r=>app.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>app.close(r)));
+ const base='http://127.0.0.1:'+app.address().port+basePath;
+ const form=await fetch(base+'/register');assert.equal(form.headers.get('referrer-policy'),'same-origin');
+ const cookie=form.headers.get('set-cookie').split(';')[0],html=await form.text(),form_csrf=html.match(/name="form_csrf" value="([a-f0-9]{64})"/)[1];
+ const data={invite,login:'mobile',password,label:'Mobile',form_csrf};
+ async function post(route,body,headers){return fetch(base+route,{method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded',...headers},body:new URLSearchParams(body)})}
+ assert.equal((await post('/register',data,{origin:'null'})).status,403);
+ assert.equal((await post('/register',{...data,form_csrf:'0'.repeat(64)},{cookie,origin:'null'})).status,403);
+ assert.equal((await post('/register',data,{cookie,origin:'https://evil.test'})).status,403);
+ assert.equal((await post('/register',data,{cookie,origin:'null','sec-fetch-site':'cross-site'})).status,403);
+ const reg=await post('/register',data,{cookie,origin:'null','sec-fetch-site':'same-origin'});assert.equal(reg.status,303);
+ const auth=reg.headers.get('set-cookie').split(';')[0],dashboard=await(await fetch(base+'/',{headers:{cookie:auth}})).text();
+ const csrf=dashboard.match(/name="csrf" value="([a-f0-9]{64})"/)[1];assert.match(dashboard,/Mobile/);
+ assert.equal((await post('/numbers',{csrf,bot:'201000000001',owner:'201000000002'},{cookie:auth,'sec-fetch-site':'cross-site'})).status,403);
+ assert.equal((await post('/numbers',{csrf:'0'.repeat(64),bot:'201000000001',owner:'201000000002'},{cookie:auth})).status,403);
+ assert.equal((await post('/numbers',{csrf,bot:'201000000001',owner:'201000000002'},{cookie:auth})).status,303);
+ const result=await post('/test',{csrf},{cookie:auth,origin:'null'});assert.equal(result.status,200);assert.match(await result.text(),/نجح الاختبار المحاكى/);
+ const loginPage=await fetch(base+'/');const loginCookie=loginPage.headers.get('set-cookie').split(';')[0],loginHtml=await loginPage.text();
+ const login=await post('/login',{login:'mobile',password,form_csrf:loginHtml.match(/name="form_csrf" value="([a-f0-9]{64})"/)[1]},{cookie:loginCookie});assert.equal(login.status,303);
 });

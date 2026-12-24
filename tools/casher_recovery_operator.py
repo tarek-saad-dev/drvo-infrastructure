@@ -9,6 +9,11 @@ RECOVERY_DB='casher_accounting_recovery'
 BACKUP_CONTAINER='/var/opt/mssql/data/casher-restore.bak'
 ROOT=Path('/var/lib/drvo-casher-recovery')
 MAX_BYTES=12*1024**3
+STAGE='ENTRY'
+def stage(code):
+ global STAGE
+ STAGE=code
+ print('CASHER_RECOVERY_STAGE='+code,flush=True)
 def fail(msg): raise ValueError(msg)
 def run(args,*,env=None,stdin=None,timeout=120):
  r=subprocess.run(args,input=stdin,text=True,capture_output=True,timeout=timeout,env=env)
@@ -117,34 +122,84 @@ def verify_plan_receipt(infra,source,manifest,plan,plan_ref,registry):
  age=(datetime.datetime.now(datetime.timezone.utc)-checked).total_seconds()
  if not 0<=age<=86400:fail('actual PLAN receipt expired')
  return proof
-def production(approval,infra,source,manifest,plan,plan_ref,registry):
+def check_prior_backup(folder,source,plan):
+ stage('PRIOR_BACKUP_SCAN')
+ # Only fixed Casher-generated names; no paths or records are emitted.
+ intent=ROOT/('recovery-intent-'+source+'-'+plan+'.json')
+ if intent.exists() or intent.is_symlink():stage('PRIOR_INTENT_PRESENT');fail('prior attempt requires review')
+ count=0
+ for entry in folder.iterdir():
+  if not re.fullmatch(r'casher-accounting-[0-9a-f]{32}\.bak',entry.name):continue
+  receipt=ROOT/(entry.stem+'.receipt.json')
+  if not receipt.exists() or receipt.is_symlink():count+=1
+  else:
+   protected(receipt,0o600)
+   v=json.loads(receipt.read_text())
+   if v.get('accountingSourceSha')==source:count+=1
+ if count:stage('PRIOR_BACKUP_REVIEW_REQUIRED');fail('prior backup evidence')
+ stage('PRIOR_BACKUP_NONE_OBSERVED')
+ return intent
+def preflight(approval,infra,source,manifest,plan,plan_ref,registry):
+ stage('APPROVAL_BINDING')
  check_binding(infra,source,manifest,plan,plan_ref,registry)
  if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted DBA approval reference required')
- os.umask(0o077);protected(ROOT,0o700,True)
- plan_proof=verify_plan_receipt(infra,source,manifest,plan,plan_ref,registry)
- # Trusted operator supplies existing authorized credential through stdin, never persisted or echoed.
+ stage('PROTECTED_ROOT');protected(ROOT,0o700,True)
+ stage('PROTECTED_PLAN');plan_proof=verify_plan_receipt(infra,source,manifest,plan,plan_ref,registry)
+ stage('DBA_INPUT')
  login=sys.stdin.readline().rstrip('\n');password=sys.stdin.readline().rstrip('\n')
  if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',login) or not password or '\n' in password or '\r' in password:fail('invalid protected credentials')
  q=lambda query:sql_local(login,password,'master',query)
+ stage('SQL_IDENTITY')
+ if q("SELECT CASE WHEN DB_NAME()=N'master' AND DB_ID(N'last132') IS NOT NULL AND CONVERT(int,SERVERPROPERTY('ProductMajorVersion'))=17 THEN 1 ELSE 0 END;")!='1':fail('SQL identity mismatch')
+ stage('SQL_SOURCE_STATE')
+ if q("SELECT COUNT(*) FROM sys.databases WHERE name=N'last132' AND state_desc=N'ONLINE' AND is_encrypted=0;")!='1':fail('source offline/unknown or encrypted')
+ stage('SQL_BACKUP_METADATA')
  raw=q("SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion')),CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultBackupPath')),COALESCE(SUM(CONVERT(bigint,m.size))*8192,0) FROM sys.master_files m WHERE m.database_id=DB_ID(N'last132');")
  major,folder,size=raw.split('|');size=int(size);major=int(major);folder=Path(folder.rstrip('/'))
- if major!=17:fail('source major must match reviewed recovery engine 17')
- if not folder.is_absolute() or folder.resolve()!=folder or not folder.is_dir() or stat.S_IMODE(folder.stat().st_mode)&0o007 or not 0<size<=MAX_BYTES:fail('unverified native backup storage or source size')
- capacity(folder,size+2*1024**3)
- if q("SELECT COUNT(*) FROM sys.databases WHERE name=N'last132' AND state_desc=N'ONLINE' AND is_encrypted=0;")!='1':fail('source offline/unknown or encrypted')
- run(['docker','image','inspect',IMAGE])
+ if major!=17 or not 0<size<=MAX_BYTES:fail('source version or size')
+ stage('BACKUP_PATH_ABSOLUTE')
+ if not folder.is_absolute() or folder.resolve()!=folder:fail('noncanonical path')
+ stage('BACKUP_PATH_VISIBLE')
+ if not folder.is_dir():fail('native backup path unavailable')
+ stage('BACKUP_PATH_PROTECTED')
+ if stat.S_IMODE(folder.stat().st_mode)&0o007:fail('unprotected native directory')
+ stage('BACKUP_DISK_CAPACITY');capacity(folder,size+2*1024**3)
+ intent=check_prior_backup(folder,source,plan)
+ stage('PINNED_IMAGE');run(['docker','image','inspect',IMAGE])
+ stage('RECOVERY_DISK_CAPACITY')
  docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
  if folder.stat().st_dev==docker_root.stat().st_dev:capacity(folder,size*3+2*1024**3)
  else:capacity(docker_root,size*2+2*1024**3)
+ stage('RECOVERY_MEMORY_RESERVE')
  mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
  if not mem or int(mem[1])<6*1024**2:fail('insufficient isolated recovery memory reserve')
+ stage('PREFLIGHT_READY')
+ return q,folder,major,plan_proof,intent
+def diagnose(approval,infra,source,manifest,plan,plan_ref,registry,prior_infra):
+ if not exact_hex(infra,40) or not exact_hex(prior_infra,40):fail('invalid infrastructure SHA')
+ # Current workflow SHA is authenticated separately; prior SHA only identifies the
+ # exact protected historical PLAN for diagnostics, never authorizes a backup.
+ preflight(approval,prior_infra,source,manifest,plan,plan_ref,registry)
+ print('CASHER_RECOVERY_READ_ONLY_PREFLIGHT_VERIFIED')
+def production(approval,infra,source,manifest,plan,plan_ref,registry):
+ os.umask(0o077)
+ q,folder,major,plan_proof,intent=preflight(approval,infra,source,manifest,plan,plan_ref,registry)
+ stage('BACKUP_INTENT')
  path=folder/('casher-accounting-'+uuid.uuid4().hex+'.bak')
  if path.exists() or path.is_symlink():fail('backup path collision')
+ with intent.open('x') as f:
+  os.chmod(intent,0o600);json.dump(dict(approvalRef=approval,backupId=path.name,sourceSha=source,planDigest=plan),f);f.flush();os.fsync(f.fileno())
+ fd=os.open(ROOT,os.O_RDONLY|os.O_DIRECTORY)
+ try:os.fsync(fd)
+ finally:os.close(fd)
+ stage('BACKUP_EXECUTION')
  q(fixed_backup_sql(path))
+ stage('BACKUP_FILE_VERIFICATION')
  if not path.is_file() or path.is_symlink() or not path.stat().st_size:fail('backup inaccessible on native host')
- # Preserve original backup; restrict access to its owner. Never remove it.
  os.chmod(path,0o600);sha=digest(path)
+ stage('ISOLATED_RESTORE')
  proof=restore_isolated(path,major,sha,live=True)
+ stage('RECOVERY_RECEIPT')
  receipt=dict(scope='production-recovery',sourceDatabase='last132',sourceEngineMajor=major,backupId=path.name,backupSha256=sha,approvalRef=approval,infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=plan,planApprovalRef=plan_ref,registryManifestDigest=registry,pendingMigrationId=53,pendingMigrationKey='casher-accounting-additive-v1',registeredRowsDigest=plan_proof['registeredRowsDigest'],verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**proof)
  out=ROOT/(path.stem+'.receipt.json')
  with out.open('x') as f:
@@ -169,6 +224,7 @@ if __name__=='__main__':
  try:
   if len(sys.argv)==3 and sys.argv[1]=='prepare':prepare(sys.argv[2])
   elif len(sys.argv)==9 and sys.argv[1]=='recovery':production(*sys.argv[2:])
+  elif len(sys.argv)==10 and sys.argv[1]=='diagnose':diagnose(*sys.argv[2:])
   else:fail('unknown operation')
  except Exception:
-  print('CASHER_RECOVERY_NOT_VERIFIED',file=sys.stderr);sys.exit(1)
+  print('CASHER_RECOVERY_NOT_VERIFIED_STAGE='+STAGE,file=sys.stderr);sys.exit(1)

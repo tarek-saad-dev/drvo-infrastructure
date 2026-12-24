@@ -27,6 +27,15 @@ class RecoveryContract(unittest.TestCase):
     with self.assertRaises(ValueError):r.verify_plan_receipt(a,b,c,e,'different-plan-ref','e'*64)
     proof['verifiedAtUtc']='2020-01-01T00:00:00+00:00';receipt.write_text(json.dumps(proof))
     with self.assertRaises(ValueError):r.verify_plan_receipt(a,b,c,e,'fixture-plan-ref','e'*64)
+ def test_prior_unverified_backup_and_intent_block(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d);folder=root/'backups';folder.mkdir()
+   with patch.object(r,'ROOT',root):
+    intent=r.check_prior_backup(folder,'a'*40,'b'*64)
+    (folder/('casher-accounting-'+'c'*32+'.bak')).write_bytes(b'partial')
+    with self.assertRaises(ValueError):r.check_prior_backup(folder,'a'*40,'b'*64)
+    (folder/('casher-accounting-'+'c'*32+'.bak')).unlink();intent.write_text('{}')
+    with self.assertRaises(ValueError):r.check_prior_backup(folder,'a'*40,'b'*64)
  def test_digest(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'test';p.write_bytes(b'abc');self.assertEqual(r.digest(p),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')

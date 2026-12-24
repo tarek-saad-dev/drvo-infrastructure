@@ -16,7 +16,7 @@ class WorkflowGate(unittest.TestCase):
   self.assertIn('ssh -T -F /dev/null',self.text)
   for forbidden in ['pull_request:','pull_request_target:','  push:']:
    self.assertNotIn(forbidden,self.text)
-  for gate in ["github.ref == 'refs/heads/main'","github.actor == 'tarek-saad-dev'","github.triggering_actor == 'tarek-saad-dev'","github.repository == 'tarek-saad-dev/drvo-infrastructure'","needs.authorize.outputs.operation == 'recovery' && secrets.SQL_SERVER_USER","needs.authorize.outputs.operation == 'recovery' && secrets.SQL_SERVER_PASSWORD","StrictHostKeyChecking=yes","base64 -w0 tools/casher_recovery_operator.py"]:
+  for gate in ["github.ref == 'refs/heads/main'","github.actor == 'tarek-saad-dev'","github.triggering_actor == 'tarek-saad-dev'","github.repository == 'tarek-saad-dev/drvo-infrastructure'","(needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose') && secrets.SQL_SERVER_USER","(needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose') && secrets.SQL_SERVER_PASSWORD","StrictHostKeyChecking=yes","base64 -w0 tools/casher_recovery_operator.py"]:
    self.assertIn(gate,self.text)
   subprocess.run(['bash','-n'],input=self.shell,text=True,check=True)
  def exercise(self,changes,success):
@@ -24,7 +24,7 @@ class WorkflowGate(unittest.TestCase):
    p=Path(d);marker=p/'called';bin=p/'bin';bin.mkdir()
    git=bin/'git';git.write_text('#!/bin/sh\ncase "$1" in rev-parse) printf "%s\\n" '+SHA+';; status) :;; *) exit 1;; esac\n');git.chmod(0o755)
    ssh=bin/'ssh';ssh.write_text('#!/bin/sh\n'+"printf 'called' > \"$MARKER\"\n"+'IFS= read -r login; IFS= read -r pw; case "$EXPECT_OPERATION" in prepare) test -z "$login" && test -z "$pw";; recovery) test "$login" = fixture_reader && test "$pw" = Fixture-only-not-a-real-secret;; *) exit 1;; esac || exit 1\n'+'case "$*" in *StrictHostKeyChecking=yes*drvo-automation@fixture.invalid*admin\\ export\\ DRVO_OPERATION=*approved-casher-recovery*) :;; *) exit 1;; esac\n');ssh.chmod(0o755)
-   env=dict(os.environ,PATH=str(bin)+':/usr/bin:/bin',OPERATION='prepare',APPROVED_SHA=SHA,GITHUB_SHA=SHA,APPROVAL='APPROVE CASHER RECOVERY PREPARE',APPROVAL_REF='fixture-approval',VPS_HOST='fixture.invalid',VPS_SSH_KEY='fixture',VPS_KNOWN_HOSTS='fixture',DBA_LOGIN='',DBA_PASSWORD='',MARKER=str(marker),EXPECT_OPERATION='prepare',CANDIDATE_SHA='',ACCOUNTING_MANIFEST_DIGEST='',ACCOUNTING_PLAN_DIGEST='',PLAN_APPROVAL_REF='',REGISTRY_MANIFEST_DIGEST='')
+   env=dict(os.environ,PATH=str(bin)+':/usr/bin:/bin',OPERATION='prepare',APPROVED_SHA=SHA,GITHUB_SHA=SHA,APPROVAL='APPROVE CASHER RECOVERY PREPARE',APPROVAL_REF='fixture-approval',VPS_HOST='fixture.invalid',VPS_SSH_KEY='fixture',VPS_KNOWN_HOSTS='fixture',DBA_LOGIN='',DBA_PASSWORD='',MARKER=str(marker),EXPECT_OPERATION='prepare',CANDIDATE_SHA='',ACCOUNTING_MANIFEST_DIGEST='',ACCOUNTING_PLAN_DIGEST='',PLAN_APPROVAL_REF='',REGISTRY_MANIFEST_DIGEST='',PRIOR_PLAN_INFRA_SHA='')
    env.update(changes)
    r=subprocess.run(['bash','-s'],input=self.shell,text=True,cwd=ROOT,env=env,capture_output=True)
    self.assertEqual(r.returncode==0,success)

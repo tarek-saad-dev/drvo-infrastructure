@@ -136,6 +136,20 @@ assert major==17 and size>0
 print('ACTUAL_SQL17_ALLOCATION_AND_USED_PAGE_DIAGNOSTIC=PASS')
 print('ACTUAL_SQL17_TYPED_RECOVERY_METADATA_AND_FALLBACK_PROOF=PASS')
 PY
+# Disposable SQL instance: verify its real service PID/UID/GID and private child visibility.
+fixture_pid="$(admin master <<< "SELECT CONVERT(int,SERVERPROPERTY('ProcessID'));")"
+[[ "$fixture_pid" =~ ^[0-9]+$ ]]
+docker exec -u 0 "$name" sh -eu -c '
+ pid="$1"; test "$(cat /proc/$pid/comm)" = sqlservr
+ set -- $(grep "^Uid:" /proc/$pid/status); uid="$3"; set -- $(grep "^Gid:" /proc/$pid/status); gid="$3"
+ test "$uid" != 0
+ parent=/var/opt/mssql/backup; child="$parent/drvo-casher-private"; before=$(stat -c %a "$parent")
+ test ! -e "$child"; mkdir -m 700 "$child"; chown "$uid:$gid" "$child"
+ test "$(stat -c %a:%u:%g "$child")" = "700:$uid:$gid"
+ test "$(stat -c %a "$parent")" = "$before"
+' sh "$fixture_pid"
+[[ "$(admin master <<< "SELECT CONVERT(int,file_is_a_directory) FROM sys.dm_os_file_exists(N'/var/opt/mssql/backup/drvo-casher-private');")" == 1 ]]
+echo 'ACTUAL_SQL17_PRIVATE_DIRECTORY_AND_SERVICE_UID=PASS'
 # DBA recovery identity is deliberately separate from reader.
 admin master <<'SQL'
 BACKUP DATABASE last132 TO DISK='/var/opt/mssql/data/casher_plan_fixture.bak' WITH COPY_ONLY,CHECKSUM,INIT;

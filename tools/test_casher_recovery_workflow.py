@@ -16,7 +16,7 @@ class WorkflowGate(unittest.TestCase):
   self.assertIn('ssh -T -F /dev/null',self.text)
   for forbidden in ['pull_request:','pull_request_target:','  push:']:
    self.assertNotIn(forbidden,self.text)
-  for gate in ["github.ref == 'refs/heads/main'","github.actor == 'tarek-saad-dev'","github.triggering_actor == 'tarek-saad-dev'","github.repository == 'tarek-saad-dev/drvo-infrastructure'","(needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose') && secrets.SQL_SERVER_USER","(needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose') && secrets.SQL_SERVER_PASSWORD","StrictHostKeyChecking=yes","base64 -w0 tools/casher_recovery_operator.py"]:
+  for gate in ["github.ref == 'refs/heads/main'","github.actor == 'tarek-saad-dev'","github.triggering_actor == 'tarek-saad-dev'","github.repository == 'tarek-saad-dev/drvo-infrastructure'","(needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose' || needs.authorize.outputs.operation == 'storage') && secrets.SQL_SERVER_USER","(needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose' || needs.authorize.outputs.operation == 'storage') && secrets.SQL_SERVER_PASSWORD","StrictHostKeyChecking=yes","base64 -w0 tools/casher_recovery_operator.py"]:
    self.assertIn(gate,self.text)
   subprocess.run(['bash','-n'],input=self.shell,text=True,check=True)
  def exercise(self,changes,success):

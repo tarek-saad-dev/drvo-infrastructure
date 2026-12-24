@@ -6,7 +6,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [prepare, recovery, diagnose]
+        options: [prepare, recovery, diagnose, storage]
         required: true
       approved_infra_sha:
         type: string
@@ -98,8 +98,8 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-          DBA_LOGIN: ${{ (needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose') && secrets.SQL_SERVER_USER || '' }}
-          DBA_PASSWORD: ${{ (needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose') && secrets.SQL_SERVER_PASSWORD || '' }}
+          DBA_LOGIN: ${{ (needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose' || needs.authorize.outputs.operation == 'storage') && secrets.SQL_SERVER_USER || '' }}
+          DBA_PASSWORD: ${{ (needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose' || needs.authorize.outputs.operation == 'storage') && secrets.SQL_SERVER_PASSWORD || '' }}
         run: |
           set -Eeuo pipefail
           set +x
@@ -113,9 +113,11 @@ jobs:
               [[ -z "$DBA_LOGIN" && -z "$DBA_PASSWORD" && -z "$CANDIDATE_SHA$ACCOUNTING_MANIFEST_DIGEST$ACCOUNTING_PLAN_DIGEST$PLAN_APPROVAL_REF$REGISTRY_MANIFEST_DIGEST" ]]
               extra_args=''
               ;;
-            recovery|diagnose)
+            recovery|diagnose|storage)
               if [[ "$OPERATION" == diagnose ]]; then
                 [[ "$APPROVAL" == 'APPROVE CASHER READ ONLY RECOVERY DIAGNOSTIC' && "$PRIOR_PLAN_INFRA_SHA" =~ ^[0-9a-f]{40}$ ]]
+              elif [[ "$OPERATION" == storage ]]; then
+                [[ "$APPROVAL" == 'APPROVE CASHER PRIVATE BACKUP STORAGE' && "$PRIOR_PLAN_INFRA_SHA" =~ ^[0-9a-f]{40}$ ]]
               else
                 [[ "$APPROVAL" == 'APPROVE CASHER LAST132 BACKUP AND ISOLATED RESTORE' && -z "$PRIOR_PLAN_INFRA_SHA" ]]
               fi
@@ -123,7 +125,7 @@ jobs:
               [[ "$DBA_PASSWORD" != *$'\n'* && "$DBA_PASSWORD" != *$'\r'* ]]
               [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$ACCOUNTING_MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ && "$ACCOUNTING_PLAN_DIGEST" =~ ^[0-9a-f]{64}$ && "$PLAN_APPROVAL_REF" =~ ^[A-Za-z0-9_.:/-]{8,180}$ && "$REGISTRY_MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ ]]
               extra_args="$APPROVED_SHA $CANDIDATE_SHA $ACCOUNTING_MANIFEST_DIGEST $ACCOUNTING_PLAN_DIGEST $PLAN_APPROVAL_REF $REGISTRY_MANIFEST_DIGEST"
-              if [[ "$OPERATION" == diagnose ]]; then extra_args="$extra_args $PRIOR_PLAN_INFRA_SHA"; fi
+              if [[ "$OPERATION" == diagnose || "$OPERATION" == storage ]]; then extra_args="$extra_args $PRIOR_PLAN_INFRA_SHA"; fi
               ;;
             *) exit 64 ;;
           esac

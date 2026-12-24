@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Manual DBA recovery gate. No migration, schema apply, flags or history edits.
 Only the fixed last132 target. No CLI SQL, paths, host, image, or credentials."""
-import datetime,hashlib,json,os,re,secrets,shutil,stat,subprocess,sys,tempfile,time,uuid
+import datetime,hashlib,json,os,re,secrets,shutil,signal,stat,subprocess,sys,tempfile,time,uuid
 from pathlib import Path
 IMAGE='mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901'
 CLIENT='/opt/mssql-tools18/bin/sqlcmd'
@@ -52,7 +52,7 @@ def capacity(path,required):
  if shutil.disk_usage(path).free<required:fail('insufficient disk')
 def restore_isolated(backup,source_major,expected_sha):
  if not backup.is_file() or backup.is_symlink() or digest(backup)!=expected_sha:fail('backup integrity mismatch')
- name='drvo-casher-recovery-'+uuid.uuid4().hex
+ token=uuid.uuid4().hex;name='drvo-casher-recovery-'+token
  password='Fixture!Aa9'+secrets.token_hex(24)
  # Image must already have been reviewed and staged; never pull during recovery.
  run(['docker','image','inspect',IMAGE])
@@ -62,7 +62,7 @@ def restore_isolated(backup,source_major,expected_sha):
  if not mem or int(mem[1])<4*1024**2:fail('insufficient isolated recovery memory')
  created=False;volumes=[]
  try:
-  run(['docker','create','--name',name,'--network','none','--memory','4g','--cpus','2','-e','ACCEPT_EULA=Y','-e','MSSQL_PID=Developer','-e','MSSQL_MEMORY_LIMIT_MB=2048','-e','MSSQL_SA_PASSWORD',IMAGE],env=dict(os.environ,MSSQL_SA_PASSWORD=password))
+  run(['docker','create','--name',name,'--label','drvo.casher.recovery='+token,'--network','none','--memory','4g','--cpus','2','-e','ACCEPT_EULA=Y','-e','MSSQL_PID=Developer','-e','MSSQL_MEMORY_LIMIT_MB=2048','-e','MSSQL_SA_PASSWORD',IMAGE],env=dict(os.environ,MSSQL_SA_PASSWORD=password))
   created=True;run(['docker','start',name])
   if run(['docker','inspect','--format','{{.HostConfig.NetworkMode}}',name])!='none' or run(['docker','port',name]):fail('restore container not isolated')
   mounts=json.loads(run(['docker','inspect','--format','{{json .Mounts}}',name]))
@@ -88,11 +88,18 @@ def restore_isolated(backup,source_major,expected_sha):
   if sql_container(name,password,'master',"SELECT COUNT(*) FROM msdb.dbo.restorehistory r JOIN msdb.dbo.backupset b ON b.backup_set_id=r.backup_set_id WHERE r.destination_database_name=N'"+RECOVERY_DB+"' AND b.database_name=N'last132' AND b.is_copy_only=1 AND b.has_backup_checksums=1 AND b.is_damaged=0;")!='1':fail('restore linkage unverified')
   return {'restoreDatabase':RECOVERY_DB,'restoreEngineMajor':major,'copyOnly':True,'checksumVerified':True,'restoreVerified':True,'integrityVerified':True}
  finally:
-  if created:
+  # Handle interruptions between docker create and setting the created flag.
+  inspect=subprocess.run(['docker','container','inspect','--format','{{index .Config.Labels "drvo.casher.recovery"}}',name],capture_output=True,text=True,timeout=20)
+  if inspect.returncode==0:
+   if inspect.stdout.strip()!=token:fail('unexpected recovery container identity')
+   if not volumes:
+    mounts=json.loads(run(['docker','inspect','--format','{{json .Mounts}}',name]))
+    volumes=[m['Name'] for m in mounts if m['Type']=='volume']
    run(['docker','rm','-fv',name],timeout=120)
    if subprocess.run(['docker','container','inspect',name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:fail('restore cleanup failed')
    for volume in volumes:
     if subprocess.run(['docker','volume','inspect',volume],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:fail('restore volume cleanup failed')
+  elif created:fail('restore container inspection unavailable')
 def protected(path,mode,directory=False):
  s=path.lstat()
  if s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=mode or not (stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode)):fail('unprotected operator configuration')
@@ -138,7 +145,10 @@ def prepare(approval):
  # Docker accepts only the exact pinned registry image, no tag or external input.
  if IMAGE not in json.loads(run(['docker','image','inspect','--format','{{json .RepoDigests}}',IMAGE])):fail('image digest unverified')
  print(json.dumps(dict(status='PREPARED',image=IMAGE,approvalRef=approval)))
+def interrupted(signum,frame):
+ raise InterruptedError('recovery interrupted; no receipt')
 if __name__=='__main__':
+ for signum in (signal.SIGHUP,signal.SIGTERM,signal.SIGINT):signal.signal(signum,interrupted)
  try:
   if len(sys.argv)!=3:fail('fixed operation and approved reference required')
   if sys.argv[1]=='prepare':prepare(sys.argv[2])

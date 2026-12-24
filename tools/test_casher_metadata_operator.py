@@ -26,6 +26,9 @@ class Contract(unittest.TestCase):
   for required in ["github.ref == 'refs/heads/main'","github.actor == 'tarek-saad-dev'","github.triggering_actor == 'tarek-saad-dev'","needs.authorize.outputs.operation == 'provision' && secrets.SQL_SERVER_USER","needs.authorize.outputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD","StrictHostKeyChecking=yes",'dac0c9d5195bc7d57ef2a5caee8609aac74932e1','git -C "$temp" fetch --no-tags --depth=1 https://github.com/tarek-saad-dev/casher.git "$CANDIDATE_SHA"']:
    self.assertIn(required,text)
   self.assertIn('github.event.issue.number == 114',text)
+  self.assertIn('"drvo-automation@$VPS_HOST" "admin export DRVO_OPERATION=$OPERATION; $remote"',text)
+  self.assertNotIn('root@"$VPS_HOST"',text)
+  self.assertIn('ssh -T -F /dev/null',text)
   for forbidden in ['pull_request:','pull_request_target:','  push:','npm install','git checkout']:
    self.assertNotIn(forbidden,text)
   for section in text.split('        run: |\n')[1:]:

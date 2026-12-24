@@ -176,4 +176,4 @@ jobs:
           )
           [[ "$encoded" =~ ^[A-Za-z0-9+/=]+$ ]]
           remote="python3 -B -c 'import base64;exec(compile(base64.b64decode(\"$encoded\"),\"approved-casher-metadata\",\"exec\"))' $args"
-          printf '%s\n%s\n' "$DBA_LOGIN" "$DBA_PASSWORD" | timeout 300s ssh -T -i "$tmp/key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" root@"$VPS_HOST" "$remote"
+          printf '%s\n%s\n' "$DBA_LOGIN" "$DBA_PASSWORD" | timeout 300s ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=15 -i "$tmp/key" "drvo-automation@$VPS_HOST" "admin export DRVO_OPERATION=$OPERATION; $remote"

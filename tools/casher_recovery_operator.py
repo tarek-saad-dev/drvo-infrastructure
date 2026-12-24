@@ -155,13 +155,30 @@ def native_backup_path(raw):
  path=Path(raw.rstrip('/'))
  if not path.is_absolute() or '..' in path.parts or str(path)!=raw.rstrip('/'):fail('noncanonical native path')
  return path,False
-def source_metadata(q):
+def mib_bucket(value):
+ return (value+1024**2-1)//1024**2
+def source_metadata(q,diagnostic=False,used_q=None):
  stage('SQL_SOURCE_VERSION')
  major=typed_uint(q(SOURCE_MAJOR_SQL))
  if major!=17:fail('source version')
- stage('SQL_SOURCE_ALLOCATION')
- size=typed_uint(q(SOURCE_SIZE_SQL))
- if not 0<size<=MAX_BYTES:fail('source allocation outside reviewed cap')
+ stage('SQL_SOURCE_ALLOCATION_QUERY')
+ raw_size=q(SOURCE_SIZE_SQL)
+ stage('SQL_SOURCE_ALLOCATION_PARSE')
+ size=typed_uint(raw_size)
+ if not size:fail('zero allocation')
+ if diagnostic:
+  print('CASHER_SOURCE_ALLOCATED_MIB_CEIL='+str(mib_bucket(size)),flush=True)
+  print('CASHER_SOURCE_ALLOCATION_CAP='+('PASS' if size<=MAX_BYTES else 'EXCEEDED'),flush=True)
+  # Diagnostic-only aggregate physical page usage; no table or data reads.
+  if used_q is not None:
+   stage('SQL_SOURCE_USED_DATA')
+   data=typed_uint(used_q("SELECT CASE WHEN COUNT(*)>0 AND COUNT(FILEPROPERTY(name,'SpaceUsed'))=COUNT(*) THEN SUM(CONVERT(bigint,FILEPROPERTY(name,'SpaceUsed')))*CONVERT(bigint,8192) ELSE NULL END FROM sys.database_files WHERE type=0;"))
+   print('CASHER_SOURCE_USED_DATA_MIB_CEIL='+str(mib_bucket(data)),flush=True)
+   stage('SQL_SOURCE_USED_LOG')
+   log=typed_uint(used_q('SELECT CONVERT(bigint,used_log_space_in_bytes) FROM sys.dm_db_log_space_usage;'))
+   print('CASHER_SOURCE_USED_LOG_MIB_CEIL='+str(mib_bucket(log)),flush=True)
+ elif size>MAX_BYTES:
+  stage('SQL_SOURCE_ALLOCATION_CAP_EXCEEDED');fail('source allocation outside reviewed cap')
  stage('SQL_NATIVE_BACKUP_PROPERTY')
  folder,fallback=native_backup_path(q(NATIVE_PATH_SQL))
  if fallback:stage('SQL_NATIVE_BACKUP_FALLBACK')
@@ -170,7 +187,7 @@ def source_metadata(q):
  stage('SQL_SERVER_DIRECTORY_PROOF')
  if typed_uint(q('SELECT CONVERT(int,file_is_a_directory) FROM sys.dm_os_file_exists('+literal(str(folder))+');'))!=1:fail('SQL-native backup directory unavailable')
  return major,folder,size
-def preflight(approval,infra,source,manifest,plan,plan_ref,registry):
+def preflight(approval,infra,source,manifest,plan,plan_ref,registry,diagnostic=False):
  stage('APPROVAL_BINDING')
  check_binding(infra,source,manifest,plan,plan_ref,registry)
  if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted DBA approval reference required')
@@ -184,30 +201,36 @@ def preflight(approval,infra,source,manifest,plan,plan_ref,registry):
  if q("SELECT CASE WHEN DB_NAME()=N'master' AND DB_ID(N'last132') IS NOT NULL AND CONVERT(int,SERVERPROPERTY('ProductMajorVersion'))=17 THEN 1 ELSE 0 END;")!='1':fail('SQL identity mismatch')
  stage('SQL_SOURCE_STATE')
  if q("SELECT COUNT(*) FROM sys.databases WHERE name=N'last132' AND state_desc=N'ONLINE' AND is_encrypted=0;")!='1':fail('source offline/unknown or encrypted')
- major,folder,size=source_metadata(q)
+ major,folder,size=source_metadata(q,diagnostic,lambda query:sql_local(login,password,'last132',query))
  stage('BACKUP_PATH_ABSOLUTE')
  if not folder.is_absolute() or folder.resolve()!=folder:fail('noncanonical path')
  stage('BACKUP_PATH_VISIBLE')
  if not folder.is_dir():fail('native backup path unavailable')
  stage('BACKUP_PATH_PROTECTED')
  if stat.S_IMODE(folder.stat().st_mode)&0o007:fail('unprotected native directory')
- stage('BACKUP_DISK_CAPACITY');capacity(folder,size+2*1024**3)
+ stage('BACKUP_DISK_CAPACITY')
+ if diagnostic:print('CASHER_BACKUP_DISK_FREE_MIB_FLOOR='+str(shutil.disk_usage(folder).free//1024**2),flush=True)
+ capacity(folder,size+2*1024**3)
  intent=check_prior_backup(folder,source,plan)
  stage('PINNED_IMAGE');run(['docker','image','inspect',IMAGE])
  stage('RECOVERY_DISK_CAPACITY')
  docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
+ if diagnostic:print('CASHER_RECOVERY_DISK_FREE_MIB_FLOOR='+str(shutil.disk_usage(docker_root).free//1024**2),flush=True)
  if folder.stat().st_dev==docker_root.stat().st_dev:capacity(folder,size*3+2*1024**3)
  else:capacity(docker_root,size*2+2*1024**3)
  stage('RECOVERY_MEMORY_RESERVE')
  mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
+ if diagnostic and mem:print('CASHER_HOST_AVAILABLE_MEMORY_MIB_FLOOR='+str(int(mem[1])//1024),flush=True)
  if not mem or int(mem[1])<6*1024**2:fail('insufficient isolated recovery memory reserve')
+ if size>MAX_BYTES:
+  stage('SQL_SOURCE_ALLOCATION_CAP_EXCEEDED');fail('source allocation outside reviewed cap')
  stage('PREFLIGHT_READY')
  return q,folder,major,plan_proof,intent
 def diagnose(approval,infra,source,manifest,plan,plan_ref,registry,prior_infra):
  if not exact_hex(infra,40) or not exact_hex(prior_infra,40):fail('invalid infrastructure SHA')
  # Current workflow SHA is authenticated separately; prior SHA only identifies the
  # exact protected historical PLAN for diagnostics, never authorizes a backup.
- preflight(approval,prior_infra,source,manifest,plan,plan_ref,registry)
+ preflight(approval,prior_infra,source,manifest,plan,plan_ref,registry,diagnostic=True)
  print('CASHER_RECOVERY_READ_ONLY_PREFLIGHT_VERIFIED')
 def production(approval,infra,source,manifest,plan,plan_ref,registry):
  os.umask(0o077)

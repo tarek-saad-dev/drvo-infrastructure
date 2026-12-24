@@ -44,6 +44,19 @@ class RecoveryContract(unittest.TestCase):
   self.assertIn("sys.dm_os_file_exists(N'/var/opt/mssql/backup')",q.call_args.args[0])
   for values in [('17','123','NULL','1'),('17','123','/valid\n/other','1'),('17','123','','1'),('17','123','/a/../b','1'),('17','123','CASHER_PATH_UNAVAILABLE','0'),('17','0','/valid','1'),('17','999999999999999','/valid','1'),('17\n18','123','/valid','1')]:
    with self.assertRaises(ValueError):r.source_metadata(Mock(side_effect=values))
+ def test_diagnostic_allocation_bucket_and_cap_unchanged(self):
+  from unittest.mock import Mock
+  from contextlib import redirect_stdout
+  import io
+  size=r.MAX_BYTES+1
+  with self.assertRaises(ValueError):r.source_metadata(Mock(side_effect=['17',str(size)]))
+  out=io.StringIO()
+  with redirect_stdout(out):
+   result=r.source_metadata(Mock(side_effect=['17',str(size),'/var/opt/mssql/backup','1']),True,Mock(side_effect=['12345','6789']))
+  self.assertEqual(result[2],size)
+  self.assertIn('CASHER_SOURCE_ALLOCATION_CAP=EXCEEDED',out.getvalue())
+  self.assertIn('CASHER_SOURCE_USED_DATA_MIB_CEIL=1',out.getvalue())
+  self.assertNotIn('/var/opt/',out.getvalue())
  def test_digest(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'test';p.write_bytes(b'abc');self.assertEqual(r.digest(p),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')

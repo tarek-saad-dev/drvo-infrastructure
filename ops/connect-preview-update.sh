@@ -11,7 +11,7 @@ root=/opt/drvo-connect-preview
 app=$root/connect-saas/app.cjs
 service=drvo-connect-preview.service
 user=drvo-connect-preview
-old=8671d5834441ef3946cbf9f683fc57bb42065b42
+old=3193f0c0f9676e4527ee51d57a7ab27ade6e41fa
 exec 9>/run/lock/drvo-connect-preview.lock
 flock -n 9
 [[ "$(cat "$root/.release-sha")" == "$old" && -f "$app" && ! -L "$app" && "$(stat -c %U "$app")" == root ]]
@@ -67,8 +67,23 @@ systemctl start "$service"
 healthy '?utm_source=chatgpt.com'
 curl -fsS --max-time 10 'https://agents.drvotech.com/_drvo-connect-preview/?utm_source=chatgpt.com' | grep -q 'ربط حساباتك في مكان واحد'
 curl -fsS --max-time 10 'https://agents.drvotech.com/_drvo-connect-preview/register?utm_source=chatgpt.com' | grep -q 'كود الدعوة'
+# Verify the public form POST reaches validation under a mobile opaque Origin.
+# Use an invalid synthetic invite; never create or consume a real account.
+curl -fsS --max-time 10 -c "$stage/probe.cookies" 'https://agents.drvotech.com/_drvo-connect-preview/register' > "$stage/probe.html"
+form_csrf=$(python3 - "$stage/probe.html" <<'PYCODE'
+import pathlib,re,sys
+s=pathlib.Path(sys.argv[1]).read_text()
+m=re.search(r'name="form_csrf" value="([a-f0-9]{64})"',s)
+assert m
+print(m.group(1))
+PYCODE
+)
+status=$(curl -sS --max-time 10 -b "$stage/probe.cookies" -H 'Origin: null' -H 'Sec-Fetch-Site: same-origin' --data-urlencode "form_csrf=$form_csrf" --data-urlencode 'invite=0000000000000000000000000000000000000000000000000000000000000000' --data-urlencode 'login=preview-smoke-probe' --data-urlencode 'label=Probe' --data-urlencode 'password=synthetic-test-password-only' -o "$stage/probe-result.html" -w '%{http_code}' 'https://agents.drvotech.com/_drvo-connect-preview/register')
+[[ "$status" == 403 ]]
+grep -q 'تعذر تسجيل الدخول أو إنشاء الحساب' "$stage/probe-result.html"
+echo CONNECT_PREVIEW_MOBILE_POST_VERIFIED
 systemctl is-active --quiet drvo-instinct-bridge.service
 printf '%s\n' "$sha" > "$root/.release-sha"
 df -Pk /opt | awk 'NR==2 {print "DISK_AVAILABLE_KIB_AFTER="$4}'
-echo "CONNECT_PREVIEW_QUERY_FIX_VERIFIED_SHA=$sha"
+echo "CONNECT_PREVIEW_MOBILE_FIX_VERIFIED_SHA=$sha"
 success=true

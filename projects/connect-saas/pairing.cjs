@@ -4,6 +4,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {pn,phoneJid}=require('../instinct-bridge/relay.cjs');
 const {existingSdk}=require('./paired-workspace.cjs');
+const {openSessionVault,encryptedAuthState}=require('./session-vault.cjs');
 const idOk=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
 const phone=x=>typeof x==='string'&&/^[1-9][0-9]{7,14}$/.test(x);
 const privateDir=p=>{const s=fs.lstatSync(p);if(!s.isDirectory()||(s.mode&0o077))throw Error('private-state-required')};
@@ -12,7 +13,7 @@ const waitAbort=(signal,promise)=>new Promise((resolve,reject)=>{
  const abort=()=>reject(Error('pairing-expired'));signal.addEventListener('abort',abort,{once:true});
  Promise.resolve(promise).then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));
 });
-async function pairWorkspace({db,tenantId,stateRoot,approvedUse=false,providerAuthorized=()=>approvedUse,config:f,controller:c,signal,loadSdk=existingSdk}){
+async function pairWorkspace({db,tenantId,stateRoot,approvedUse=false,providerAuthorized=()=>approvedUse,config:f,controller:c,signal,loadSdk=existingSdk,vaultKey}){
  if(!approvedUse||!providerAuthorized(tenantId)||!db.pilotState(tenantId)?.consented)throw Error('pairing-not-authorized');
  if(!idOk(tenantId)||!path.isAbsolute(stateRoot)||!signal)throw Error('workspace-required');
  const current=db.view(tenantId);
@@ -21,10 +22,11 @@ async function pairWorkspace({db,tenantId,stateRoot,approvedUse=false,providerAu
  // Never overwrite or delete a partial or live session.
  if(signal.aborted)throw Error('pairing-expired');
  fs.mkdirSync(dir,{mode:0o700});
- let telegram,whatsapp,saving=Promise.resolve(),saveFailed=false;
+ let telegram,whatsapp,saving=Promise.resolve(),saveFailed=false,vault;
  const check=()=>{if(signal.aborted||!providerAuthorized(tenantId)||!db.pilotState(tenantId)?.consented)throw Error('pairing-expired');const t=db.view(tenantId);if(t.owner!==f.owner||t.bot!==f.bot)throw Error('pairing-config-changed')};
- const write=(name,data)=>{check();fs.writeFileSync(path.join(dir,name),data,{flag:'wx',mode:0o600})};
+ const write=(name,data)=>{check();if(vault){if(vault.read(name)!==null)throw Error('session-exists');vault.write(name,data)}else fs.writeFileSync(path.join(dir,name),data,{flag:'wx',mode:0o600})};
  try{
+  if(vaultKey!==undefined)vault=openSessionVault({dir,tenantId,key:vaultKey,create:true});
   const sdk=await waitAbort(signal,loadSdk());
   telegram=new sdk.TelegramClient(new sdk.StringSession(''),Number(f.apiId),f.apiHash,{connectionRetries:3});telegram.setLogLevel('none');
   await waitAbort(signal,telegram.connect());
@@ -33,9 +35,9 @@ async function pairWorkspace({db,tenantId,stateRoot,approvedUse=false,providerAu
   if(me?.bot||String(me?.phone||'').replace(/^\+/,'')!==f.telegram||!peer?.bot||!peer.id||!me.id)throw Error('telegram-account-invalid');
   // Preserve an incomplete session for explicit owner revocation if later pairing fails.
   write('telegram.session',telegram.session.save());await telegram.disconnect();telegram=null;
-  const authDir=path.join(dir,'whatsapp');fs.mkdirSync(authDir,{mode:0o700});c.processing();
+  const authDir=path.join(dir,'whatsapp');if(!vault)fs.mkdirSync(authDir,{mode:0o700});c.processing();
   async function connectWa(restarts=0){
-   check();const {state,saveCreds}=await waitAbort(signal,sdk.useMultiFileAuthState(authDir));
+   check();const {state,saveCreds}=(vault?encryptedAuthState(vault,sdk,{create:true}):await waitAbort(signal,sdk.useMultiFileAuthState(authDir)));
    if(signal.aborted)throw Error('pairing-expired');
    const s=sdk.makeWASocket({auth:state,logger:sdk.pino({level:'silent'}),syncFullHistory:false,shouldSyncHistoryMessage:()=>false,markOnlineOnConnect:false});whatsapp=s;
    const outcome=await new Promise((resolve,reject)=>{
@@ -61,7 +63,7 @@ async function pairWorkspace({db,tenantId,stateRoot,approvedUse=false,providerAu
   write('setup-complete','ready\n');
   return true;
  }finally{
-  try{whatsapp?.end(undefined)}catch{}try{await telegram?.disconnect()}catch{}await saving;
+  try{whatsapp?.end(undefined)}catch{}try{await telegram?.disconnect()}catch{}await saving;vault?.close();
  }
 }
 function createPairingManager({db,stateRoot,providerAuthorized=()=>false,portalFactory,performPair=pairWorkspace,ttl=25*60*1000,maxConcurrent=3}){

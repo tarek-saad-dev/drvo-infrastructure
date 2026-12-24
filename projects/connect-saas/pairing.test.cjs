@@ -122,3 +122,22 @@ test('same pairing and session-reuse flow supports two independently verified ac
  approvals.delete(a);runtime.recheck();await new Promise(r=>setImmediate(r));assert.equal(runtime.status(a),'stopped');assert.equal(runtime.status(b),'connected');
  await runtime.close();
 });
+
+test('encrypted pairing and restart use the same provider session without plaintext or fallback',async t=>{
+ const {db,stateRoot,a}=await fixture(t),m=mocks(),key=crypto.randomBytes(32),dir=path.join(stateRoot,a);
+ const {openSessionVault}=require('./session-vault.cjs'),{openPairedWorkspace}=require('./paired-workspace.cjs'),{createRegistry}=require('./relay.cjs');
+ const codec={BufferJSON:{replacer:(_k,v)=>v,reviver:(_k,v)=>v},initAuthCreds:()=>({registered:false}),proto:{Message:{AppStateSyncKeyData:{fromObject:x=>x}}}};
+ db.consentPilot(a);
+ const loadSdk=async()=>{const sdk=await m.loadSdk();return {...sdk,...codec,useMultiFileAuthState:()=>{throw Error('plaintext fallback')},makeWASocket:opts=>{const s=sdk.makeWASocket(opts),pair=s.requestPairingCode;s.requestPairingCode=async n=>{opts.auth.creds.registered=true;return pair(n)};return s}}};
+ await pairWorkspace({db,stateRoot,tenantId:a,approvedUse:true,config:{owner:'201000000002',bot:'201000000001',telegram:'201000000006',apiId:'123',apiHash:'a'.repeat(32)},signal:new AbortController().signal,loadSdk,controller:m.controller,vaultKey:key});
+ assert.deepEqual(fs.readdirSync(dir),['session.sqlite']);
+ const v=openSessionVault({dir,tenantId:a,key});assert.equal(loadPairedState({db,stateRoot,tenantId:a,vault:v}).session,'mock-session');v.close();
+ assert.equal(fs.readFileSync(path.join(dir,'session.sqlite')).includes('mock-session'),false);
+ const ev=new EventEmitter();const socket={ev,user:{id:'201000000001@s.whatsapp.net'},end(){},sendMessage:async()=>{}};
+ class StringSession{constructor(s){assert.equal(s,'mock-session')}}
+ class TelegramClient{setLogLevel(){}setParseMode(){}async connect(){}async checkAuthorization(){return true}async getMe(){return{id:'10'}}async getEntity(){return{id:'30',bot:true}}addEventHandler(){}removeEventHandler(){}async disconnect(){}}
+ const registry=createRegistry({db,dir:path.join(stateRoot,'routing')});
+ const opts={db,registry,stateRoot,tenantId:a,approvedUse:true,loadSdk:async()=>({...codec,TelegramClient,StringSession,NewMessage:class{},pino:()=>{},useMultiFileAuthState:()=>{throw Error('plaintext fallback')},makeWASocket:({auth})=>{assert.equal(auth.creds.registered,true);setImmediate(()=>ev.emit('connection.update',{connection:'open'}));return socket}})};
+ await assert.rejects(openPairedWorkspace({...opts,vaultKey:crypto.randomBytes(32)}),/vault-authentication-failed/);
+ const worker=await openPairedWorkspace({...opts,vaultKey:key});await worker.close();assert.deepEqual(fs.readdirSync(dir),['session.sqlite']);
+});

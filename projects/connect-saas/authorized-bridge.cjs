@@ -14,7 +14,8 @@ async function attachAuthorizedBridge({db,registry,tenantId,telegram,whatsapp,ne
  if(!cfg.bot||actual!==phoneJid(cfg.bot))throw Error('wrong-whatsapp-account');
  // Verify stable identities against persistent owner mapping before opening subscriptions.
  if(!providerAuthorized(tenantId)||!db.pilotState(tenantId)?.consented)throw Error('pilot-not-authorized');
- db.bindVerifiedAccounts(tenantId,telegramAccountId,cfg.bot);
+ await db.bindVerifiedAccounts(tenantId,telegramAccountId,cfg.bot);
+ if(!providerAuthorized(tenantId)||!db.pilotState(tenantId)?.consented)throw Error("pilot-not-authorized");
  const consent=()=>providerAuthorized(tenantId)&&db.pilotState(tenantId)?.consented===true;
  const bridge=registry.register({tenantId,telegramAccountId,telegramPeerId,whatsappNumber:cfg.bot,
     sendTelegram:text=>{if(!consent())throw Error('owner-consent-required');return telegram.sendMessage(peer,{message:text,parseMode:undefined})},

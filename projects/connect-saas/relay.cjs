@@ -23,7 +23,7 @@ function createRegistry({db,dir,maxTenants=5,requireConsent=false}){
   if(!fs.lstatSync(tenantDir).isDirectory()||(fs.statSync(tenantDir).mode&0o077))throw Error('private-dir-required');
   let active=true,closing;const inFlight=new Set();
   function track(p){inFlight.add(p);void p.then(()=>inFlight.delete(p),()=>inFlight.delete(p));return p}
-  const allowed={has(sender){if(!active||typeof sender!=='string'||(requireConsent&&!db.pilotState(tenantId)?.consented))return false;const current=db.view(tenantId);return current.bot===whatsappNumber&&[current.owner,...current.senders].includes(sender?.split('@')[0])&&sender===phoneJid(sender.split('@')[0])}};
+  const allowed={has(sender){if(!active||typeof sender!=='string'||(requireConsent&&!db.pilotState(tenantId)?.consented))return false;try{const current=db.view(tenantId);return current.bot===whatsappNumber&&[current.owner,...current.senders].includes(sender?.split('@')[0])&&sender===phoneJid(sender.split('@')[0])}catch{return false}}};
   const routing=createRouting({allowlist:allowed,dir:tenantDir});
   const start=Math.floor(Date.now()/1000);
   const relay=createRelay({

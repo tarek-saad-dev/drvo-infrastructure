@@ -56,7 +56,7 @@ async function pairWorkspace({db,tenantId,stateRoot,approvedUse=false,providerAu
    if(outcome!=='open')throw Error('whatsapp-pairing-failed');
   }
   await connectWa();
-  check();db.bindVerifiedAccounts(tenantId,String(me.id),f.bot);
+  check();await db.bindVerifiedAccounts(tenantId,String(me.id),f.bot);
   write('bridge.env',['WA_OWNER_NUMBER='+f.owner,'WA_BOT_NUMBER='+f.bot,'TG_API_ID='+f.apiId,'TG_API_HASH='+f.apiHash,'STATE_DIR='+dir].join('\n')+'\n');
   write('setup-complete','ready\n');
   return true;

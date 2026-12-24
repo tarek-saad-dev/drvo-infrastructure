@@ -5,7 +5,9 @@
 # no SSH policy, no database, no secret rotation and no other project. Rolls back automatically
 # and reports every gate it checked.
 #
-# Monitor v3: per-card freshness, chat pointers, and a close action on every card.
+# Monitor v3: per-card freshness, chat pointers, and a close action on every card. The close
+# form and the queue live on / with their own query value, because the public proxy only forwards
+# / and the /v1 paths it knows.
 set -Eeuo pipefail
 set +x
 umask 022
@@ -16,8 +18,8 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 root=/opt/drvo
 service=drvo-central.service
 env_file=/etc/drvo/central.env
-old=174ab51cd1e8117032938de5970e3938c9b78a9b
-sha=6066a22c9dc4ae4e234e3643ab9a6eca40688604
+old=6066a22c9dc4ae4e234e3643ab9a6eca40688604
+sha=c4403cdcc1e2d508cd70a21353b490aab690d6fb
 
 exec 9>/run/lock/drvo-central-release.lock
 flock -n 9 || { echo CENTRAL_RELEASE_LOCK_BUSY; exit 1; }
@@ -110,13 +112,13 @@ code=$(printf 'user = "workspace:%s"\n' "$(token)" | curl -4sS --config - -o /de
   -X POST -H 'content-type: application/json' --data '{"generated_at":"2026-01-01T00:00:00Z"}' http://127.0.0.1:47421/ || true)
 if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_WORKSPACE_KEY_REFUSED=PASS; else echo CENTRAL_INSTINCT_WORKSPACE_KEY_REFUSED=FAIL; exit 1; fi
 # Monitor v3: each card carries a close form, and each card says when its own state changed.
-if grep -q 'action="/v1/instinct/closed"' <<< "$instinct"; then echo CENTRAL_INSTINCT_CLOSE_FORM=PASS; else echo CENTRAL_INSTINCT_CLOSE_FORM=FAIL; exit 1; fi
+if grep -q 'action="/?instinct=closed"' <<< "$instinct"; then echo CENTRAL_INSTINCT_CLOSE_FORM=PASS; else echo CENTRAL_INSTINCT_CLOSE_FORM=FAIL; exit 1; fi
 if grep -qE 'آخر تغيير|لسه مافيش تقرير وصل' <<< "$instinct"; then echo CENTRAL_INSTINCT_AGE=PASS; else echo CENTRAL_INSTINCT_AGE=FAIL; exit 1; fi
-code=$(status '/v1/instinct/actions')
+code=$(status '/?instinct=actions')
 if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_ACTIONS_DENIED=PASS; else echo CENTRAL_INSTINCT_ACTIONS_DENIED=FAIL; exit 1; fi
 code=$(curl -4sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST \
   -H 'content-type: application/x-www-form-urlencoded' --data 'id=k0000000000000000' \
-  http://127.0.0.1:47421/v1/instinct/closed || true)
+  'http://127.0.0.1:47421/?instinct=closed' || true)
 if [[ "$code" == 303 ]]; then echo CENTRAL_INSTINCT_CLOSE_ACCEPTED=PASS; else echo CENTRAL_INSTINCT_CLOSE_ACCEPTED=FAIL; exit 1; fi
 
 systemctl show "$service" -p MemoryCurrent -p TasksCurrent -p NRestarts

@@ -119,6 +119,20 @@ admin last132 <<< 'REVOKE SELECT ON OBJECT::dbo.items(label) FROM public;'
 echo 'EXTRA_GRANT_REFUSAL=PASS'
 source "$(dirname -- "${BASH_SOURCE[0]}")/casher-plan-parity-fixture.sh"
 verify_casher_plan_parity
+# Exercise the exact production metadata queries against disposable SQL17.
+docker exec -u 0 "$name" mkdir -p /var/opt/mssql/backup
+docker exec -u 0 "$name" chmod 755 /var/opt/mssql/backup
+CASher_fixture_sa_password="$password" PYTHONPATH="$(dirname -- "${BASH_SOURCE[0]}")" python3 -B - "$name" <<'PY'
+import os,sys
+from casher_recovery_operator import source_metadata,sql_container,NATIVE_PATH_SQL,FIXED_BACKUP_FALLBACK
+name=sys.argv[1]; password=os.environ['CASher_fixture_sa_password']
+q=lambda statement:sql_container(name,password,'master',statement)
+major,folder,size=source_metadata(q)
+assert major==17 and size>0 and folder.is_absolute()
+major,folder,size=source_metadata(lambda statement:'CASHER_PATH_UNAVAILABLE' if statement==NATIVE_PATH_SQL else q(statement))
+assert major==17 and str(folder)==FIXED_BACKUP_FALLBACK and size>0
+print('ACTUAL_SQL17_TYPED_RECOVERY_METADATA_AND_FALLBACK_PROOF=PASS')
+PY
 # DBA recovery identity is deliberately separate from reader.
 admin master <<'SQL'
 BACKUP DATABASE last132 TO DISK='/var/opt/mssql/data/casher_plan_fixture.bak' WITH COPY_ONLY,CHECKSUM,INIT;

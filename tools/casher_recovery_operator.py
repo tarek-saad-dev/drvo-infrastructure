@@ -139,6 +139,37 @@ def check_prior_backup(folder,source,plan):
  if count:stage('PRIOR_BACKUP_REVIEW_REQUIRED');fail('prior backup evidence')
  stage('PRIOR_BACKUP_NONE_OBSERVED')
  return intent
+# Fixed typed scalar queries: do not combine nullable path and aggregate size
+# in one SQLCMD row. Only the previously established Linux backup directory
+# can be considered if the server property returns SQL NULL.
+SOURCE_MAJOR_SQL="SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion'));"
+SOURCE_SIZE_SQL="SELECT COALESCE(SUM(CONVERT(bigint,size)),0)*CONVERT(bigint,8192) FROM sys.master_files WHERE database_id=DB_ID(N'last132');"
+NATIVE_PATH_SQL="SELECT CASE WHEN SERVERPROPERTY('InstanceDefaultBackupPath') IS NULL THEN N'CASHER_PATH_UNAVAILABLE' ELSE CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultBackupPath')) END;"
+FIXED_BACKUP_FALLBACK='/var/opt/mssql/backup'
+def typed_uint(raw):
+ if not isinstance(raw,str) or not re.fullmatch(r'[0-9]{1,20}',raw):fail('invalid scalar metadata')
+ return int(raw)
+def native_backup_path(raw):
+ if raw=='CASHER_PATH_UNAVAILABLE':return Path(FIXED_BACKUP_FALLBACK),True
+ if not isinstance(raw,str) or not re.fullmatch(r'/[A-Za-z0-9_./-]{1,400}',raw):fail('invalid native path metadata')
+ path=Path(raw.rstrip('/'))
+ if not path.is_absolute() or '..' in path.parts or str(path)!=raw.rstrip('/'):fail('noncanonical native path')
+ return path,False
+def source_metadata(q):
+ stage('SQL_SOURCE_VERSION')
+ major=typed_uint(q(SOURCE_MAJOR_SQL))
+ if major!=17:fail('source version')
+ stage('SQL_SOURCE_ALLOCATION')
+ size=typed_uint(q(SOURCE_SIZE_SQL))
+ if not 0<size<=MAX_BYTES:fail('source allocation outside reviewed cap')
+ stage('SQL_NATIVE_BACKUP_PROPERTY')
+ folder,fallback=native_backup_path(q(NATIVE_PATH_SQL))
+ if fallback:stage('SQL_NATIVE_BACKUP_FALLBACK')
+ # Verify the directory from SQL Server's own filesystem, then independently
+ # verify host visibility/canonical path/mode in preflight. No raw path printed.
+ stage('SQL_SERVER_DIRECTORY_PROOF')
+ if typed_uint(q('SELECT CONVERT(int,file_is_a_directory) FROM sys.dm_os_file_exists('+literal(str(folder))+');'))!=1:fail('SQL-native backup directory unavailable')
+ return major,folder,size
 def preflight(approval,infra,source,manifest,plan,plan_ref,registry):
  stage('APPROVAL_BINDING')
  check_binding(infra,source,manifest,plan,plan_ref,registry)
@@ -153,10 +184,7 @@ def preflight(approval,infra,source,manifest,plan,plan_ref,registry):
  if q("SELECT CASE WHEN DB_NAME()=N'master' AND DB_ID(N'last132') IS NOT NULL AND CONVERT(int,SERVERPROPERTY('ProductMajorVersion'))=17 THEN 1 ELSE 0 END;")!='1':fail('SQL identity mismatch')
  stage('SQL_SOURCE_STATE')
  if q("SELECT COUNT(*) FROM sys.databases WHERE name=N'last132' AND state_desc=N'ONLINE' AND is_encrypted=0;")!='1':fail('source offline/unknown or encrypted')
- stage('SQL_BACKUP_METADATA')
- raw=q("SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion')),CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultBackupPath')),COALESCE(SUM(CONVERT(bigint,m.size))*8192,0) FROM sys.master_files m WHERE m.database_id=DB_ID(N'last132');")
- major,folder,size=raw.split('|');size=int(size);major=int(major);folder=Path(folder.rstrip('/'))
- if major!=17 or not 0<size<=MAX_BYTES:fail('source version or size')
+ major,folder,size=source_metadata(q)
  stage('BACKUP_PATH_ABSOLUTE')
  if not folder.is_absolute() or folder.resolve()!=folder:fail('noncanonical path')
  stage('BACKUP_PATH_VISIBLE')

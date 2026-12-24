@@ -36,6 +36,14 @@ class RecoveryContract(unittest.TestCase):
     with self.assertRaises(ValueError):r.check_prior_backup(folder,'a'*40,'b'*64)
     (folder/('casher-accounting-'+'c'*32+'.bak')).unlink();intent.write_text('{}')
     with self.assertRaises(ValueError):r.check_prior_backup(folder,'a'*40,'b'*64)
+ def test_typed_recovery_metadata_and_fallback(self):
+  from unittest.mock import Mock
+  q=Mock(side_effect=['17','123456','CASHER_PATH_UNAVAILABLE','1'])
+  major,path,size=r.source_metadata(q)
+  self.assertEqual((major,str(path),size),(17,'/var/opt/mssql/backup',123456))
+  self.assertIn("sys.dm_os_file_exists(N'/var/opt/mssql/backup')",q.call_args.args[0])
+  for values in [('17','123','NULL','1'),('17','123','/valid\n/other','1'),('17','123','','1'),('17','123','/a/../b','1'),('17','123','CASHER_PATH_UNAVAILABLE','0'),('17','0','/valid','1'),('17','999999999999999','/valid','1'),('17\n18','123','/valid','1')]:
+   with self.assertRaises(ValueError):r.source_metadata(Mock(side_effect=values))
  def test_digest(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'test';p.write_bytes(b'abc');self.assertEqual(r.digest(p),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')

@@ -37,6 +37,9 @@ class Gate(unittest.TestCase):
   self.assertEqual(parse('recovery',event(command('recovery','diagnose',extra)),ctx(),PIN)['prior_plan_infra_sha'],'f'*40)
   self.assertEqual(parse('recovery',event(command('recovery','storage',extra)),ctx(),PIN)['operation'],'storage')
   with self.assertRaises(ValueError):parse('recovery',event(command('recovery','diagnose',extra[:-1]+('bad',))),ctx(),PIN)
+ def test_existing_review_exact_owner_command(self):
+  self.assertEqual(parse('recovery',event(command('recovery','existing')),ctx(),PIN)['operation'],'existing')
+  with self.assertRaises(ValueError):parse('recovery',event(command('recovery','existing',('unexpected',))),ctx(),PIN)
  def test_manual_dispatch_preserved_and_validated(self):
   c=ctx();c['event_name']='workflow_dispatch'
   e={'repository':{'full_name':REPO},'sender':{'login':OWNER},'inputs':{'operation':'plan','approved_infra_sha':SHA,'approval':PHRASES['plan'],'approval_ref':REF,'candidate_sha':'b'*40,'approved_manifest_digest':'c'*64,'approved_registry_manifest_digest':'d'*64}}
@@ -56,7 +59,7 @@ class Gate(unittest.TestCase):
    self.assertIn("github.event.comment.author_association == 'OWNER'",auth)
    self.assertIn("github.event.comment.user.login == 'tarek-saad-dev'",auth)
    self.assertIn("github.triggering_actor == 'tarek-saad-dev'",auth)
-   self.assertIn("needs.authorize.outputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD" if family=='metadata' else "(needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose' || needs.authorize.outputs.operation == 'storage') && secrets.SQL_SERVER_PASSWORD",operation)
+   self.assertIn("needs.authorize.outputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD" if family=='metadata' else "(needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose' || needs.authorize.outputs.operation == 'storage' || needs.authorize.outputs.operation == 'existing') && secrets.SQL_SERVER_PASSWORD",operation)
    self.assertNotIn('github.event.comment.body',operation)
    self.assertNotIn('inputs.',operation)
 if __name__=='__main__':unittest.main()

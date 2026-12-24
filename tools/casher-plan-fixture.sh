@@ -35,7 +35,7 @@ cleanup() {
 }
 trap cleanup EXIT
 # Pin the exact image from the first run; use a supported LTS runner.
-docker run --detach --name "$name" --network none --memory 4g --cpus 2 \
+docker run --detach --name "$name" --network none --cap-add SYS_PTRACE --memory 4g --cpus 2 \
   -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_MEMORY_LIMIT_MB=2048 \
   -e MSSQL_SA_PASSWORD="$password" mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901 >/dev/null
 created=true
@@ -139,6 +139,7 @@ PY
 # Disposable SQL instance: verify its real service PID/UID/GID and private child visibility.
 docker exec -u 0 "$name" sh -eu -c '
  inodes=$(cat /proc/net/tcp /proc/net/tcp6 | while read -r sl local remote state tx tr retr uid timeout inode rest; do case "$local:$state" in *:0599:0A) echo "$inode";; esac; done)
+ echo "FIXTURE_SQL_LISTENER_COUNT=$(printf '%s' "$inodes" | wc -w)"
  test -n "$inodes"
  match=""
  for proc in /proc/[0-9]*; do
@@ -151,6 +152,7 @@ docker exec -u 0 "$name" sh -eu -c '
    done
   done
  done
+ echo "FIXTURE_SQL_LISTENER_OWNER_FOUND=$([ -n "$match" ] && echo YES || echo NO)"
  test -n "$match"
  test "$(basename "$(readlink "$match/exe")")" = sqlservr
  set -- $(grep "^Uid:" "$match/status"); uid="$3"; set -- $(grep "^Gid:" "$match/status"); gid="$3"

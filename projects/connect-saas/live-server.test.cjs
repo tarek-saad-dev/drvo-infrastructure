@@ -198,8 +198,10 @@ test('full multi-tenant live flow: invite, encrypted pairing, dual routing, unli
     loadSdk: harness.loadSdk,
     portalFactory: createPortal
   });
+  let restarted = null;
   await new Promise(resolve => live.server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
+    await restarted?.close();
     await live.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
@@ -393,7 +395,7 @@ test('full multi-tenant live flow: invite, encrypted pairing, dual routing, unli
 
   // Server restart automatically restores DRVO (desired_running=1) but not CUT
   await live.close();
-  const restarted = createLiveConnectServer({
+  restarted = createLiveConnectServer({
     controlDir,
     stateRoot,
     routingDir,
@@ -404,7 +406,6 @@ test('full multi-tenant live flow: invite, encrypted pairing, dual routing, unli
     loadSdk: harness.loadSdk,
     portalFactory: createPortal
   });
-  t.after(async () => { await restarted.close(); });
   const restored = await restarted.restoreRunning();
   assert.deepEqual(restored, [drvo.tenantId]);
   assert.equal(restarted.runtime.status(drvo.tenantId), 'connected');

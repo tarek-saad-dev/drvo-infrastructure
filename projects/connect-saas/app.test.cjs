@@ -78,7 +78,10 @@ test('HTTPS preview prefixes routes, redirects and cookies; does not enable live
  const db=fixture(t),id=await account(db,'preview');const origin='https://agents.drvotech.com',basePath='/_drvo-connect-preview';
  const s=createApp({db,origin,basePath});await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>s.close(r)));
  const base='http://127.0.0.1:'+s.address().port;
- const page=await (await fetch(base+basePath+'/')).text();
+ const tracked=await fetch(base+basePath+'/?utm_source=chatgpt.com');assert.equal(tracked.status,200);
+ const page=await tracked.text();
+ const join=await fetch(base+basePath+'/register?utm_source=chatgpt.com');assert.equal(join.status,200);assert.match(await join.text(),/كود الدعوة/);
+ assert.equal((await fetch(base+basePath+'/invalid?utm_source=chatgpt.com')).status,404);
  assert.match(page,/action="\/_drvo-connect-preview\/login"/);assert.match(page,/href="\/_drvo-connect-preview\/register"/);
  assert.equal((await fetch(base+'/')).status,404);
  const login=await fetch(base+basePath+'/login',{method:'POST',redirect:'manual',headers:{origin,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({login:'preview',password})});

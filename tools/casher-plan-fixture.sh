@@ -95,6 +95,7 @@ GRANT VIEW DEFINITION TO drvo_casher_metadata_reader;
 SQL
 reader() { sql drvo_casher_metadata_reader "$reader_password" last132; }
 guard="$(dirname -- "${BASH_SOURCE[0]}")/casher_plan_metadata_guard.sql"
+reader <<< "SELECT permission_name FROM sys.fn_my_permissions(NULL,'DATABASE') ORDER BY permission_name; SELECT permission_name FROM sys.fn_my_permissions(NULL,'SERVER') ORDER BY permission_name;"
 [[ "$(reader < "$guard")" == CASHER_METADATA_READER_VERIFIED ]]
 for query in "SELECT * FROM dbo.items;" "UPDATE dbo.items SET label=N'wrong';" "INSERT dbo.items VALUES(2,N'bad');" "DELETE dbo.items;" "ALTER TABLE dbo.items ADD bad int;" "CREATE TABLE dbo.bad(id int);" "BACKUP DATABASE last132 TO DISK='/var/opt/mssql/data/bad.bak';" "USE unrelated_fixture;"; do
  if reader <<< "$query" >/dev/null 2>&1; then echo 'DENIAL_FAILED';exit 1;fi
@@ -104,6 +105,10 @@ echo 'METADATA_EFFECTIVE_GRANT_AND_DENIAL=PASS'
 admin last132 <<< 'GRANT SELECT ON OBJECT::dbo.items(label) TO drvo_casher_metadata_reader;'
 if reader < "$guard" >/dev/null 2>&1; then echo 'COLUMN_GRANT_NOT_REFUSED';exit 1;fi
 admin last132 <<< 'REVOKE SELECT ON OBJECT::dbo.items(label) FROM drvo_casher_metadata_reader;'
+[[ "$(reader < "$guard")" == CASHER_METADATA_READER_VERIFIED ]]
+admin last132 <<< 'GRANT SELECT ON OBJECT::dbo.items(label) TO public;'
+if reader < "$guard" >/dev/null 2>&1; then echo 'PUBLIC_COLUMN_GRANT_NOT_REFUSED';exit 1;fi
+admin last132 <<< 'REVOKE SELECT ON OBJECT::dbo.items(label) FROM public;'
 [[ "$(reader < "$guard")" == CASHER_METADATA_READER_VERIFIED ]]
 echo 'EXTRA_GRANT_REFUSAL=PASS'
 # DBA recovery identity is deliberately separate from reader.
@@ -118,4 +123,8 @@ SQL
 [[ "$(admin casher_plan_fixture_recovered <<< "SELECT COUNT(*) FROM dbo.items WHERE id=1 AND label=N'fixture';")" == 1 ]]
 [[ "$(admin master <<< "SELECT COUNT(*) FROM msdb.dbo.backupset WHERE database_name=N'last132' AND is_copy_only=1 AND has_backup_checksums=1 AND is_damaged=0;")" == 1 ]]
 echo 'RECOVERY_CHECKSUM_ISOLATED_RESTORE_INTEGRITY=PASS'
-echo 'RECOVERY_RECEIPT_FIXTURE_ONLY'
+[[ "$(admin master <<< "SELECT COUNT(*) FROM msdb.dbo.restorehistory r JOIN msdb.dbo.backupset b ON b.backup_set_id=r.backup_set_id WHERE r.destination_database_name=N'casher_plan_fixture_recovered' AND b.database_name=N'last132' AND b.is_copy_only=1 AND b.has_backup_checksums=1 AND b.is_damaged=0;")" == 1 ]]
+digest="$(docker exec "$name" sha256sum /var/opt/mssql/data/casher_plan_fixture.bak | cut -d' ' -f1)"
+[[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+printf '{"scope":"fixture-only","sourceDatabase":"last132","restoreDatabase":"casher_plan_fixture_recovered","backupSha256":"%s","copyOnly":true,"checksumVerified":true,"restoreVerified":true,"integrityVerified":true}\n' "$digest"
+

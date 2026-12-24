@@ -90,6 +90,30 @@ class RecoveryContract(unittest.TestCase):
    with self.assertRaises(ValueError):r.staged_post_backup_capacity(root,10000*mib,allocation)
   with patch.object(r.shutil,'disk_usage',return_value=type('Disk',(),{'free':16000*mib})()):
    with self.assertRaises(ValueError):r.staged_pre_backup_capacity(root,root,allocation)
+ def test_resume_exact_retained_intent_and_duplicate_refusal(self):
+  import os,json
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d);child=root/'drvo-casher-private';child.mkdir()
+   source='a'*40;plan='b'*64;approval='casher-20261225-owner-approved-one-new-backup'
+   intent=root/('recovery-intent-'+source+'-'+plan+'.json')
+   backup_id='casher-accounting-'+'c'*32+'.bak'
+   intent.write_text(json.dumps(dict(approvalRef=approval,sourceSha=source,planDigest=plan,backupId=backup_id)))
+   path=child/backup_id;path.write_bytes(b'retained');path.chmod(0o600)
+   with patch.object(r,'ROOT',root),patch.object(r,'protected'):
+    actual,out,age=r.retained_identity(child,source,plan,approval,os.getuid(),os.getgid())
+    self.assertEqual(actual,path)
+    sql=r.retained_history_sql(path,age);self.assertIn('msdb.dbo.backupset',sql);self.assertNotIn('BACKUP DATABASE',sql)
+    with self.assertRaises(ValueError):r.retained_identity(child,source,plan,'wrong-approval',os.getuid(),os.getgid())
+    out.write_text('{}')
+    with self.assertRaises(ValueError):r.retained_identity(child,source,plan,approval,os.getuid(),os.getgid())
+    self.assertEqual(path.read_bytes(),b'retained')
+ def test_resume_code_never_calls_backup(self):
+  import inspect
+  source=inspect.getsource(r.resume_existing)
+  self.assertNotIn('fixed_backup_sql',source)
+  self.assertNotIn('BACKUP DATABASE',source)
+  self.assertIn('restore_isolated',source)
  def test_digest(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'test';p.write_bytes(b'abc');self.assertEqual(r.digest(p),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')

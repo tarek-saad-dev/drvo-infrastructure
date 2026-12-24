@@ -25,10 +25,10 @@ def sql_args(login,db):
 def sql_text(q):return 'SET NOCOUNT ON;\n'+q+'\nGO\n'
 def sql_local(login,password,db,q):
  return run(sql_args(login,db),env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','SQLCMDPASSWORD':password},stdin=sql_text(q),timeout=650)
-def sql_container(name,password,db,q):
+def sql_container(name,password,db,q,timeout=650):
  # Secret is stdin environment inherited by docker only; never put it in argv.
  env=dict(os.environ,SQLCMDPASSWORD=password)
- return run(['docker','exec','-i','-e','SQLCMDPASSWORD',name,*sql_args('sa',db)],env=env,stdin=sql_text(q),timeout=650)
+ return run(['docker','exec','-i','-e','SQLCMDPASSWORD',name,*sql_args('sa',db)],env=env,stdin=sql_text(q),timeout=timeout)
 def literal(s):return "N'"+s.replace("'","''")+"'"
 def fixed_backup_sql(path):
  if not re.fullmatch(r'/[A-Za-z0-9_./-]+/casher-accounting-[0-9a-f]{32}\.bak',str(path)) or '..' in Path(path).parts:fail('invalid backup path')
@@ -66,10 +66,12 @@ def staged_post_backup_capacity(docker_root,backup_bytes,allocation):
  if not isinstance(allocation,int) or not 0<allocation<=MAX_BYTES or not isinstance(backup_bytes,int) or not 0<backup_bytes<=allocation+2*1024**3:fail('missing reviewed restore allocation or backup size')
  capacity(docker_root,backup_bytes+allocation+2*1024**3)
 def restore_isolated(backup,source_major,expected_sha,live=False,expected_allocation=None):
+ stage('RESTORE_RETAINED_FILE_HASH')
  if not backup.is_file() or backup.is_symlink() or digest(backup)!=expected_sha:fail('backup integrity mismatch')
  token=uuid.uuid4().hex;name='drvo-casher-recovery-'+token
  password='Fixture!Aa9'+secrets.token_hex(24)
  # Image must already have been reviewed and staged; never pull during recovery.
+ stage('RESTORE_IMAGE_AND_CAPACITY')
  run(['docker','image','inspect',IMAGE])
  docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
  if live:
@@ -79,29 +81,40 @@ def restore_isolated(backup,source_major,expected_sha,live=False,expected_alloca
  if not mem or int(mem[1])<(6 if live else 4)*1024**2:fail('insufficient isolated recovery memory')
  created=False;volumes=[]
  try:
+  stage('RESTORE_CONTAINER_CREATE')
   run(['docker','create','--name',name,'--label','drvo.casher.recovery='+token,'--network','none','--memory','4g','--cpus','2','-e','ACCEPT_EULA=Y','-e','MSSQL_PID=Developer','-e','MSSQL_MEMORY_LIMIT_MB=2048','-e','MSSQL_SA_PASSWORD',IMAGE],env=dict(os.environ,MSSQL_SA_PASSWORD=password))
-  created=True;run(['docker','start',name])
+  created=True;stage('RESTORE_CONTAINER_START');run(['docker','start',name])
   if run(['docker','inspect','--format','{{.HostConfig.NetworkMode}}',name])!='none' or run(['docker','port',name]):fail('restore container not isolated')
   mounts=json.loads(run(['docker','inspect','--format','{{json .Mounts}}',name]))
   if any(m['Type']!='volume' for m in mounts):fail('unexpected restore mount')
   volumes=[m['Name'] for m in mounts]
-  deadline=time.monotonic()+150
+  stage('RESTORE_ENGINE_STARTUP_WAIT')
+  deadline=time.monotonic()+360
   while True:
-   try: major=int(sql_container(name,password,'master',"SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion'));"));break
+   state=run(['docker','inspect','--format','{{.State.Status}}|{{.State.OOMKilled}}',name])
+   if state!='running|false':
+    stage('RESTORE_ENGINE_STOPPED_OR_OOM');fail('restore engine stopped')
+   try: major=int(sql_container(name,password,'master',"SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion'));",timeout=12));break
    except (ValueError,subprocess.TimeoutExpired):
     if time.monotonic()>deadline:fail('restore engine unavailable')
-    time.sleep(2)
+    time.sleep(3)
   if major!=source_major:fail('restore engine differs from source')
+  stage('RESTORE_COPY_AND_HASH')
   run(['docker','cp',str(backup),name+':'+BACKUP_CONTAINER],timeout=300)
   run(['docker','exec','-u','0',name,'chown','mssql:root',BACKUP_CONTAINER])
   run(['docker','exec','-u','0',name,'chmod','400',BACKUP_CONTAINER])
   if run(['docker','exec',name,'sha256sum',BACKUP_CONTAINER]).split()[0]!=expected_sha:fail('isolated copy mismatch')
+  stage('RESTORE_CHECKSUM_VERIFY')
   sql_container(name,password,'master','RESTORE VERIFYONLY FROM DISK='+literal(BACKUP_CONTAINER)+' WITH CHECKSUM;')
+  stage('RESTORE_FILELIST_CAPACITY')
   rows,total=parse_filelist(sql_container(name,password,'master','RESTORE FILELISTONLY FROM DISK='+literal(BACKUP_CONTAINER)+';'))
   capacity(docker_root,total+(2 if live else 1)*1024**3)
   if sql_container(name,password,'master',"SELECT COUNT(*) FROM sys.databases WHERE name=N'"+RECOVERY_DB+"';")!='0':fail('restore target exists')
+  stage('RESTORE_DATABASE')
   sql_container(name,password,'master',restore_sql(rows))
+  stage('RESTORE_INTEGRITY')
   sql_container(name,password,'master',"DBCC CHECKDB(N'"+RECOVERY_DB+"') WITH NO_INFOMSGS,ALL_ERRORMSGS;")
+  stage('RESTORE_HISTORY_LINK')
   if sql_container(name,password,'master',"SELECT COUNT(*) FROM msdb.dbo.restorehistory r JOIN msdb.dbo.backupset b ON b.backup_set_id=r.backup_set_id WHERE r.destination_database_name=N'"+RECOVERY_DB+"' AND b.database_name=N'last132' AND b.is_copy_only=1 AND b.has_backup_checksums=1 AND b.is_damaged=0;")!='1':fail('restore linkage unverified')
   return {'restoreDatabase':RECOVERY_DB,'restoreEngineMajor':major,'copyOnly':True,'checksumVerified':True,'restoreVerified':True,'integrityVerified':True}
  finally:
@@ -357,6 +370,53 @@ def production(approval,infra,source,manifest,plan,plan_ref,registry):
  with out.open('x') as f:
   os.chmod(out,0o600);json.dump(receipt,f,sort_keys=True,separators=(',',':'));f.flush();os.fsync(f.fileno())
  print(json.dumps(dict(receipt=receipt,receiptSha256=digest(out),backupReference=path.name+':sha256:'+sha,restoreVerifiedReference='sha256:'+digest(out)),sort_keys=True))
+def retained_history_sql(path,intent_age):
+ # Exact protected path is derived only from the original intent, not caller
+ # input. Return count only; no media path/LSN/customer data is emitted.
+ if not re.fullmatch(r'/[A-Za-z0-9_./-]+/drvo-casher-private/casher-accounting-[0-9a-f]{32}\.bak',str(path)) or '..' in Path(path).parts or not 0<=intent_age<=86400:fail('retained backup identity invalid')
+ return "SELECT COUNT(*) FROM msdb.dbo.backupset b JOIN msdb.dbo.backupmediafamily m ON m.media_set_id=b.media_set_id WHERE b.database_name=N'last132' AND b.type='D' AND b.is_copy_only=1 AND b.has_backup_checksums=1 AND b.is_damaged=0 AND m.device_type=2 AND m.physical_device_name="+literal(str(path))+" AND DATEDIFF_BIG(second,b.backup_start_date,GETDATE()) BETWEEN 0 AND "+str(intent_age+120)+" AND DATEDIFF_BIG(second,b.backup_finish_date,GETDATE()) BETWEEN 0 AND 86400 AND (SELECT COUNT(*) FROM msdb.dbo.backupmediafamily x WHERE x.media_set_id=b.media_set_id)=1;"
+def retained_identity(folder,source,plan,original,uid,gid):
+ stage('RESUME_PROTECTED_ORIGINAL_INTENT')
+ intent=ROOT/('recovery-intent-'+source+'-'+plan+'.json')
+ protected(intent,0o600)
+ if intent.stat().st_size>4096:fail('intent too large')
+ v=json.loads(intent.read_text())
+ if v.get('approvalRef')!=original or v.get('sourceSha')!=source or v.get('planDigest')!=plan or not re.fullmatch(r'casher-accounting-[0-9a-f]{32}\.bak',v.get('backupId','')):fail('intent binding mismatch')
+ path=folder/v['backupId'];out=ROOT/(path.stem+'.receipt.json')
+ if out.exists() or out.is_symlink():fail('recovery receipt already exists')
+ stage('RESUME_RETAINED_FILE_IDENTITY')
+ st=path.lstat();age=int(time.time()-intent.stat().st_mtime)
+ if not stat.S_ISREG(st.st_mode) or path.resolve()!=path or st.st_uid!=uid or st.st_gid!=gid or stat.S_IMODE(st.st_mode)!=0o600 or st.st_nlink!=1 or st.st_size<=0 or not 0<=age<=86400 or st.st_mtime<intent.stat().st_mtime-5 or st.st_mtime>time.time()+5:fail('retained backup metadata mismatch')
+ return path,out,age
+def resume_existing(approval,infra,source,manifest,plan,plan_ref,registry,prior_infra,original):
+ stage('RESUME_APPROVAL_BINDING')
+ if not exact_hex(infra,40) or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval) or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',original):fail('resume approval required')
+ check_binding(prior_infra,source,manifest,plan,plan_ref,registry)
+ if os.geteuid()!=0:fail('trusted restore operator required')
+ os.umask(0o077);protected(ROOT,0o700,True)
+ stage('RESUME_PROTECTED_PLAN');proof_plan=verify_plan_receipt(prior_infra,source,manifest,plan,plan_ref,registry)
+ stage('RESUME_DBA_INPUT')
+ login=sys.stdin.readline().rstrip('\n');password=sys.stdin.readline().rstrip('\n')
+ if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',login) or not password or '\n' in password or '\r' in password:fail('invalid protected credentials')
+ q=lambda query:sql_local(login,password,'master',query)
+ major,folder,size=source_metadata(q)
+ if not folder.is_absolute() or folder.resolve()!=folder or not folder.is_dir():fail('native backup path unavailable')
+ uid,gid=sql_service_identity(q,folder);child=private_storage(folder,uid,gid)
+ verify_private_sql(q,child)
+ path,out,age=retained_identity(child,source,plan,original,uid,gid)
+ stage('RESUME_EXACT_BACKUP_HISTORY')
+ if q(retained_history_sql(path,age))!='1':fail('retained backup history not unique/verified')
+ stage('RESUME_NO_UNPROVED_ORPHANS')
+ if run(['docker','ps','-a','--filter','label=drvo.casher.recovery','--format','{{.ID}}']):fail('prior recovery container requires separate identity review')
+ stage('RESUME_RETAINED_BACKUP_HASH')
+ sha=digest(path)
+ if path.stat().st_size>size+2*1024**3:fail('retained backup size exceeds reserve')
+ proof=restore_isolated(path,major,sha,live=True,expected_allocation=size)
+ stage('RESUME_RECOVERY_RECEIPT')
+ receipt=dict(scope='production-recovery',sourceDatabase='last132',sourceEngineMajor=major,backupId=path.name,backupSha256=sha,approvalRef=original,resumeApprovalRef=approval,infraSha=prior_infra,restoreInfraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=plan,planApprovalRef=plan_ref,registryManifestDigest=registry,pendingMigrationId=53,pendingMigrationKey='casher-accounting-additive-v1',registeredRowsDigest=proof_plan['registeredRowsDigest'],verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**proof)
+ with out.open('x') as f:
+  os.chmod(out,0o600);json.dump(receipt,f,sort_keys=True,separators=(',',':'));f.flush();os.fsync(f.fileno())
+ print(json.dumps(dict(receipt=receipt,receiptSha256=digest(out),backupReference=path.name+':sha256:'+sha,restoreVerifiedReference='sha256:'+digest(out)),sort_keys=True))
 def prepare(approval):
  if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted preparation approval reference required')
  os.umask(0o077)
@@ -378,6 +438,7 @@ if __name__=='__main__':
   elif len(sys.argv)==9 and sys.argv[1]=='recovery':production(*sys.argv[2:])
   elif len(sys.argv)==10 and sys.argv[1]=='diagnose':diagnose(*sys.argv[2:])
   elif len(sys.argv)==10 and sys.argv[1]=='storage':prepare_storage(*sys.argv[2:])
+  elif len(sys.argv)==11 and sys.argv[1]=='resume':resume_existing(*sys.argv[2:])
   else:fail('unknown operation')
  except Exception:
   print('CASHER_RECOVERY_NOT_VERIFIED_STAGE='+STAGE,file=sys.stderr);sys.exit(1)

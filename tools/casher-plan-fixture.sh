@@ -193,9 +193,12 @@ printf '{"scope":"fixture-only","sourceDatabase":"last132","restoreDatabase":"ca
 
 
 # Exercise the actual portable restore adapter against a second isolated instance.
-backup="/var/opt/mssql/data/casher-accounting-$(openssl rand -hex 16).bak"
+backup="/var/opt/mssql/backup/drvo-casher-private/casher-accounting-$(openssl rand -hex 16).bak"
 sql_text="$(PYTHONPATH="$(dirname -- "${BASH_SOURCE[0]}")" python3 -B -c 'from pathlib import Path; from casher_recovery_operator import fixed_backup_sql; import sys; print(fixed_backup_sql(Path(sys.argv[1])))' "$backup")"
 admin master <<< "$sql_text"
+history_sql="$(PYTHONPATH="$(dirname -- "${BASH_SOURCE[0]}")" python3 -B -c 'from pathlib import Path;from casher_recovery_operator import retained_history_sql;import sys;print(retained_history_sql(Path(sys.argv[1]),300))' "$backup")"
+[[ "$(admin master <<< "$history_sql")" == 1 ]]
+echo 'ACTUAL_SQL17_EXACT_RETAINED_BACKUP_HISTORY=PASS'
 major="$(admin master <<< "SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion'));")"
 tmp="$(mktemp -d)"
 # Keep source fixture cleanup trap; remove local backup using explicit cleanup even on failure.

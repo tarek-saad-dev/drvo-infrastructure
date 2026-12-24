@@ -34,15 +34,15 @@ function loadPairedState({stateRoot,tenantId,db,vault}){
 async function existingSdk(){
  const release=path.resolve(__dirname,'../instinct-bridge');
  const req=createRequire(path.join(release,'package.json'));
- const {TelegramClient}=req('teleproto'),{StringSession}=req('teleproto/sessions'),{NewMessage}=req('teleproto/events'),pino=req('pino');
+ const {TelegramClient,Api}=req('teleproto'),{StringSession}=req('teleproto/sessions'),{NewMessage}=req('teleproto/events'),pino=req('pino');
  const waDir=path.join(release,'node_modules','@whiskeysockets','baileys');
  const meta=JSON.parse(fs.readFileSync(path.join(waDir,'package.json'),'utf8'));
  let entry=meta.exports?.['.']??meta.exports??meta.main;
  while(entry&&typeof entry==='object')entry=entry.import??entry.node??entry.default??entry.require;
  const file=path.resolve(waDir,typeof entry==='string'?entry:meta.main||'');
  if(!file.startsWith(waDir+path.sep))throw Error('invalid-sdk-entry');
- const {default:makeWASocket,useMultiFileAuthState,BufferJSON,initAuthCreds,proto}=await import(pathToFileURL(file).href);
- return {TelegramClient,StringSession,NewMessage,pino,makeWASocket,useMultiFileAuthState,BufferJSON,initAuthCreds,proto};
+ const {default:makeWASocket,useMultiFileAuthState,downloadMediaMessage,BufferJSON,initAuthCreds,proto}=await import(pathToFileURL(file).href);
+ return {TelegramClient,Api,StringSession,NewMessage,pino,makeWASocket,useMultiFileAuthState,downloadMediaMessage,BufferJSON,initAuthCreds,proto};
 }
 async function openPairedWorkspace({db,registry,stateRoot,tenantId,approvedUse=false,providerAuthorized=()=>approvedUse,loadSdk=existingSdk,timeoutMs=30000,onClosed=()=>{},vaultKey}){
  if(!approvedUse||!providerAuthorized(tenantId))throw Error('provider-authorization-required');
@@ -75,7 +75,7 @@ async function openPairedWorkspace({db,registry,stateRoot,tenantId,approvedUse=f
    whatsapp.ev.on('connection.update',listener);
   });
   await save;if(saveFailed)throw Error('session-save-failed');
-  bridge=await attachAuthorizedBridge({db,registry,tenantId,telegram,whatsapp,newMessageEvent:new sdk.NewMessage({incoming:true}),approvedUse:true,providerAuthorized,onClosed:()=>{void cleanup()}});
+  bridge=await attachAuthorizedBridge({db,registry,tenantId,telegram,whatsapp,newMessageEvent:new sdk.NewMessage({incoming:true}),downloadMediaMessage:sdk.downloadMediaMessage||null,Api:sdk.Api||null,logger:sdk.pino?sdk.pino({level:'silent'}):null,approvedUse:true,providerAuthorized,onClosed:()=>{void cleanup()}});
   return {async close(){try{await bridge.close()}finally{await cleanup()}}};
  }catch{
   try{if(onSave)whatsapp?.ev.off('creds.update',onSave);whatsapp?.end(undefined)}catch{}

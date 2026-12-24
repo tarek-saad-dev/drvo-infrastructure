@@ -77,6 +77,20 @@ class RecoveryContract(unittest.TestCase):
    with patch.object(r.shutil,'disk_usage',return_value=type('Disk',(),{'free':1024})()):
     with self.assertRaises(ValueError):r.capacity(Path(d),2*1024**3)
    self.assertEqual(backup.read_bytes(),b'fixture')
+ def test_live_coarse_capacity_stages_without_weakening_restore(self):
+  from unittest.mock import patch
+  from pathlib import Path
+  mib=1024**2;allocation=14864*mib;root=Path('/synthetic')
+  with patch.object(r.shutil,'disk_usage',return_value=type('Disk',(),{'free':25546*mib})()):
+   r.staged_pre_backup_capacity(root,root,allocation)
+   with self.assertRaises(ValueError):r.capacity(root,allocation*2+2*1024**3)
+  # Only actual retained backup bytes and remaining space determine restore.
+  with patch.object(r.shutil,'disk_usage',return_value=type('Disk',(),{'free':25034*mib})()):
+   r.staged_post_backup_capacity(root,512*mib,allocation)
+  with patch.object(r.shutil,'disk_usage',return_value=type('Disk',(),{'free':15546*mib})()):
+   with self.assertRaises(ValueError):r.staged_post_backup_capacity(root,10000*mib,allocation)
+  with patch.object(r.shutil,'disk_usage',return_value=type('Disk',(),{'free':16000*mib})()):
+   with self.assertRaises(ValueError):r.staged_pre_backup_capacity(root,root,allocation)
  def test_digest(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'test';p.write_bytes(b'abc');self.assertEqual(r.digest(p),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')

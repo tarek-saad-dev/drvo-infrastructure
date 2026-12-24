@@ -25,6 +25,7 @@ function store(dir){
  try{db=new DatabaseSync(filename);}finally{process.umask(old)}
  db.exec(`PRAGMA foreign_keys=ON;
  CREATE TABLE IF NOT EXISTS tenant(id TEXT PRIMARY KEY, login TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, verifier TEXT NOT NULL, label TEXT NOT NULL, bot TEXT, owner TEXT);
+ CREATE TABLE IF NOT EXISTS verified_binding(tenant_id TEXT PRIMARY KEY REFERENCES tenant(id), telegram_id TEXT UNIQUE NOT NULL, whatsapp_number TEXT UNIQUE NOT NULL);
  CREATE TABLE IF NOT EXISTS sender(tenant_id TEXT NOT NULL REFERENCES tenant(id), phone TEXT NOT NULL, PRIMARY KEY(tenant_id,phone));
  CREATE TABLE IF NOT EXISTS invite(digest TEXT PRIMARY KEY, expires INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS session(digest TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenant(id), csrf TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -52,7 +53,17 @@ function store(dir){
   auth(value){return token(value)?get('SELECT tenant_id,csrf FROM session WHERE digest=? AND expires>?',hash(value),Date.now()):null},
   logout(value){if(token(value))q('DELETE FROM session WHERE digest=?',hash(value))},
   view(id){const t=get('SELECT label,login,bot,owner FROM tenant WHERE id=?',id);if(!t)throw Error('not-found');return {...t,senders:all('SELECT phone FROM sender WHERE tenant_id=? ORDER BY phone',id).map(x=>x.phone)}},
-  numbers(id,rawBot,rawOwner){const bot=number(rawBot),owner=number(rawOwner);if(!phone(bot)||!phone(owner)||bot===owner)throw Error('invalid');tx(()=>{q('UPDATE tenant SET bot=?,owner=? WHERE id=?',bot,owner,id);q('DELETE FROM sender WHERE tenant_id=? AND phone IN (?,?)',id,bot,owner)})},
+  bindVerifiedAccounts(id,tg,wa){
+   if(typeof tg!=='string'||! /^[1-9][0-9]{0,20}$/.test(tg)||!phone(wa))throw Error('invalid-identity');
+   tx(()=>{
+    const t=get('SELECT bot FROM tenant WHERE id=?',id);
+    if(t?.bot!==wa)throw Error('wrong-whatsapp-account');
+    const existing=get('SELECT telegram_id,whatsapp_number FROM verified_binding WHERE tenant_id=?',id);
+    if(existing){if(existing.telegram_id!==tg||existing.whatsapp_number!==wa)throw Error('binding-change-requires-unlink');return}
+    q('INSERT INTO verified_binding VALUES(?,?,?)',id,tg,wa);
+   });
+  },
+  numbers(id,rawBot,rawOwner){const bot=number(rawBot),owner=number(rawOwner);if(!phone(bot)||!phone(owner)||bot===owner)throw Error('invalid');tx(()=>{const binding=get('SELECT whatsapp_number FROM verified_binding WHERE tenant_id=?',id);if(binding&&binding.whatsapp_number!==bot)throw Error('binding-change-requires-unlink');q('UPDATE tenant SET bot=?,owner=? WHERE id=?',bot,owner,id);q('DELETE FROM sender WHERE tenant_id=? AND phone IN (?,?)',id,bot,owner)})},
   add(id,raw){const n=number(raw);tx(()=>{const t=get('SELECT bot,owner FROM tenant WHERE id=?',id);if(!t?.bot||!phone(n)||n===t.bot||n===t.owner)throw Error('invalid');if(get('SELECT 1 FROM sender WHERE tenant_id=? AND phone=?',id,n))return;if(get('SELECT count(*) AS n FROM sender WHERE tenant_id=?',id).n>=19)throw Error('limit');q('INSERT INTO sender VALUES(?,?)',id,n)})},
   remove(id,raw){q('DELETE FROM sender WHERE tenant_id=? AND phone=?',id,number(raw))}
  };

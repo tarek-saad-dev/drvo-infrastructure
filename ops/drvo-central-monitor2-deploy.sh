@@ -20,7 +20,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 root=/opt/drvo
 service=drvo-central.service
 env_file=/etc/drvo/central.env
-old=a0a44e87032278ea954c04670251a03010420821
+old=76d26b13fdfc6395c5f2c4910338887ba8437367
 sha=76d26b13fdfc6395c5f2c4910338887ba8437367
 
 exec 9>/run/lock/drvo-central-release.lock

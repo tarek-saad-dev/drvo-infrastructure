@@ -15,7 +15,7 @@ async function fixture(t){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'drvo-authorized-test-'));const db=store(path.join(root,'db'));
  t.after(()=>{db.close();fs.rmSync(root,{recursive:true,force:true})});
  const a=await db.register({invite:db.invite(),login:'alice',label:'A',password:'test-only-password-47'}),b=await db.register({invite:db.invite(),login:'bobby',label:'B',password:'test-only-password-47'});
- db.numbers(a,'201000000001','201000000002');db.numbers(b,'201000000003','201000000004');
+ db.numbers(a,'201000000001','201000000002');db.numbers(b,'201000000003','201000000004');db.consentPilot(a);db.consentPilot(b);
  return {db,root,a,b,registry:createRegistry({db,dir:path.join(root,'routing')})}
 }
 test('requires authorization and verifies actual identities before any subscription',async t=>{

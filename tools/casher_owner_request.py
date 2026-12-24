@@ -15,8 +15,9 @@ PHRASES={
  'recovery':'APPROVE CASHER LAST132 BACKUP AND ISOLATED RESTORE',
  'diagnose':'APPROVE CASHER READ ONLY RECOVERY DIAGNOSTIC',
  'storage':'APPROVE CASHER PRIVATE BACKUP STORAGE',
+ 'existing':'APPROVE CASHER EXISTING BACKUP READ ONLY REVIEW',
 }
-OPS={'metadata':('provision','reconcile','plan'),'recovery':('prepare','recovery','diagnose','storage')}
+OPS={'metadata':('provision','reconcile','plan'),'recovery':('prepare','recovery','diagnose','storage','existing')}
 PREFIX={
  ('metadata','provision'):'drvo casher metadata provision',
  ('metadata','reconcile'):'drvo casher metadata reconcile',
@@ -25,6 +26,7 @@ PREFIX={
  ('recovery','recovery'):'drvo casher recovery backup',
  ('recovery','diagnose'):'drvo casher recovery diagnose',
  ('recovery','storage'):'drvo casher recovery storage',
+ ('recovery','existing'):'drvo casher recovery existing',
 }
 def deny():raise ValueError('CASHER_OPERATOR_REQUEST_REFUSED')
 def hexof(value,n):return isinstance(value,str) and re.fullmatch('[0-9a-f]{'+str(n)+'}',value) is not None

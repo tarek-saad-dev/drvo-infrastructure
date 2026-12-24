@@ -84,7 +84,6 @@ class RecoveryContract(unittest.TestCase):
   with patch.object(r.shutil,'disk_usage',return_value=type('Disk',(),{'free':25546*mib})()):
    r.staged_pre_backup_capacity(root,root,allocation)
    with self.assertRaises(ValueError):r.capacity(root,allocation*2+2*1024**3)
-  # Only actual retained backup bytes and remaining space determine restore.
   with patch.object(r.shutil,'disk_usage',return_value=type('Disk',(),{'free':25034*mib})()):
    r.staged_post_backup_capacity(root,512*mib,allocation)
   with patch.object(r.shutil,'disk_usage',return_value=type('Disk',(),{'free':15546*mib})()):

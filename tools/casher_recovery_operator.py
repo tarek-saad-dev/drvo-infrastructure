@@ -64,8 +64,6 @@ def staged_pre_backup_capacity(backup_root,docker_root,allocation):
  capacity(docker_root,allocation+2*1024**3)
 def staged_post_backup_capacity(docker_root,backup_bytes,allocation):
  if not isinstance(allocation,int) or not 0<allocation<=MAX_BYTES or not isinstance(backup_bytes,int) or not 0<backup_bytes<=allocation+2*1024**3:fail('missing reviewed restore allocation or backup size')
- # Free space is NOW after retaining the original backup. Require its actual
- # copy, full restore allocation, and reserve simultaneously.
  capacity(docker_root,backup_bytes+allocation+2*1024**3)
 def restore_isolated(backup,source_major,expected_sha,live=False,expected_allocation=None):
  if not backup.is_file() or backup.is_symlink() or digest(backup)!=expected_sha:fail('backup integrity mismatch')
@@ -274,113 +272,7 @@ def prepare_storage(approval,infra,source,manifest,plan,plan_ref,registry,prior_
  run(['docker','image','inspect',IMAGE])
  docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
  staged_pre_backup_capacity(folder,docker_root,size)
- mem=re.search(r'^MemAvailable:\s+(\d+) kB
- verify_private_sql(q,child)
- print('CASHER_PRIVATE_BACKUP_STORAGE_VERIFIED')
-def preflight(approval,infra,source,manifest,plan,plan_ref,registry,diagnostic=False):
- stage('APPROVAL_BINDING')
- check_binding(infra,source,manifest,plan,plan_ref,registry)
- if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted DBA approval reference required')
- stage('PROTECTED_ROOT');protected(ROOT,0o700,True)
- stage('PROTECTED_PLAN');plan_proof=verify_plan_receipt(infra,source,manifest,plan,plan_ref,registry)
- stage('DBA_INPUT')
- login=sys.stdin.readline().rstrip('\n');password=sys.stdin.readline().rstrip('\n')
- if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',login) or not password or '\n' in password or '\r' in password:fail('invalid protected credentials')
- q=lambda query:sql_local(login,password,'master',query)
- stage('SQL_IDENTITY')
- if q("SELECT CASE WHEN DB_NAME()=N'master' AND DB_ID(N'last132') IS NOT NULL AND CONVERT(int,SERVERPROPERTY('ProductMajorVersion'))=17 THEN 1 ELSE 0 END;")!='1':fail('SQL identity mismatch')
- stage('SQL_SOURCE_STATE')
- if q("SELECT COUNT(*) FROM sys.databases WHERE name=N'last132' AND state_desc=N'ONLINE' AND is_encrypted=0;")!='1':fail('source offline/unknown or encrypted')
- major,folder,size=source_metadata(q,diagnostic,lambda query:sql_local(login,password,'last132',query))
- stage('BACKUP_PATH_ABSOLUTE')
- if not folder.is_absolute() or folder.resolve()!=folder:fail('noncanonical path')
- stage('BACKUP_PATH_VISIBLE')
- if not folder.is_dir():fail('native backup path unavailable')
- # Report all bounded host capacity signals before any capacity or private
- # folder refusal in diagnostic; no path/raw values are emitted.
- root_folder=folder
- stage('PINNED_IMAGE');run(['docker','image','inspect',IMAGE])
- stage('RECOVERY_RESOURCE_METADATA')
- docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
  mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
- if diagnostic:
-  print('CASHER_BACKUP_DISK_FREE_MIB_FLOOR='+str(shutil.disk_usage(folder).free//1024**2),flush=True)
-  print('CASHER_RECOVERY_DISK_FREE_MIB_FLOOR='+str(shutil.disk_usage(docker_root).free//1024**2),flush=True)
-  print('CASHER_BACKUP_AND_DOCKER_SAME_FILESYSTEM='+('YES' if folder.stat().st_dev==docker_root.stat().st_dev else 'NO'),flush=True)
-  if mem:print('CASHER_HOST_AVAILABLE_MEMORY_MIB_FLOOR='+str(int(mem[1])//1024),flush=True)
- stage('BACKUP_DISK_CAPACITY');capacity(folder,size+2*1024**3)
- stage('RECOVERY_DISK_CAPACITY')
- # Staging permission is not restore permission: individually prove the two
- # allocations before backup, then inspect actual remaining disk + backup size.
- staged_pre_backup_capacity(folder,docker_root,size)
- if diagnostic:print('CASHER_STAGING_INDIVIDUAL_CAPACITY_PASS_ACTUAL_RESTORE_RECHECK_REQUIRED',flush=True)
- stage('RECOVERY_MEMORY_RESERVE')
- if not mem or int(mem[1])<6*1024**2:fail('insufficient isolated recovery memory reserve')
- intent=check_prior_backup(root_folder,source,plan)
- if size>MAX_BYTES:
-  stage('SQL_SOURCE_ALLOCATION_CAP_EXCEEDED');fail('source allocation outside reviewed cap')
- uid,gid=sql_service_identity(q,root_folder)
- folder=private_storage(root_folder,uid,gid)
- verify_private_sql(q,folder)
- intent=check_prior_backup(folder,source,plan)
- stage('PREFLIGHT_READY')
- return q,folder,major,plan_proof,intent,size
-def diagnose(approval,infra,source,manifest,plan,plan_ref,registry,prior_infra):
- if not exact_hex(infra,40) or not exact_hex(prior_infra,40):fail('invalid infrastructure SHA')
- # Current workflow SHA is authenticated separately; prior SHA only identifies the
- # exact protected historical PLAN for diagnostics, never authorizes a backup.
- preflight(approval,prior_infra,source,manifest,plan,plan_ref,registry,diagnostic=True)
- print('CASHER_RECOVERY_READ_ONLY_PREFLIGHT_VERIFIED')
-def production(approval,infra,source,manifest,plan,plan_ref,registry):
- os.umask(0o077)
- q,folder,major,plan_proof,intent,size=preflight(approval,infra,source,manifest,plan,plan_ref,registry)
- stage('BACKUP_INTENT')
- path=folder/('casher-accounting-'+uuid.uuid4().hex+'.bak')
- if path.exists() or path.is_symlink():fail('backup path collision')
- with intent.open('x') as f:
-  os.chmod(intent,0o600);json.dump(dict(approvalRef=approval,backupId=path.name,sourceSha=source,planDigest=plan),f);f.flush();os.fsync(f.fileno())
- fd=os.open(ROOT,os.O_RDONLY|os.O_DIRECTORY)
- try:os.fsync(fd)
- finally:os.close(fd)
- stage('BACKUP_EXECUTION')
- q(fixed_backup_sql(path))
- stage('BACKUP_FILE_VERIFICATION')
- if not path.is_file() or path.is_symlink() or not path.stat().st_size:fail('backup inaccessible on native host')
- os.chmod(path,0o600);sha=digest(path)
- if path.stat().st_size>size+2*1024**3:fail('actual backup size exceeds staged reserve')
- stage('ISOLATED_RESTORE')
- proof=restore_isolated(path,major,sha,live=True,expected_allocation=size)
- stage('RECOVERY_RECEIPT')
- receipt=dict(scope='production-recovery',sourceDatabase='last132',sourceEngineMajor=major,backupId=path.name,backupSha256=sha,approvalRef=approval,infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=plan,planApprovalRef=plan_ref,registryManifestDigest=registry,pendingMigrationId=53,pendingMigrationKey='casher-accounting-additive-v1',registeredRowsDigest=plan_proof['registeredRowsDigest'],verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**proof)
- out=ROOT/(path.stem+'.receipt.json')
- with out.open('x') as f:
-  os.chmod(out,0o600);json.dump(receipt,f,sort_keys=True,separators=(',',':'));f.flush();os.fsync(f.fileno())
- print(json.dumps(dict(receipt=receipt,receiptSha256=digest(out),backupReference=path.name+':sha256:'+sha,restoreVerifiedReference='sha256:'+digest(out)),sort_keys=True))
-def prepare(approval):
- if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted preparation approval reference required')
- os.umask(0o077)
- if not ROOT.exists() and not ROOT.is_symlink():ROOT.mkdir(mode=0o700)
- protected(ROOT,0o700,True)
- docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
- capacity(docker_root,6*1024**3)
- try:run(['docker','image','inspect',IMAGE])
- except ValueError:run(['docker','pull',IMAGE],timeout=900)
- # Docker accepts only the exact pinned registry image, no tag or external input.
- if IMAGE not in json.loads(run(['docker','image','inspect','--format','{{json .RepoDigests}}',IMAGE])):fail('image digest unverified')
- print(json.dumps(dict(status='PREPARED',image=IMAGE,approvalRef=approval)))
-def interrupted(signum,frame):
- raise InterruptedError('recovery interrupted; no receipt')
-if __name__=='__main__':
- for signum in (signal.SIGHUP,signal.SIGTERM,signal.SIGINT):signal.signal(signum,interrupted)
- try:
-  if len(sys.argv)==3 and sys.argv[1]=='prepare':prepare(sys.argv[2])
-  elif len(sys.argv)==9 and sys.argv[1]=='recovery':production(*sys.argv[2:])
-  elif len(sys.argv)==10 and sys.argv[1]=='diagnose':diagnose(*sys.argv[2:])
-  elif len(sys.argv)==10 and sys.argv[1]=='storage':prepare_storage(*sys.argv[2:])
-  else:fail('unknown operation')
- except Exception:
-  print('CASHER_RECOVERY_NOT_VERIFIED_STAGE='+STAGE,file=sys.stderr);sys.exit(1)
-,Path('/proc/meminfo').read_text(),re.M)
  if not mem or int(mem[1])<6*1024**2:fail('insufficient isolated recovery memory reserve')
  uid,gid=sql_service_identity(q,folder)
  child=private_storage(folder,uid,gid,create=True)
@@ -419,8 +311,8 @@ def preflight(approval,infra,source,manifest,plan,plan_ref,registry,diagnostic=F
   if mem:print('CASHER_HOST_AVAILABLE_MEMORY_MIB_FLOOR='+str(int(mem[1])//1024),flush=True)
  stage('BACKUP_DISK_CAPACITY');capacity(folder,size+2*1024**3)
  stage('RECOVERY_DISK_CAPACITY')
- # Staging permission is not restore permission: individually prove the two
- # allocations before backup, then inspect actual remaining disk + backup size.
+ # Staging permission is not restore permission: independently prove each
+ # allocation before backup, then inspect actual remaining disk + backup size.
  staged_pre_backup_capacity(folder,docker_root,size)
  if diagnostic:print('CASHER_STAGING_INDIVIDUAL_CAPACITY_PASS_ACTUAL_RESTORE_RECHECK_REQUIRED',flush=True)
  stage('RECOVERY_MEMORY_RESERVE')

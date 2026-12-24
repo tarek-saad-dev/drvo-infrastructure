@@ -6,7 +6,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [prepare, recovery, diagnose, storage]
+        options: [prepare, recovery, diagnose, storage, existing]
         required: true
       approved_infra_sha:
         type: string
@@ -98,8 +98,8 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-          DBA_LOGIN: ${{ (needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose' || needs.authorize.outputs.operation == 'storage') && secrets.SQL_SERVER_USER || '' }}
-          DBA_PASSWORD: ${{ (needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose' || needs.authorize.outputs.operation == 'storage') && secrets.SQL_SERVER_PASSWORD || '' }}
+          DBA_LOGIN: ${{ (needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose' || needs.authorize.outputs.operation == 'storage' || needs.authorize.outputs.operation == 'existing') && secrets.SQL_SERVER_USER || '' }}
+          DBA_PASSWORD: ${{ (needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose' || needs.authorize.outputs.operation == 'storage' || needs.authorize.outputs.operation == 'existing') && secrets.SQL_SERVER_PASSWORD || '' }}
         run: |
           set -Eeuo pipefail
           set +x
@@ -111,6 +111,11 @@ jobs:
             prepare)
               [[ "$APPROVAL" == 'APPROVE CASHER RECOVERY PREPARE' ]]
               [[ -z "$DBA_LOGIN" && -z "$DBA_PASSWORD" && -z "$CANDIDATE_SHA$ACCOUNTING_MANIFEST_DIGEST$ACCOUNTING_PLAN_DIGEST$PLAN_APPROVAL_REF$REGISTRY_MANIFEST_DIGEST" ]]
+              extra_args=''
+              ;;
+            existing)
+              [[ "$APPROVAL" == 'APPROVE CASHER EXISTING BACKUP READ ONLY REVIEW' ]]
+              [[ "$DBA_LOGIN" =~ ^[A-Za-z0-9_.-]{1,128}$ && -n "$DBA_PASSWORD" && -z "$CANDIDATE_SHA$ACCOUNTING_MANIFEST_DIGEST$ACCOUNTING_PLAN_DIGEST$PLAN_APPROVAL_REF$REGISTRY_MANIFEST_DIGEST$PRIOR_PLAN_INFRA_SHA" ]]
               extra_args=''
               ;;
             recovery|diagnose|storage)
@@ -138,7 +143,11 @@ jobs:
           chmod 600 "$tmp/key" "$tmp/known_hosts"
           unset VPS_SSH_KEY VPS_KNOWN_HOSTS
           # Only the fixed reviewed main-branch program; no caller-supplied command/SQL.
-          encoded=$(base64 -w0 tools/casher_recovery_operator.py)
+          if [[ "$OPERATION" == existing ]]; then
+            encoded=$(base64 -w0 tools/casher_existing_recovery_review.py)
+          else
+            encoded=$(base64 -w0 tools/casher_recovery_operator.py)
+          fi
           [[ "$encoded" =~ ^[A-Za-z0-9+/=]+$ ]]
           remote="python3 -B -c 'import base64;exec(compile(base64.b64decode(\"$encoded\"),\"approved-casher-recovery\",\"exec\"))' $OPERATION $APPROVAL_REF $extra_args"
           printf '%s\n%s\n' "$DBA_LOGIN" "$DBA_PASSWORD" | timeout 1800s ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=15 -i "$tmp/key" "drvo-automation@$VPS_HOST" "admin export DRVO_OPERATION=$OPERATION; $remote"

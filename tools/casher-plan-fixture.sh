@@ -177,6 +177,15 @@ SQL
 [[ "$(admin casher_plan_fixture_recovered <<< "SELECT COUNT(*) FROM dbo.items WHERE id=1 AND label=N'fixture';")" == 1 ]]
 [[ "$(admin master <<< "SELECT COUNT(*) FROM msdb.dbo.backupset WHERE database_name=N'last132' AND is_copy_only=1 AND has_backup_checksums=1 AND is_damaged=0;")" == 1 ]]
 echo 'RECOVERY_CHECKSUM_ISOLATED_RESTORE_INTEGRITY=PASS'
+# Read-only review of the already-created synthetic fixture backup only.
+CASher_fixture_sa_password="$password" PYTHONPATH="$(dirname -- "${BASH_SOURCE[0]}")" python3 -B - "$name" <<'PY'
+import os,sys
+from casher_existing_recovery_review import execute
+from casher_recovery_operator import sql_container
+proof=execute(lambda statement:sql_container(sys.argv[1],os.environ['CASher_fixture_sa_password'],'master',statement))
+assert proof['eligibleFullCount']>=1 and proof['backupCreated'] is False and proof['restoreVerified'] is False
+print('ACTUAL_SQL17_EXISTING_BACKUP_METADATA_REVIEW=PASS')
+PY
 [[ "$(admin master <<< "SELECT COUNT(*) FROM msdb.dbo.restorehistory r JOIN msdb.dbo.backupset b ON b.backup_set_id=r.backup_set_id WHERE r.destination_database_name=N'casher_plan_fixture_recovered' AND b.database_name=N'last132' AND b.is_copy_only=1 AND b.has_backup_checksums=1 AND b.is_damaged=0;")" == 1 ]]
 digest="$(docker exec "$name" sha256sum /var/opt/mssql/data/casher_plan_fixture.bak | cut -d' ' -f1)"
 [[ "$digest" =~ ^[0-9a-f]{64}$ ]]

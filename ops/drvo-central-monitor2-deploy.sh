@@ -5,8 +5,8 @@
 # no SSH policy, no database, no secret rotation and no other project. Rolls back automatically
 # and reports every gate it checked.
 #
-# Same commit, re-applied to prove one thing: a card he closed stays closed across a restart,
-# because the closed set and the queue are read back from the state file on start. The close
+# Counts-only public page: the report keeps its numbers, the page stops rendering task titles,
+# details, names and ids. The close
 # form and the queue live on / with their own query value, because the public proxy only forwards
 # / and the /v1 paths it knows.
 set -Eeuo pipefail
@@ -20,7 +20,7 @@ root=/opt/drvo
 service=drvo-central.service
 env_file=/etc/drvo/central.env
 old=a0a44e87032278ea954c04670251a03010420821
-sha=a0a44e87032278ea954c04670251a03010420821
+sha=76d26b13fdfc6395c5f2c4910338887ba8437367
 
 exec 9>/run/lock/drvo-central-release.lock
 flock -n 9 || { echo CENTRAL_RELEASE_LOCK_BUSY; exit 1; }

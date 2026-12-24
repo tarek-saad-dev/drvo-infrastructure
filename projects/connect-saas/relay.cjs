@@ -1,0 +1,42 @@
+'use strict';
+// Internal runtime boundary for verified, authorized provider adapters.
+// Never expose register() to dashboard requests or accept identity from a form.
+const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
+const {phoneJid,createRelay,tgText}=require('../instinct-bridge/relay.cjs');
+const {incoming,createRouting,requestCaption}=require('../instinct-bridge/number-routing.cjs');
+const numeric=x=>typeof x==='string'&&/^[1-9][0-9]{0,20}$/.test(x);
+const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
+function createRegistry({db,dir,maxTenants=5,requireConsent=false}){
+ if(!path.isAbsolute(dir))throw Error('private-dir-required');
+ fs.mkdirSync(dir,{recursive:true,mode:0o700});
+ if(!fs.lstatSync(dir).isDirectory()||(fs.statSync(dir).mode&0o077))throw Error('private-dir-required');
+ const live=new Map(), accounts=new Set();
+ return {register({tenantId,telegramAccountId,telegramPeerId,whatsappNumber,sendTelegram,sendWhatsApp}){
+  if(!uuid(tenantId)||!numeric(telegramAccountId)||!numeric(telegramPeerId)||typeof sendTelegram!=='function'||typeof sendWhatsApp!=='function')throw Error('invalid-adapter');
+  const t=db.view(tenantId),bot=phoneJid(whatsappNumber);
+  if(t.bot!==whatsappNumber||!t.owner||live.has(tenantId)||live.size>=maxTenants)throw Error('tenant-not-ready');
+  const tg='tg:'+telegramAccountId,wa='wa:'+whatsappNumber;
+  if(accounts.has(tg)||accounts.has(wa))throw Error('account-already-connected');
+  const identity=createHash('sha256').update(JSON.stringify([tenantId,telegramAccountId,telegramPeerId,whatsappNumber])).digest('hex');
+  const tenantDir=path.join(dir,tenantId+'-'+identity);
+  fs.mkdirSync(tenantDir,{mode:0o700,recursive:true});
+  if(!fs.lstatSync(tenantDir).isDirectory()||(fs.statSync(tenantDir).mode&0o077))throw Error('private-dir-required');
+  let active=true,closing;const inFlight=new Set();
+  function track(p){inFlight.add(p);void p.then(()=>inFlight.delete(p),()=>inFlight.delete(p));return p}
+  const allowed={has(sender){if(!active||typeof sender!=='string'||(requireConsent&&!db.pilotState(tenantId)?.consented))return false;const current=db.view(tenantId);return current.bot===whatsappNumber&&[current.owner,...current.senders].includes(sender?.split('@')[0])&&sender===phoneJid(sender.split('@')[0])}};
+  const routing=createRouting({allowlist:allowed,dir:tenantDir});
+  const start=Math.floor(Date.now()/1000);
+  const relay=createRelay({
+    async sendTelegram(text,m){if(!allowed.has(m.sender))throw Error('sender-removed');const tag=routing.begin(m.sender);const sent=await sendTelegram(requestCaption(tag,text));routing.remember(tag,sent?.id)},
+    async sendWhatsApp(text,m){const route=routing.resolve(m.replyId,text);if(!route||!route.text||!allowed.has(route.sender))return;await sendWhatsApp(route.sender,route.text);routing.remember(route.tag,m.id)}
+  });
+  accounts.add(tg);accounts.add(wa);live.set(tenantId,true);
+  return {
+   fromWhatsApp(message){if(!active)return Promise.resolve('ignored');const m=incoming(message,allowed,start);return track(relay.fromWhatsApp(m?.text&&!m.kind?m:null))},
+   fromTelegram(event){if(!active)return Promise.resolve('ignored');const m=tgText(event,telegramPeerId,start);return track(relay.fromTelegram(m?.text&&!m.kind?m:null))},
+   // A closed adapter cannot accept new messages; retain the account lock until queued work settles.
+   close(){if(closing)return closing;active=false;closing=Promise.allSettled([...inFlight]).then(()=>{accounts.delete(tg);accounts.delete(wa);live.delete(tenantId)});return closing}
+  }
+ }};
+}
+module.exports={createRegistry};

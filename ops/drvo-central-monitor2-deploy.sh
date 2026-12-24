@@ -42,10 +42,15 @@ echo CENTRAL_PRECONDITIONS=PASS
 # user as owner and prove that user can write there; if it cannot, the release stops rather than
 # shipping a close button whose record dies with the next restart.
 svc_user=$(systemctl show -p User --value "$service" 2>/dev/null || true)
-[[ -z "$svc_user" ]] && svc_user=root
-install -d -m 0700 -o "$svc_user" -g "$svc_user" /var/lib/drvo-central
-runuser -u "$svc_user" -- test -w /var/lib/drvo-central || { echo CENTRAL_STATE_DIR_NOT_WRITABLE; exit 1; }
-echo "CENTRAL_STATE_DIR_WRITABLE=PASS user=$svc_user"
+if [[ -z "$svc_user" ]]; then svc_user=root; fi
+echo "CENTRAL_SERVICE_USER=$svc_user"
+install -d -m 0700 -o "$svc_user" -g "$svc_user" /var/lib/drvo-central || { echo CENTRAL_STATE_DIR_CREATE_FAILED; exit 1; }
+if runuser -u "$svc_user" -- test -w /var/lib/drvo-central; then
+  echo "CENTRAL_STATE_DIR_WRITABLE=PASS user=$svc_user"
+else
+  echo CENTRAL_STATE_DIR_NOT_WRITABLE
+  exit 1
+fi
 
 # Fetch exactly the reviewed commit and stage a private copy of it before anything is switched.
 timeout 180s git -C "$root" fetch --quiet --no-tags origin "$sha" || { echo CENTRAL_FETCH_FAILED; exit 1; }

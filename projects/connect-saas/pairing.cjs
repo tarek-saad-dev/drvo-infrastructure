@@ -77,7 +77,7 @@ function createPairingManager({db,stateRoot,providerAuthorized=()=>false,portalF
    const secret=crypto.randomBytes(32).toString('hex'),p='/_pair_'+crypto.randomBytes(16).toString('hex')+'/',abort=new AbortController();
    const create=portalFactory||require('../instinct-bridge/setup/portal.cjs').createPortal;
    const entry={path:p,abort,tenantId,finished:false};
-   const portal=create({tokenHash:crypto.createHash('sha256').update(secret).digest('hex'),basePath:basePath+p,ttl,begin:async(f,c)=>{
+   const portal=create({tokenHash:crypto.createHash('sha256').update(secret).digest('hex'),basePath:p,ttl,begin:async(f,c)=>{
     let vaultKey;
     try{
      if(getVaultKey)vaultKey=getVaultKey(tenantId);
@@ -95,7 +95,24 @@ function createPairingManager({db,stateRoot,providerAuthorized=()=>false,portalF
    const p=scoped.match(/^\/_pair_[a-f0-9]{32}\//)?.[0];if(!p)return false;
    const e=paths.get(p);
    if(!e||e.tenantId!==tenantId||!providerAuthorized(tenantId)||!db.pilotState(tenantId)?.consented){res.writeHead(403,{'Cache-Control':'no-store'});res.end('غير مصرح');return true}
-   req.url='/'+scoped.slice(p.length);e.portal.server.emit('request',req,res);return true;
+   req.url='/'+scoped.slice(p.length);
+   if(basePath){
+    const origHead=res.writeHead.bind(res),origEnd=res.end.bind(res);
+    res.writeHead=(code,headers)=>{
+     if(headers&&typeof headers==='object'){
+      const next={...headers};
+      if(typeof next.Location==='string'&&next.Location.startsWith(p))next.Location=basePath+next.Location;
+      if(typeof next['Set-Cookie']==='string')next['Set-Cookie']=next['Set-Cookie'].replace('Path='+p,'Path='+basePath+p);
+      return origHead(code,next);
+     }
+     return origHead(code,headers);
+    };
+    res.end=(chunk,enc,cb)=>{
+     if(typeof chunk==='string')chunk=chunk.replaceAll('action="'+p,'action="'+basePath+p).replaceAll('href="'+p,'href="'+basePath+p);
+     return origEnd(chunk,enc,cb);
+    };
+   }
+   e.portal.server.emit('request',req,res);return true;
   },
   cancel,close(){for(const id of [...entries.keys()])cancel(id)}
  };

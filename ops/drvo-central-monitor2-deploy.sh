@@ -6,7 +6,8 @@
 # and reports every gate it checked.
 #
 # Counts-only public page: the report keeps its numbers, the page stops rendering task titles,
-# details, names and ids. The close
+# details, names and ids. This script is the corrected gate set for that page; it is NOT run
+# against the commit already live tonight (76d26b1) - the next release re-pins `sha`. The close
 # form and the queue live on / with their own query value, because the public proxy only forwards
 # / and the /v1 paths it knows.
 set -Eeuo pipefail
@@ -127,8 +128,10 @@ code=$(printf 'user = "workspace:%s"\n' "$(token)" | curl -4sS --config - -o /de
   -X POST -H 'content-type: application/json' --data '{"generated_at":"2026-01-01T00:00:00Z"}' http://127.0.0.1:47421/ || true)
 if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_WORKSPACE_KEY_REFUSED=PASS; else echo CENTRAL_INSTINCT_WORKSPACE_KEY_REFUSED=FAIL; exit 1; fi
 # Monitor v3: each card carries a close form, and each card says when its own state changed.
-if grep -q 'action="/?instinct=closed"' <<< "$instinct"; then echo CENTRAL_INSTINCT_CLOSE_FORM=PASS; else echo CENTRAL_INSTINCT_CLOSE_FORM=FAIL; exit 1; fi
-if grep -qE 'آخر تغيير|لسه مافيش تقرير وصل' <<< "$instinct"; then echo CENTRAL_INSTINCT_AGE=PASS; else echo CENTRAL_INSTINCT_AGE=FAIL; exit 1; fi
+# The page is public: it must carry the numbers and never a task row. The close form and the
+# per-card ages are gone with the titles, on purpose.
+if grep -q '<article class="row' <<< "$instinct"; then echo CENTRAL_INSTINCT_TASK_ROWS=FAIL; exit 1; else echo CENTRAL_INSTINCT_NO_TASK_ROWS=PASS; fi
+if grep -q 'instinct=closed' <<< "$instinct"; then echo CENTRAL_INSTINCT_CLOSE_FORM_PRESENT=FAIL; exit 1; else echo CENTRAL_INSTINCT_NO_CLOSE_FORM=PASS; fi
 code=$(status '/?instinct=actions')
 if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_ACTIONS_DENIED=PASS; else echo CENTRAL_INSTINCT_ACTIONS_DENIED=FAIL; exit 1; fi
 code=$(curl -4sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST \

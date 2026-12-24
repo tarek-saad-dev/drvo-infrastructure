@@ -15,6 +15,18 @@ on:
       approval_ref:
         type: string
         required: true
+      candidate_sha:
+        type: string
+        required: false
+      accounting_manifest_digest:
+        type: string
+        required: false
+      accounting_plan_digest:
+        type: string
+        required: false
+      plan_approval_ref:
+        type: string
+        required: false
 permissions:
   contents: read
 jobs:
@@ -36,6 +48,10 @@ jobs:
           APPROVED_SHA: ${{ inputs.approved_infra_sha }}
           APPROVAL: ${{ inputs.approval }}
           APPROVAL_REF: ${{ inputs.approval_ref }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          ACCOUNTING_MANIFEST_DIGEST: ${{ inputs.accounting_manifest_digest }}
+          ACCOUNTING_PLAN_DIGEST: ${{ inputs.accounting_plan_digest }}
+          PLAN_APPROVAL_REF: ${{ inputs.plan_approval_ref }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
@@ -51,12 +67,15 @@ jobs:
           case "$OPERATION" in
             prepare)
               [[ "$APPROVAL" == 'APPROVE CASHER RECOVERY PREPARE' ]]
-              [[ -z "$DBA_LOGIN" && -z "$DBA_PASSWORD" ]]
+              [[ -z "$DBA_LOGIN" && -z "$DBA_PASSWORD" && -z "$CANDIDATE_SHA$ACCOUNTING_MANIFEST_DIGEST$ACCOUNTING_PLAN_DIGEST$PLAN_APPROVAL_REF" ]]
+              extra_args=''
               ;;
             recovery)
               [[ "$APPROVAL" == 'APPROVE CASHER LAST132 BACKUP AND ISOLATED RESTORE' ]]
               [[ "$DBA_LOGIN" =~ ^[A-Za-z0-9_.-]{1,128}$ && -n "$DBA_PASSWORD" ]]
               [[ "$DBA_PASSWORD" != *$'\n'* && "$DBA_PASSWORD" != *$'\r'* ]]
+              [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$ACCOUNTING_MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ && "$ACCOUNTING_PLAN_DIGEST" =~ ^[0-9a-f]{64}$ && "$PLAN_APPROVAL_REF" =~ ^[A-Za-z0-9_.:/-]{8,180}$ ]]
+              extra_args="$APPROVED_SHA $CANDIDATE_SHA $ACCOUNTING_MANIFEST_DIGEST $ACCOUNTING_PLAN_DIGEST $PLAN_APPROVAL_REF"
               ;;
             *) exit 64 ;;
           esac
@@ -71,5 +90,5 @@ jobs:
           # Only the fixed reviewed main-branch program; no caller-supplied command/SQL.
           encoded=$(base64 -w0 tools/casher_recovery_operator.py)
           [[ "$encoded" =~ ^[A-Za-z0-9+/=]+$ ]]
-          remote="python3 -B -c 'import base64;exec(compile(base64.b64decode(\"$encoded\"),\"approved-casher-recovery\",\"exec\"))' $OPERATION $APPROVAL_REF"
+          remote="python3 -B -c 'import base64;exec(compile(base64.b64decode(\"$encoded\"),\"approved-casher-recovery\",\"exec\"))' $OPERATION $APPROVAL_REF $extra_args"
           printf '%s\n%s\n' "$DBA_LOGIN" "$DBA_PASSWORD" | timeout 1800s ssh -T -i "$tmp/key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" root@"$VPS_HOST" "$remote"

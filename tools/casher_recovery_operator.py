@@ -50,7 +50,7 @@ def digest(path):
  return h.hexdigest()
 def capacity(path,required):
  if shutil.disk_usage(path).free<required:fail('insufficient disk')
-def restore_isolated(backup,source_major,expected_sha):
+def restore_isolated(backup,source_major,expected_sha,live=False):
  if not backup.is_file() or backup.is_symlink() or digest(backup)!=expected_sha:fail('backup integrity mismatch')
  token=uuid.uuid4().hex;name='drvo-casher-recovery-'+token
  password='Fixture!Aa9'+secrets.token_hex(24)
@@ -59,7 +59,7 @@ def restore_isolated(backup,source_major,expected_sha):
  docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
  capacity(docker_root,backup.stat().st_size+1024**3)
  mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
- if not mem or int(mem[1])<4*1024**2:fail('insufficient isolated recovery memory')
+ if not mem or int(mem[1])<(6 if live else 4)*1024**2:fail('insufficient isolated recovery memory')
  created=False;volumes=[]
  try:
   run(['docker','create','--name',name,'--label','drvo.casher.recovery='+token,'--network','none','--memory','4g','--cpus','2','-e','ACCEPT_EULA=Y','-e','MSSQL_PID=Developer','-e','MSSQL_MEMORY_LIMIT_MB=2048','-e','MSSQL_SA_PASSWORD',IMAGE],env=dict(os.environ,MSSQL_SA_PASSWORD=password))
@@ -74,7 +74,7 @@ def restore_isolated(backup,source_major,expected_sha):
    except (ValueError,subprocess.TimeoutExpired):
     if time.monotonic()>deadline:fail('restore engine unavailable')
     time.sleep(2)
-  if major<source_major:fail('restore engine older than source')
+  if major!=source_major:fail('restore engine differs from source')
   run(['docker','cp',str(backup),name+':'+BACKUP_CONTAINER],timeout=300)
   run(['docker','exec','-u','0',name,'chown','mssql:root',BACKUP_CONTAINER])
   run(['docker','exec','-u','0',name,'chmod','400',BACKUP_CONTAINER])
@@ -103,7 +103,11 @@ def restore_isolated(backup,source_major,expected_sha):
 def protected(path,mode,directory=False):
  s=path.lstat()
  if s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=mode or not (stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode)):fail('unprotected operator configuration')
-def production(approval):
+def exact_hex(value,n):return isinstance(value,str) and re.fullmatch('[0-9a-f]{'+str(n)+'}',value) is not None
+def check_binding(infra,source,manifest,plan,plan_ref):
+ if not exact_hex(infra,40) or not exact_hex(source,40) or not exact_hex(manifest,64) or not exact_hex(plan,64) or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',plan_ref):fail('invalid candidate/PLAN approval binding')
+def production(approval,infra,source,manifest,plan,plan_ref):
+ check_binding(infra,source,manifest,plan,plan_ref)
  if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted DBA approval reference required')
  os.umask(0o077);protected(ROOT,0o700,True)
  # Trusted operator supplies existing authorized credential through stdin, never persisted or echoed.
@@ -112,27 +116,28 @@ def production(approval):
  q=lambda query:sql_local(login,password,'master',query)
  raw=q("SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion')),CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultBackupPath')),COALESCE(SUM(CONVERT(bigint,m.size))*8192,0) FROM sys.master_files m WHERE m.database_id=DB_ID(N'last132');")
  major,folder,size=raw.split('|');size=int(size);major=int(major);folder=Path(folder.rstrip('/'))
- if major>17 or major<16:fail('unsupported source SQL Server major version')
+ if major!=17:fail('source major must match reviewed recovery engine 17')
  if not folder.is_absolute() or folder.resolve()!=folder or not folder.is_dir() or stat.S_IMODE(folder.stat().st_mode)&0o007 or not 0<size<=MAX_BYTES:fail('unverified native backup storage or source size')
- capacity(folder,size+1024**3)
+ capacity(folder,size+2*1024**3)
  if q("SELECT COUNT(*) FROM sys.databases WHERE name=N'last132' AND state_desc=N'ONLINE' AND is_encrypted=0;")!='1':fail('source offline/unknown or encrypted')
  run(['docker','image','inspect',IMAGE])
  docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
- capacity(docker_root,size*2+1024**3)
+ if folder.stat().st_dev==docker_root.stat().st_dev:capacity(folder,size*3+2*1024**3)
+ else:capacity(docker_root,size*2+2*1024**3)
  mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
- if not mem or int(mem[1])<4*1024**2:fail('insufficient isolated recovery memory')
+ if not mem or int(mem[1])<6*1024**2:fail('insufficient isolated recovery memory reserve')
  path=folder/('casher-accounting-'+uuid.uuid4().hex+'.bak')
  if path.exists() or path.is_symlink():fail('backup path collision')
  q(fixed_backup_sql(path))
  if not path.is_file() or path.is_symlink() or not path.stat().st_size:fail('backup inaccessible on native host')
  # Preserve original backup; restrict access to its owner. Never remove it.
  os.chmod(path,0o600);sha=digest(path)
- proof=restore_isolated(path,major,sha)
- receipt=dict(scope='production-recovery',sourceDatabase='last132',backupId=path.name,backupSha256=sha,approvalRef=approval,verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**proof)
+ proof=restore_isolated(path,major,sha,live=True)
+ receipt=dict(scope='production-recovery',sourceDatabase='last132',sourceEngineMajor=major,backupId=path.name,backupSha256=sha,approvalRef=approval,infraSha=infra,accountingSourceSha=source,accountingManifestDigest=manifest,accountingPlanDigest=plan,planApprovalRef=plan_ref,verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),**proof)
  out=ROOT/(path.stem+'.receipt.json')
  with out.open('x') as f:
-  os.chmod(out,0o600);json.dump(receipt,f,sort_keys=True);f.flush();os.fsync(f.fileno())
- print(json.dumps(receipt,sort_keys=True))
+  os.chmod(out,0o600);json.dump(receipt,f,sort_keys=True,separators=(',',':'));f.flush();os.fsync(f.fileno())
+ print(json.dumps(dict(receipt=receipt,receiptSha256=digest(out),backupReference=path.name+':sha256:'+sha,restoreVerifiedReference='sha256:'+digest(out)),sort_keys=True))
 def prepare(approval):
  if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted preparation approval reference required')
  os.umask(0o077)
@@ -150,9 +155,8 @@ def interrupted(signum,frame):
 if __name__=='__main__':
  for signum in (signal.SIGHUP,signal.SIGTERM,signal.SIGINT):signal.signal(signum,interrupted)
  try:
-  if len(sys.argv)!=3:fail('fixed operation and approved reference required')
-  if sys.argv[1]=='prepare':prepare(sys.argv[2])
-  elif sys.argv[1]=='recovery':production(sys.argv[2])
+  if len(sys.argv)==3 and sys.argv[1]=='prepare':prepare(sys.argv[2])
+  elif len(sys.argv)==8 and sys.argv[1]=='recovery':production(*sys.argv[2:])
   else:fail('unknown operation')
  except Exception:
   print('CASHER_RECOVERY_NOT_VERIFIED',file=sys.stderr);sys.exit(1)

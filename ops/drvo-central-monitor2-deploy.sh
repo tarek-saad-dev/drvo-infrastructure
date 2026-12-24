@@ -4,6 +4,8 @@
 # Scope: /opt/drvo and drvo-central.service only. No web-server configuration, no firewall,
 # no SSH policy, no database, no secret rotation and no other project. Rolls back automatically
 # and reports every gate it checked.
+#
+# Monitor v3: per-card freshness, chat pointers, and a close action on every card.
 set -Eeuo pipefail
 set +x
 umask 022
@@ -14,8 +16,8 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 root=/opt/drvo
 service=drvo-central.service
 env_file=/etc/drvo/central.env
-old=e469224b0a15b3d9fc0c10b5b8a578531b16267d
-sha=174ab51cd1e8117032938de5970e3938c9b78a9b
+old=174ab51cd1e8117032938de5970e3938c9b78a9b
+sha=6066a22c9dc4ae4e234e3643ab9a6eca40688604
 
 exec 9>/run/lock/drvo-central-release.lock
 flock -n 9 || { echo CENTRAL_RELEASE_LOCK_BUSY; exit 1; }
@@ -81,7 +83,9 @@ echo "CENTRAL_RUNNING_SHA=$sha"
 body=$(curl -4fsS --max-time 10 http://127.0.0.1:47421/ || true)
 if grep -q 'كل شغل DRVO في شاشة واحدة' <<< "$body"; then echo CENTRAL_PUBLIC_FRONT_DOOR=PASS; else echo CENTRAL_PUBLIC_FRONT_DOOR=FAIL; exit 1; fi
 if grep -q 'ops\.cutsaloon\.com' <<< "$body"; then echo CENTRAL_PUBLIC_PRIVATE_DATA=FAIL; exit 1; else echo CENTRAL_PUBLIC_NO_PRIVATE_DATA=PASS; fi
-if grep -q 'شغل انستكنت' <<< "$body"; then echo CENTRAL_PUBLIC_LEAK=FAIL; exit 1; else echo CENTRAL_PUBLIC_NO_INSTINCT=PASS; fi
+# The front door links to the section by name; that label is intended and public. What must
+# never appear there is the section's own markup: the tally line or the task rows.
+if grep -qE 'class="tally"|class="row ' <<< "$body"; then echo CENTRAL_PUBLIC_LEAK=FAIL; exit 1; else echo CENTRAL_PUBLIC_NO_INSTINCT=PASS; fi
 code=$(curl -4sS -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:47421/v1/device || true)
 if [[ "$code" == 401 ]]; then echo CENTRAL_UNAUTHENTICATED_READ_DENIED=PASS; else echo CENTRAL_UNAUTHENTICATED_READ_DENIED=FAIL; exit 1; fi
 # The browser password was removed on 24 Dec 2026: the pages answer without any credential.
@@ -95,7 +99,9 @@ if grep -q "$(printf 'bcd17967')" <<< "$instinct"; then echo CENTRAL_INSTINCT_TO
 # The owner's three faults, as gates: one tally line that adds up, a page that asks again
 # every 60 seconds, and no loader ring.
 if grep -q 'http-equiv="refresh" content="60"' <<< "$instinct"; then echo CENTRAL_INSTINCT_REFRESH=PASS; else echo CENTRAL_INSTINCT_REFRESH=FAIL; exit 1; fi
-if grep -q 'الإجمالي' <<< "$instinct"; then echo CENTRAL_INSTINCT_TALLY=PASS; else echo CENTRAL_INSTINCT_TALLY=FAIL; exit 1; fi
+# A restart empties the in-memory report, so right after the switch the page legitimately says
+# no report has arrived. Either state is the new build; what must never appear is neither.
+if grep -qE 'class="tally"|لسه مافيش تقرير وصل' <<< "$instinct"; then echo CENTRAL_INSTINCT_TALLY=PASS; else echo CENTRAL_INSTINCT_TALLY=FAIL; exit 1; fi
 if grep -q 'class="ring"' <<< "$instinct"; then echo CENTRAL_INSTINCT_RING=FAIL; exit 1; else echo CENTRAL_INSTINCT_NO_RING=PASS; fi
 code=$(printf 'header = "content-type: application/json"\ndata = "{\\"generated_at\\":\\"2026-01-01T00:00:00Z\\"}"\n' | curl -4sS --config - \
   -o /dev/null -w '%{http_code}' --max-time 10 -X POST http://127.0.0.1:47421/ || true)
@@ -103,6 +109,15 @@ if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_PUSH_DENIED=PASS; else echo 
 code=$(printf 'user = "workspace:%s"\n' "$(token)" | curl -4sS --config - -o /dev/null -w '%{http_code}' --max-time 10 \
   -X POST -H 'content-type: application/json' --data '{"generated_at":"2026-01-01T00:00:00Z"}' http://127.0.0.1:47421/ || true)
 if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_WORKSPACE_KEY_REFUSED=PASS; else echo CENTRAL_INSTINCT_WORKSPACE_KEY_REFUSED=FAIL; exit 1; fi
+# Monitor v3: each card carries a close form, and each card says when its own state changed.
+if grep -q 'action="/v1/instinct/closed"' <<< "$instinct"; then echo CENTRAL_INSTINCT_CLOSE_FORM=PASS; else echo CENTRAL_INSTINCT_CLOSE_FORM=FAIL; exit 1; fi
+if grep -qE 'آخر تغيير|لسه مافيش تقرير وصل' <<< "$instinct"; then echo CENTRAL_INSTINCT_AGE=PASS; else echo CENTRAL_INSTINCT_AGE=FAIL; exit 1; fi
+code=$(status '/v1/instinct/actions')
+if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_ACTIONS_DENIED=PASS; else echo CENTRAL_INSTINCT_ACTIONS_DENIED=FAIL; exit 1; fi
+code=$(curl -4sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST \
+  -H 'content-type: application/x-www-form-urlencoded' --data 'id=k0000000000000000' \
+  http://127.0.0.1:47421/v1/instinct/closed || true)
+if [[ "$code" == 303 ]]; then echo CENTRAL_INSTINCT_CLOSE_ACCEPTED=PASS; else echo CENTRAL_INSTINCT_CLOSE_ACCEPTED=FAIL; exit 1; fi
 
 systemctl show "$service" -p MemoryCurrent -p TasksCurrent -p NRestarts
 df -Pk /opt | awk 'NR==2 {print "DISK_AVAILABLE_KIB_AFTER="$4}'

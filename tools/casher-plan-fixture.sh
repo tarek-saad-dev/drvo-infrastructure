@@ -131,6 +131,9 @@ major,folder,size=source_metadata(q)
 assert major==17 and size>0 and folder.is_absolute()
 major,folder,size=source_metadata(lambda statement:'CASHER_PATH_UNAVAILABLE' if statement==NATIVE_PATH_SQL else q(statement))
 assert major==17 and str(folder)==FIXED_BACKUP_FALLBACK and size>0
+major,folder,size=source_metadata(q,True,lambda statement:sql_container(name,password,'last132',statement))
+assert major==17 and size>0
+print('ACTUAL_SQL17_ALLOCATION_AND_USED_PAGE_DIAGNOSTIC=PASS')
 print('ACTUAL_SQL17_TYPED_RECOVERY_METADATA_AND_FALLBACK_PROOF=PASS')
 PY
 # DBA recovery identity is deliberately separate from reader.

@@ -21,6 +21,7 @@ jobs:
       - run: |
           bash -n ops/connect-preview-deploy.sh
           bash -n ops/connect-preview-update.sh
+          bash -n ops/connect-preview-invite.sh
           python3 -B -c 'import ast;ast.parse(open("ops/connect-preview-route.py").read())'
           python3 - <<'PY'
           from pathlib import Path
@@ -64,7 +65,7 @@ jobs:
       github.event.comment.author_association == 'OWNER' &&
       github.actor == 'tarek-saad-dev' &&
       github.event.comment.user.login == 'tarek-saad-dev' &&
-      (github.event.comment.body == 'drvo connect preview deploy' || github.event.comment.body == 'drvo connect preview update')
+      (github.event.comment.body == 'drvo connect preview deploy' || github.event.comment.body == 'drvo connect preview update' || startsWith(github.event.comment.body, 'drvo connect preview invite sha256:'))
     concurrency:
       group: drvo-production-admin
       cancel-in-progress: false
@@ -97,9 +98,14 @@ jobs:
           printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
           chmod 600 "$tmp/key" "$tmp/known_hosts"
           unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          invite_digest=''
           case "$OPERATION" in
             'drvo connect preview deploy') script=ops/connect-preview-deploy.sh ;;
             'drvo connect preview update') script=ops/connect-preview-update.sh ;;
+            'drvo connect preview invite sha256:'*)
+              [[ "$OPERATION" =~ ^drvo\ connect\ preview\ invite\ sha256:([a-f0-9]{64})$ ]]
+              invite_digest="${BASH_REMATCH[1]}"
+              script=ops/connect-preview-invite.sh ;;
             *) exit 1 ;;
           esac
           bash -n "$script"
@@ -108,7 +114,7 @@ jobs:
           timeout 300 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
              -o ConnectTimeout=10 -i "$tmp/key" \
-             "drvo-automation@$VPS_HOST" "admin set -- $REVIEWED_SHA; $remote"
+             "drvo-automation@$VPS_HOST" "admin set -- $REVIEWED_SHA $invite_digest; $remote"
           curl -fsS --max-time 15 https://agents.drvotech.com/_drvo-connect-preview/ | grep -q 'DRVO Connect'
           if [[ "$OPERATION" == 'drvo connect preview update' ]];then
             curl -fsS --max-time 15 'https://agents.drvotech.com/_drvo-connect-preview/?utm_source=chatgpt.com' | grep -q 'ربط حساباتك في مكان واحد'

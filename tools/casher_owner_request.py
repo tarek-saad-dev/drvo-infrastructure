@@ -6,21 +6,23 @@ from pathlib import Path
 REPO='tarek-saad-dev/drvo-infrastructure'
 OWNER='tarek-saad-dev'
 ISSUE=114
-FIELDS=('operation','approved_infra_sha','approval','approval_ref','candidate_sha','approved_manifest_digest','approved_registry_manifest_digest','accounting_manifest_digest','accounting_plan_digest','plan_approval_ref','registry_manifest_digest')
+FIELDS=('operation','approved_infra_sha','approval','approval_ref','candidate_sha','approved_manifest_digest','approved_registry_manifest_digest','accounting_manifest_digest','accounting_plan_digest','plan_approval_ref','registry_manifest_digest','prior_plan_infra_sha')
 PHRASES={
  'provision':'APPROVE CASHER METADATA PRINCIPAL',
  'reconcile':'APPROVE CASHER METADATA RECONCILIATION',
  'plan':'APPROVE CASHER READ ONLY PLAN',
  'prepare':'APPROVE CASHER RECOVERY PREPARE',
  'recovery':'APPROVE CASHER LAST132 BACKUP AND ISOLATED RESTORE',
+ 'diagnose':'APPROVE CASHER READ ONLY RECOVERY DIAGNOSTIC',
 }
-OPS={'metadata':('provision','reconcile','plan'),'recovery':('prepare','recovery')}
+OPS={'metadata':('provision','reconcile','plan'),'recovery':('prepare','recovery','diagnose')}
 PREFIX={
  ('metadata','provision'):'drvo casher metadata provision',
  ('metadata','reconcile'):'drvo casher metadata reconcile',
  ('metadata','plan'):'drvo casher metadata plan',
  ('recovery','prepare'):'drvo casher recovery prepare',
  ('recovery','recovery'):'drvo casher recovery backup',
+ ('recovery','diagnose'):'drvo casher recovery diagnose',
 }
 def deny():raise ValueError('CASHER_OPERATOR_REQUEST_REFUSED')
 def hexof(value,n):return isinstance(value,str) and re.fullmatch('[0-9a-f]{'+str(n)+'}',value) is not None
@@ -39,7 +41,7 @@ def parse(family,event,context,pin):
   op=next((o for o in OPS[family] if parts[0]==PREFIX[(family,o)]),None)
   if not op:deny()
   extra={'plan':('candidate_sha','approved_manifest_digest','approved_registry_manifest_digest'),
-         'recovery':('candidate_sha','accounting_manifest_digest','accounting_plan_digest','plan_approval_ref','registry_manifest_digest')}.get(op,())
+         'diagnose':('candidate_sha','accounting_manifest_digest','accounting_plan_digest','plan_approval_ref','registry_manifest_digest','prior_plan_infra_sha'),'recovery':('candidate_sha','accounting_manifest_digest','accounting_plan_digest','plan_approval_ref','registry_manifest_digest')}.get(op,())
   keys=('approval','approved_infra_sha','approval_ref')+extra
   if len(parts)!=1+len(keys):deny()
   result.update(zip(keys,parts[1:]));result['operation']=op
@@ -51,12 +53,13 @@ def parse(family,event,context,pin):
  op=result['operation']
  if op not in OPS[family] or result['approval']!=PHRASES[op] or result['approved_infra_sha']!=context['sha'] or not valid_ref(result['approval_ref']):deny()
  extra={'plan':('candidate_sha','approved_manifest_digest','approved_registry_manifest_digest'),
-        'recovery':('candidate_sha','accounting_manifest_digest','accounting_plan_digest','plan_approval_ref','registry_manifest_digest')}.get(op,())
+        'diagnose':('candidate_sha','accounting_manifest_digest','accounting_plan_digest','plan_approval_ref','registry_manifest_digest','prior_plan_infra_sha'),'recovery':('candidate_sha','accounting_manifest_digest','accounting_plan_digest','plan_approval_ref','registry_manifest_digest')}.get(op,())
  if any(result[k] for k in FIELDS if k not in ('operation','approved_infra_sha','approval','approval_ref',*extra)):deny()
  if op=='plan':
   if not hexof(result['candidate_sha'],40) or not hexof(result['approved_manifest_digest'],64) or not hexof(result['approved_registry_manifest_digest'],64):deny()
   if (result['candidate_sha'],result['approved_manifest_digest'],result['approved_registry_manifest_digest'])!=(pin.get('sourceSha'),pin.get('bundleManifestDigest'),pin.get('registryManifestDigest')):deny()
- elif op=='recovery':
+ elif op in ('recovery','diagnose'):
+  if op=='diagnose' and not hexof(result['prior_plan_infra_sha'],40):deny()
   if not hexof(result['candidate_sha'],40) or not hexof(result['accounting_manifest_digest'],64) or not hexof(result['accounting_plan_digest'],64) or not hexof(result['registry_manifest_digest'],64) or not valid_ref(result['plan_approval_ref']):deny()
   if (result['candidate_sha'],result['accounting_manifest_digest'],result['registry_manifest_digest'])!=(pin.get('sourceSha'),pin.get('bundleManifestDigest'),pin.get('registryManifestDigest')):deny()
  return result

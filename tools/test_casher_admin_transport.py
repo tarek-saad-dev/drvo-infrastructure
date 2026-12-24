@@ -26,7 +26,7 @@ else
 fi
 printf called > "$MARKER"
 """);ssh.chmod(0o755)
-   env=dict(os.environ,PATH=str(bin)+':/usr/bin:/bin',OPERATION=op,APPROVED_SHA=SHA,GITHUB_SHA=SHA,APPROVAL_REF='owner-test-ref',VPS_HOST='fixture.invalid',VPS_SSH_KEY='fixture-key',VPS_KNOWN_HOSTS='fixture-known-hosts',DBA_LOGIN='FixtureLoginOnly' if dbasecret else '',DBA_PASSWORD='FixturePasswordOnly' if dbasecret else '',MARKER=str(marker),EXPECT_OPERATION=op,EXPECT_DBA='yes' if dbasecret else 'no',CANDIDATE_SHA='',MANIFEST='',REGISTRY_MANIFEST='',ACCOUNTING_MANIFEST_DIGEST='',ACCOUNTING_PLAN_DIGEST='',PLAN_APPROVAL_REF='',REGISTRY_MANIFEST_DIGEST='')
+   env=dict(os.environ,PATH=str(bin)+':/usr/bin:/bin',OPERATION=op,APPROVED_SHA=SHA,GITHUB_SHA=SHA,APPROVAL_REF='owner-test-ref',VPS_HOST='fixture.invalid',VPS_SSH_KEY='fixture-key',VPS_KNOWN_HOSTS='fixture-known-hosts',DBA_LOGIN='FixtureLoginOnly' if dbasecret else '',DBA_PASSWORD='FixturePasswordOnly' if dbasecret else '',MARKER=str(marker),EXPECT_OPERATION=op,EXPECT_DBA='yes' if dbasecret else 'no',CANDIDATE_SHA='',MANIFEST='',REGISTRY_MANIFEST='',ACCOUNTING_MANIFEST_DIGEST='',ACCOUNTING_PLAN_DIGEST='',PLAN_APPROVAL_REF='',REGISTRY_MANIFEST_DIGEST='',PRIOR_PLAN_INFRA_SHA='')
    if op=='plan':env.update(CANDIDATE_SHA='b'*40,MANIFEST='c'*64,REGISTRY_MANIFEST='d'*64)
    if op=='prepare':env.update(APPROVAL='APPROVE CASHER RECOVERY PREPARE')
    if op=='recovery':env.update(APPROVAL='APPROVE CASHER LAST132 BACKUP AND ISOLATED RESTORE',CANDIDATE_SHA='b'*40,ACCOUNTING_MANIFEST_DIGEST='c'*64,ACCOUNTING_PLAN_DIGEST='e'*64,PLAN_APPROVAL_REF='owner-plan-test-ref',REGISTRY_MANIFEST_DIGEST='d'*64)

@@ -6,7 +6,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [prepare, recovery]
+        options: [prepare, recovery, diagnose]
         required: true
       approved_infra_sha:
         type: string
@@ -30,6 +30,9 @@ on:
         type: string
         required: false
       registry_manifest_digest:
+        type: string
+        required: false
+      prior_plan_infra_sha:
         type: string
         required: false
 permissions:
@@ -59,6 +62,7 @@ jobs:
       accounting_plan_digest: ${{ steps.request.outputs.accounting_plan_digest }}
       plan_approval_ref: ${{ steps.request.outputs.plan_approval_ref }}
       registry_manifest_digest: ${{ steps.request.outputs.registry_manifest_digest }}
+      prior_plan_infra_sha: ${{ steps.request.outputs.prior_plan_infra_sha }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -90,11 +94,12 @@ jobs:
           ACCOUNTING_PLAN_DIGEST: ${{ needs.authorize.outputs.accounting_plan_digest }}
           PLAN_APPROVAL_REF: ${{ needs.authorize.outputs.plan_approval_ref }}
           REGISTRY_MANIFEST_DIGEST: ${{ needs.authorize.outputs.registry_manifest_digest }}
+          PRIOR_PLAN_INFRA_SHA: ${{ needs.authorize.outputs.prior_plan_infra_sha }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-          DBA_LOGIN: ${{ needs.authorize.outputs.operation == 'recovery' && secrets.SQL_SERVER_USER || '' }}
-          DBA_PASSWORD: ${{ needs.authorize.outputs.operation == 'recovery' && secrets.SQL_SERVER_PASSWORD || '' }}
+          DBA_LOGIN: ${{ (needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose') && secrets.SQL_SERVER_USER || '' }}
+          DBA_PASSWORD: ${{ (needs.authorize.outputs.operation == 'recovery' || needs.authorize.outputs.operation == 'diagnose') && secrets.SQL_SERVER_PASSWORD || '' }}
         run: |
           set -Eeuo pipefail
           set +x
@@ -108,12 +113,17 @@ jobs:
               [[ -z "$DBA_LOGIN" && -z "$DBA_PASSWORD" && -z "$CANDIDATE_SHA$ACCOUNTING_MANIFEST_DIGEST$ACCOUNTING_PLAN_DIGEST$PLAN_APPROVAL_REF$REGISTRY_MANIFEST_DIGEST" ]]
               extra_args=''
               ;;
-            recovery)
-              [[ "$APPROVAL" == 'APPROVE CASHER LAST132 BACKUP AND ISOLATED RESTORE' ]]
+            recovery|diagnose)
+              if [[ "$OPERATION" == diagnose ]]; then
+                [[ "$APPROVAL" == 'APPROVE CASHER READ ONLY RECOVERY DIAGNOSTIC' && "$PRIOR_PLAN_INFRA_SHA" =~ ^[0-9a-f]{40}$ ]]
+              else
+                [[ "$APPROVAL" == 'APPROVE CASHER LAST132 BACKUP AND ISOLATED RESTORE' && -z "$PRIOR_PLAN_INFRA_SHA" ]]
+              fi
               [[ "$DBA_LOGIN" =~ ^[A-Za-z0-9_.-]{1,128}$ && -n "$DBA_PASSWORD" ]]
               [[ "$DBA_PASSWORD" != *$'\n'* && "$DBA_PASSWORD" != *$'\r'* ]]
               [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$ACCOUNTING_MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ && "$ACCOUNTING_PLAN_DIGEST" =~ ^[0-9a-f]{64}$ && "$PLAN_APPROVAL_REF" =~ ^[A-Za-z0-9_.:/-]{8,180}$ && "$REGISTRY_MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ ]]
               extra_args="$APPROVED_SHA $CANDIDATE_SHA $ACCOUNTING_MANIFEST_DIGEST $ACCOUNTING_PLAN_DIGEST $PLAN_APPROVAL_REF $REGISTRY_MANIFEST_DIGEST"
+              if [[ "$OPERATION" == diagnose ]]; then extra_args="$extra_args $PRIOR_PLAN_INFRA_SHA"; fi
               ;;
             *) exit 64 ;;
           esac

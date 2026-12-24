@@ -24,6 +24,7 @@ function createLiveConnectServer({
   stateRoot,
   routingDir,
   origin,
+  basePath = '',
   secure = true,
   masterKey,
   providerAuthorized = () => false,
@@ -58,6 +59,7 @@ function createLiveConnectServer({
     stateRoot,
     providerAuthorized,
     portalFactory,
+    basePath,
     maxConcurrent: maxConcurrentPairing,
     getVaultKey: tenantId => keyRing.forTenant(tenantId),
     performPair: opts => pairWorkspace({ ...opts, loadSdk })
@@ -98,6 +100,7 @@ function createLiveConnectServer({
   const server = createApp({
     db,
     origin,
+    basePath,
     secure,
     pairing,
     runtime,
@@ -146,6 +149,7 @@ if (require.main === module) {
   const stateRoot = process.env.CONNECT_STATE_ROOT;
   const routingDir = process.env.CONNECT_ROUTING_DIR;
   const origin = process.env.CONNECT_ORIGIN;
+  const basePath = process.env.CONNECT_BASE_PATH || '';
   const approvalFile = process.env.CONNECT_APPROVAL_FILE;
   const keyFile = process.env.CONNECT_MASTER_KEY_FILE || (process.env.CREDENTIALS_DIRECTORY ? path.join(process.env.CREDENTIALS_DIRECTORY, 'master-key') : '');
   const port = Number(process.env.CONNECT_PORT || '18443');
@@ -164,6 +168,7 @@ if (require.main === module) {
       stateRoot,
       routingDir,
       origin,
+      basePath,
       secure: true,
       masterKey,
       providerAuthorized

@@ -1,0 +1,121 @@
+name: DRVO Connect live deploy
+on:
+  pull_request:
+    paths:
+      - 'ops/connect-live-*'
+      - '.github/workflows/connect-live-deploy.yml'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Operation: deploy, invite, approve, or status'
+        required: true
+        default: 'deploy'
+        type: choice
+        options:
+          - deploy
+          - invite
+          - approve
+          - status
+      arg:
+        description: 'Argument (sha256 digest for invite, login username for approve)'
+        required: false
+        default: ''
+        type: string
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n ops/connect-live-deploy.sh
+          bash -n ops/connect-live-admin.sh
+          python3 -B -c 'import ast;ast.parse(open("ops/connect-live-route.py").read())'
+
+  run:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.actor == 'tarek-saad-dev'
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Execute DRVO Connect live operation on VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          REVIEWED_SHA: ${{ github.sha }}
+          ACTION: ${{ inputs.action }}
+          ARG: ${{ inputs.arg }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$REVIEWED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+
+          case "$ACTION" in
+            deploy)
+              bash -n ops/connect-live-deploy.sh
+              remote=$(cat ops/connect-live-deploy.sh)
+              timeout 360 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+                -o ConnectTimeout=10 -i "$tmp/key" \
+                "drvo-automation@$VPS_HOST" "admin set -- $REVIEWED_SHA; $remote"
+              curl -fsS --max-time 15 https://agents.drvotech.com/connect/ | grep -q 'DRVO Connect'
+              echo CONNECT_LIVE_EXTERNAL_HTTPS_VERIFIED
+              ;;
+            invite)
+              [[ "$ARG" =~ ^[a-f0-9]{64}$ ]]
+              bash -n ops/connect-live-admin.sh
+              remote=$(cat ops/connect-live-admin.sh)
+              timeout 120 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+                -o ConnectTimeout=10 -i "$tmp/key" \
+                "drvo-automation@$VPS_HOST" "admin set -- invite $ARG; $remote"
+              ;;
+            approve)
+              [[ "$ARG" =~ ^[a-z0-9][a-z0-9_.-]{2,39}$ ]]
+              bash -n ops/connect-live-admin.sh
+              remote=$(cat ops/connect-live-admin.sh)
+              timeout 120 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+                -o ConnectTimeout=10 -i "$tmp/key" \
+                "drvo-automation@$VPS_HOST" "admin set -- approve $ARG; $remote"
+              ;;
+            status)
+              bash -n ops/connect-live-admin.sh
+              remote=$(cat ops/connect-live-admin.sh)
+              timeout 120 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+                -o ConnectTimeout=10 -i "$tmp/key" \
+                "drvo-automation@$VPS_HOST" "admin set -- status; $remote"
+              ;;
+            *)
+              exit 1
+              ;;
+          esac

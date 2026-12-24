@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Disposable SQL Server Developer Edition fixture, GitHub-hosted runners only.
+# No production credentials, host mounts, network, VPS, or customer data.
+set -Eeuo pipefail
+umask 077
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || {
+  echo 'Requires an ephemeral GitHub-hosted runner.' >&2; exit 1;
+}
+[[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]]
+name="drvo-sqlserver-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+password="Fixture!Aa9$(openssl rand -hex 24)"
+reader_password="Fixture!Bb8$(openssl rand -hex 24)"
+created=false
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  if [[ "$created" == true ]]; then
+    local -a volumes=()
+    mapfile -t volumes < <(docker inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}' "$name" 2>/dev/null | sed '/^$/d')
+    docker rm -fv "$name" >/dev/null || rc=1
+    for volume in "${volumes[@]}"; do
+      if docker volume inspect "$volume" >/dev/null 2>&1; then
+        echo 'FIXTURE_VOLUME_CLEANUP=FAIL'; rc=1
+      fi
+    done
+    if docker container inspect "$name" >/dev/null 2>&1; then
+      echo 'FIXTURE_CLEANUP=FAIL'; rc=1
+    elif [[ "$rc" == 0 ]]; then
+      echo 'FIXTURE_CLEANUP=PASS'
+    else
+      echo 'FIXTURE_REMOVED_WITH_TEST_FAILURE'
+    fi
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+# Pin the exact image from the first run; use a supported LTS runner.
+docker run --detach --name "$name" --network none --memory 4g --cpus 2 \
+  -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_MEMORY_LIMIT_MB=2048 \
+  -e MSSQL_SA_PASSWORD="$password" mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff >/dev/null
+created=true
+client=''
+for candidate in /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd; do
+  if docker exec "$name" test -x "$candidate"; then client="$candidate"; break; fi
+done
+[[ -n "$client" ]]
+sql() {
+  local login="$1" secret="$2" database="$3"
+  { printf 'SET NOCOUNT ON;\nGO\n'; cat; printf '\nGO\n'; } |
+    docker exec -i -e SQLCMDPASSWORD="$secret" "$name" "$client" \
+      -S 127.0.0.1 -U "$login" -d "$database" -C -b -l 5 -t 60 -h -1 -W -r 1
+}
+admin() { sql sa "$password" "$1"; }
+reader() { sql drvo_stg_fixture_reader "$reader_password" drvo_stg_fixture; }
+# Cap the entire readiness phase; preserve diagnostic evidence on failure.
+ready=false
+deadline=$((SECONDS + 150))
+echo 'FIXTURE_READINESS_START'
+while (( SECONDS < deadline )); do
+  state="$(docker inspect --format '{{.State.Status}}' "$name")"
+  if [[ "$state" != running ]]; then
+    echo "FIXTURE_CONTAINER_STATE=$state"
+    break
+  fi
+  if [[ "$(timeout 8s docker exec -i -e SQLCMDPASSWORD="$password" "$name" "$client" -S 127.0.0.1 -U sa -d master -C -b -l 3 -t 3 -h -1 -W -Q 'SET NOCOUNT ON; SELECT 1;' 2>/dev/null || true)" == 1 ]]; then
+    ready=true
+    break
+  fi
+  sleep 2
+done
+if [[ "$ready" != true ]]; then
+  docker inspect --format 'FIXTURE_CONTAINER_STATE={{.State.Status}} OOM={{.State.OOMKilled}} EXIT={{.State.ExitCode}}' "$name"
+  # Logs contain only disposable fixture data. Report known startup indicators
+  # instead of dumping environment variables or complete log text.
+  docker logs "$name" 2>&1 | grep -Ei 'ready for client connections|Error: [0-9]+|failed to (start|initialize)|out of memory|permission denied|not supported|fatal error|unable to allocate' | tail -25 || true
+  echo 'FIXTURE_READINESS=FAIL'
+  exit 1
+fi
+echo 'FIXTURE_READINESS=PASS'
+[[ "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$name")" == none ]]
+[[ -z "$(docker port "$name")" ]]
+echo 'FIXTURE_ISOLATION=PASS'
+# This is a fresh network-none fixture, not production despite the target name.
+admin master <<SQL
+CREATE DATABASE last132;
+CREATE DATABASE unrelated_fixture;
+CREATE LOGIN drvo_casher_metadata_reader WITH PASSWORD='$reader_password', DEFAULT_DATABASE=last132, CHECK_POLICY=ON;
+SQL
+admin last132 <<'SQL'
+CREATE TABLE dbo.items(id int PRIMARY KEY, label nvarchar(20));
+INSERT dbo.items VALUES(1,N'fixture');
+CREATE USER drvo_casher_metadata_reader FOR LOGIN drvo_casher_metadata_reader;
+GRANT CONNECT TO drvo_casher_metadata_reader;
+GRANT VIEW DEFINITION TO drvo_casher_metadata_reader;
+SQL
+reader() { sql drvo_casher_metadata_reader "$reader_password" last132; }
+guard="$(dirname -- "${BASH_SOURCE[0]}")/casher_plan_metadata_guard.sql"
+[[ "$(reader < "$guard")" == CASHER_METADATA_READER_VERIFIED ]]
+for query in "SELECT * FROM dbo.items;" "UPDATE dbo.items SET label=N'wrong';" "INSERT dbo.items VALUES(2,N'bad');" "DELETE dbo.items;" "ALTER TABLE dbo.items ADD bad int;" "CREATE TABLE dbo.bad(id int);" "BACKUP DATABASE last132 TO DISK='/var/opt/mssql/data/bad.bak';" "USE unrelated_fixture;"; do
+ if reader <<< "$query" >/dev/null 2>&1; then echo 'DENIAL_FAILED';exit 1;fi
+done
+echo 'METADATA_EFFECTIVE_GRANT_AND_DENIAL=PASS'
+# Attribute-level grant must also fail closed; revoke in fixture only.
+admin last132 <<< 'GRANT SELECT ON OBJECT::dbo.items(label) TO drvo_casher_metadata_reader;'
+if reader < "$guard" >/dev/null 2>&1; then echo 'COLUMN_GRANT_NOT_REFUSED';exit 1;fi
+admin last132 <<< 'REVOKE SELECT ON OBJECT::dbo.items(label) FROM drvo_casher_metadata_reader;'
+[[ "$(reader < "$guard")" == CASHER_METADATA_READER_VERIFIED ]]
+echo 'EXTRA_GRANT_REFUSAL=PASS'
+# DBA recovery identity is deliberately separate from reader.
+admin master <<'SQL'
+BACKUP DATABASE last132 TO DISK='/var/opt/mssql/data/casher_plan_fixture.bak' WITH COPY_ONLY,CHECKSUM,INIT;
+RESTORE VERIFYONLY FROM DISK='/var/opt/mssql/data/casher_plan_fixture.bak' WITH CHECKSUM;
+RESTORE DATABASE casher_plan_fixture_recovered FROM DISK='/var/opt/mssql/data/casher_plan_fixture.bak'
+ WITH MOVE 'last132' TO '/var/opt/mssql/data/casher_plan_fixture_recovered.mdf',
+ MOVE 'last132_log' TO '/var/opt/mssql/data/casher_plan_fixture_recovered_log.ldf', CHECKSUM,RECOVERY;
+DBCC CHECKDB(N'casher_plan_fixture_recovered') WITH NO_INFOMSGS,ALL_ERRORMSGS;
+SQL
+[[ "$(admin casher_plan_fixture_recovered <<< "SELECT COUNT(*) FROM dbo.items WHERE id=1 AND label=N'fixture';")" == 1 ]]
+[[ "$(admin master <<< "SELECT COUNT(*) FROM msdb.dbo.backupset WHERE database_name=N'last132' AND is_copy_only=1 AND has_backup_checksums=1 AND is_damaged=0;")" == 1 ]]
+echo 'RECOVERY_CHECKSUM_ISOLATED_RESTORE_INTEGRITY=PASS'
+echo 'RECOVERY_RECEIPT_FIXTURE_ONLY'

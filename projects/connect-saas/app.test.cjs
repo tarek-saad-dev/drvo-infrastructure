@@ -53,3 +53,24 @@ test('configuration survives reopening private database',async t=>{
  assert.equal(fs.statSync(path.join(dir,'control.sqlite')).mode&0o777,0o600);
  db=store(dir);assert.deepEqual(db.view(a).senders,['201000000003']);db.close();
 });
+test('one-screen setup and local test report each allowed number without showing live connection',async t=>{
+ const db=fixture(t),id=await account(db,'pilot'),other=await account(db,'other');
+ db.numbers(other,'201000000008','201000000009');
+ const app=createApp({db,origin:'http://local.test'});
+ await new Promise(r=>app.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>app.close(r)));
+ const base='http://127.0.0.1:'+app.address().port;
+ const cookie='drvo_connect='+db.session(id);
+ async function get(){return (await fetch(base+'/',{headers:{cookie}})).text()}
+ const initial=await get(),csrf=initial.match(/name="csrf" value="([a-f0-9]{64})"/)[1];
+ assert.match(initial,/جهّز أرقام الربط/);assert.doesNotMatch(initial,/اختبار محاكى<\/button>/);
+ async function post(route,body){return fetch(base+route,{method:'POST',redirect:'manual',headers:{cookie,origin:'http://local.test','content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf,...body})})}
+ assert.equal((await post('/test',{})).status,400);
+ assert.equal((await post('/numbers',{bot:'201000000001',owner:'201000000002'})).status,303);
+ const setup=await get();assert.match(setup,/اختبار محاكى/);assert.match(setup,/غير متصل/);assert.doesNotMatch(setup,/201000000009/);
+ assert.equal((await post('/add',{number:'201000000003'})).status,303);
+ const result=await post('/test',{tenant_id:other});assert.equal(result.status,200);
+ const html=await result.text();assert.match(html,/نجح الاختبار المحاكى لـ 2 رقم/);
+ assert.match(html,/لم يُرسل أي شيء إلى تيليجرام أو واتساب/);assert.match(html,/غير متصل/);assert.doesNotMatch(html,/201000000009/);
+ const after=await get();assert.doesNotMatch(after,/نجح الاختبار المحاكى/);
+ assert.deepEqual(db.view(other).senders,[]);
+});

@@ -126,9 +126,23 @@ def production(approval):
  with out.open('x') as f:
   os.chmod(out,0o600);json.dump(receipt,f,sort_keys=True);f.flush();os.fsync(f.fileno())
  print(json.dumps(receipt,sort_keys=True))
+def prepare(approval):
+ if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted preparation approval reference required')
+ os.umask(0o077)
+ if not ROOT.exists() and not ROOT.is_symlink():ROOT.mkdir(mode=0o700)
+ protected(ROOT,0o700,True)
+ docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
+ capacity(docker_root,6*1024**3)
+ try:run(['docker','image','inspect',IMAGE])
+ except ValueError:run(['docker','pull',IMAGE],timeout=900)
+ # Docker accepts only the exact pinned registry image, no tag or external input.
+ if IMAGE not in json.loads(run(['docker','image','inspect','--format','{{json .RepoDigests}}',IMAGE])):fail('image digest unverified')
+ print(json.dumps(dict(status='PREPARED',image=IMAGE,approvalRef=approval)))
 if __name__=='__main__':
  try:
-  if len(sys.argv)!=2:fail('one approved recovery reference required')
-  production(sys.argv[1])
+  if len(sys.argv)!=3:fail('fixed operation and approved reference required')
+  if sys.argv[1]=='prepare':prepare(sys.argv[2])
+  elif sys.argv[1]=='recovery':production(sys.argv[2])
+  else:fail('unknown operation')
  except Exception:
   print('CASHER_RECOVERY_NOT_VERIFIED',file=sys.stderr);sys.exit(1)

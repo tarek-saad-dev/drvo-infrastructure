@@ -1,0 +1,33 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {store}=require('./app.cjs'),{createRegistry}=require('./relay.cjs');
+const now=()=>Math.floor(Date.now()/1000)+1;
+const wa=(phone,id='wa1')=>({key:{id,remoteJid:phone+'@s.whatsapp.net',fromMe:false},messageTimestamp:now(),message:{conversation:'hello'}});
+const tg=(peer,id,replyId,text)=>({isPrivate:true,message:{id,date:now(),senderId:peer,chatId:peer,replyTo:{replyToMsgId:replyId},message:text}});
+test('same provider message IDs cannot route across tenants; uncorrelated and unauthorized replies are ignored',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'connect-relay-'));const db=store(path.join(root,'db'));t.after(()=>{db.close();fs.rmSync(root,{recursive:true,force:true})});
+ const a=await db.register({invite:db.invite(),login:'alice',label:'A',password:'sample-long-password'}),b=await db.register({invite:db.invite(),login:'bobby',label:'B',password:'sample-long-password'});
+ db.numbers(a,'201000000001','201000000002');db.numbers(b,'201000000003','201000000004');
+ db.add(a,'201000000005');
+ const r=createRegistry({db,dir:path.join(root,'relay')});const sentA=[],sentB=[],reqA=[],reqB=[];
+ const A=r.register({tenantId:a,telegramAccountId:'10',telegramPeerId:'30',whatsappNumber:'201000000001',sendTelegram:async text=>{reqA.push(text);return {id:99}},sendWhatsApp:async (...m)=>sentA.push(m)});
+ const B=r.register({tenantId:b,telegramAccountId:'20',telegramPeerId:'30',whatsappNumber:'201000000003',sendTelegram:async text=>{reqB.push(text);return {id:99}},sendWhatsApp:async (...m)=>sentB.push(m)});
+ assert.equal(await A.fromWhatsApp(wa('201000000004')),'ignored');
+ assert.equal(await A.fromWhatsApp(wa('201000000005')),'sent');assert.equal(await B.fromWhatsApp(wa('201000000004')),'sent');
+ assert.equal(await A.fromWhatsApp(wa('201000000005')),'duplicate');
+ const tagA=reqA[0].match(/\[DRVO:[0-9a-f]+\]/)[0];
+ await B.fromTelegram(tg('30',100,null,tagA+' bad'));assert.deepEqual(sentB,[]);
+ await A.fromTelegram(tg('30',101,'99','A reply'));await B.fromTelegram(tg('30',101,'99','B reply'));
+ assert.deepEqual(sentA,[['201000000005@s.whatsapp.net','A reply']]);assert.deepEqual(sentB,[['201000000004@s.whatsapp.net','B reply']]);
+ db.remove(a,'201000000005');await A.fromTelegram(tg('30',102,'99','late'));assert.equal(sentA.length,1);
+ assert.equal(await A.fromTelegram(tg('31',103,'99','wrong peer')),'ignored');
+ await A.close();await B.close();assert.equal(await A.fromWhatsApp(wa('201000000002','new')),'ignored');
+});
+test('same Telegram account cannot be bound to two tenants',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'connect-relay-'));const db=store(path.join(root,'db'));t.after(()=>{db.close();fs.rmSync(root,{recursive:true,force:true})});
+ const a=await db.register({invite:db.invite(),login:'alice',label:'A',password:'sample-long-password'}),b=await db.register({invite:db.invite(),login:'bobby',label:'B',password:'sample-long-password'});
+ db.numbers(a,'201000000001','201000000002');db.numbers(b,'201000000003','201000000004');
+ const r=createRegistry({db,dir:path.join(root,'relay')});const adapter={telegramAccountId:'10',telegramPeerId:'30',sendTelegram:async()=>({id:99}),sendWhatsApp:async()=>{}};
+ const A=r.register({...adapter,tenantId:a,whatsappNumber:'201000000001'});assert.throws(()=>r.register({...adapter,tenantId:b,whatsappNumber:'201000000003'}),/account-already-connected/);await A.close();
+});

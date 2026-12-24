@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Fixed, reviewed release switch for the DRVO central control plane (agents.drvotech.com).
+# Runs as root through the existing drvo-automation admin gateway with no arguments and no stdin.
+# Scope: /opt/drvo and drvo-central.service only. No web-server configuration, no firewall,
+# no SSH policy, no database, no secret rotation and no other project. Rolls back automatically
+# and reports every gate it checked.
+set -Eeuo pipefail
+set +x
+umask 022
+cd /
+(( EUID == 0 && $# == 0 ))
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+root=/opt/drvo
+service=drvo-central.service
+env_file=/etc/drvo/central.env
+old=53b08a2c34af2948b7cb73a260d442f5a5309b29
+sha=c4e506ff9c559e918339b00b70ec7d3dd40eafad
+
+exec 9>/run/lock/drvo-central-release.lock
+flock -n 9 || { echo CENTRAL_RELEASE_LOCK_BUSY; exit 1; }
+
+df -Pk /opt | awk 'NR==2 {print "DISK_AVAILABLE_KIB_BEFORE="$4; if($4<524288) exit 1}'
+awk '/^MemAvailable:/ {print "MEM_AVAILABLE_KIB="$2; if($2<524288) exit 1}' /proc/meminfo
+command -v node >/dev/null
+command -v git >/dev/null
+node -e 'if(Number(process.versions.node.split(".")[0])<20)process.exit(1)'
+
+# Preconditions: exactly the reviewed starting release is running, clean, healthy.
+[[ -d "$root/.git" ]] || { echo CENTRAL_CHECKOUT_MISSING; exit 1; }
+[[ "$(git -C "$root" rev-parse HEAD)" == "$old" ]] || { echo CENTRAL_UNEXPECTED_CURRENT_SHA; exit 1; }
+[[ -z "$(git -C "$root" status --porcelain)" ]] || { echo CENTRAL_CHECKOUT_DIRTY; exit 1; }
+systemctl is-active --quiet "$service" || { echo CENTRAL_SERVICE_NOT_ACTIVE; exit 1; }
+[[ -f "$env_file" && "$(stat -c %a "$env_file")" == 600 ]] || { echo CENTRAL_ENV_PERMISSIONS_UNEXPECTED; exit 1; }
+echo CENTRAL_PRECONDITIONS=PASS
+
+# Fetch exactly the reviewed commit and stage a private copy of it before anything is switched.
+timeout 180s git -C "$root" fetch --quiet --no-tags origin "$sha" || { echo CENTRAL_FETCH_FAILED; exit 1; }
+[[ "$(git -C "$root" rev-parse FETCH_HEAD)" == "$sha" ]] || { echo CENTRAL_SHA_MISMATCH; exit 1; }
+stage=$(mktemp -d /tmp/drvo-central-release.XXXXXXXX)
+trap '[[ -n "${stage:-}" ]] && rm -rf -- "$stage"' EXIT
+git -C "$root" archive "$sha" | tar -x -C "$stage"
+node --check "$stage/central/server.mjs"
+node --check "$stage/central/instinct.mjs"
+( cd "$stage" && node --test tests/central/heartbeat.test.mjs tests/central/landing.test.mjs tests/central/task-actions.test.mjs tests/central/instinct.test.mjs )
+echo CENTRAL_CANDIDATE_TESTS=PASS
+
+token() { ( set +u; . "$env_file" >/dev/null 2>&1; printf '%s' "${DRVO_VIEW_TOKEN:-}" ); }
+health() {
+  local value code
+  value=$(token)
+  [[ ${#value} -ge 48 ]] || return 1
+  code=$(printf 'header = "Authorization: Bearer %s"\n' "$value" | curl -4fsS --config - --max-time 10 \
+    -o /dev/null -w '%{http_code}' http://127.0.0.1:47421/v1/device || true)
+  [[ "$code" == 200 ]]
+}
+ready() {
+  local attempt
+  for attempt in $(seq 1 20); do
+    if systemctl is-active --quiet "$service" && health; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+switch_to() {
+  git -C "$root" -c advice.detachedHead=false checkout --quiet --detach "$1" || return 1
+  [[ "$(git -C "$root" rev-parse HEAD)" == "$1" ]] || return 1
+  systemctl restart "$service" || return 1
+  ready
+}
+
+if ! switch_to "$sha"; then
+  echo CENTRAL_SWITCH_OR_HEALTH=FAIL
+  if switch_to "$old"; then echo CENTRAL_ROLLBACK_VERIFIED; else echo CENTRAL_ROLLBACK_UNHEALTHY; fi
+  exit 1
+fi
+echo "CENTRAL_RUNNING_SHA=$sha"
+
+# Acceptance from the server itself: the public page, the private boundary, the signed-in pages.
+body=$(curl -4fsS --max-time 10 http://127.0.0.1:47421/ || true)
+if grep -q 'كل شغل DRVO في شاشة واحدة' <<< "$body"; then echo CENTRAL_PUBLIC_FRONT_DOOR=PASS; else echo CENTRAL_PUBLIC_FRONT_DOOR=FAIL; exit 1; fi
+if grep -q 'ops\.cutsaloon\.com' <<< "$body"; then echo CENTRAL_PUBLIC_PRIVATE_DATA=FAIL; exit 1; else echo CENTRAL_PUBLIC_NO_PRIVATE_DATA=PASS; fi
+if grep -q 'شغل انستكنت' <<< "$body"; then echo CENTRAL_PUBLIC_LEAK=FAIL; exit 1; else echo CENTRAL_PUBLIC_NO_INSTINCT=PASS; fi
+code=$(curl -4sS -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:47421/v1/device || true)
+if [[ "$code" == 401 ]]; then echo CENTRAL_UNAUTHENTICATED_READ_DENIED=PASS; else echo CENTRAL_UNAUTHENTICATED_READ_DENIED=FAIL; exit 1; fi
+code=$(printf 'user = "workspace:%s"\n' "$(token)" | curl -4sS --config - -o /dev/null -w '%{http_code}' --max-time 10 \
+  'http://127.0.0.1:47421/?section=overview' || true)
+if [[ "$code" == 200 ]]; then echo CENTRAL_AUTHENTICATED_PAGE=PASS; else echo CENTRAL_AUTHENTICATED_PAGE=FAIL; exit 1; fi
+instinct=$(printf 'user = "workspace:%s"\n' "$(token)" | curl -4fsS --config - --max-time 10 \
+  'http://127.0.0.1:47421/?section=instinct' || true)
+if grep -q 'شغل انستكنت' <<< "$instinct"; then echo CENTRAL_INSTINCT_PAGE=PASS; else echo CENTRAL_INSTINCT_PAGE=FAIL; exit 1; fi
+if grep -q "$(printf 'bcd17967')" <<< "$instinct"; then echo CENTRAL_INSTINCT_TOKEN_LEAK=FAIL; exit 1; else echo CENTRAL_INSTINCT_NO_TOKEN=PASS; fi
+code=$(printf 'header = "content-type: application/json"\ndata = "{\\"generated_at\\":\\"2026-01-01T00:00:00Z\\"}"\n' | curl -4sS --config - \
+  -o /dev/null -w '%{http_code}' --max-time 10 -X POST http://127.0.0.1:47421/ || true)
+if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_PUSH_DENIED=PASS; else echo CENTRAL_INSTINCT_PUSH_DENIED=FAIL; exit 1; fi
+
+systemctl show "$service" -p MemoryCurrent -p TasksCurrent -p NRestarts
+df -Pk /opt | awk 'NR==2 {print "DISK_AVAILABLE_KIB_AFTER="$4}'
+echo "CENTRAL_RELEASE_COMPLETE=$sha"

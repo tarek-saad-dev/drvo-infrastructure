@@ -66,19 +66,25 @@ async function pairWorkspace({db,tenantId,stateRoot,approvedUse=false,providerAu
   try{whatsapp?.end(undefined)}catch{}try{await telegram?.disconnect()}catch{}await saving;vault?.close();
  }
 }
-function createPairingManager({db,stateRoot,providerAuthorized=()=>false,portalFactory,performPair=pairWorkspace,ttl=25*60*1000,maxConcurrent=3}){
+function createPairingManager({db,stateRoot,providerAuthorized=()=>false,portalFactory,performPair=pairWorkspace,getVaultKey=null,ttl=25*60*1000,maxConcurrent=3}){
  const entries=new Map(),paths=new Map();
  function cancel(tenantId){const e=entries.get(tenantId);if(!e)return;entries.delete(tenantId);paths.delete(e.path);clearTimeout(e.timer);e.abort.abort()}
  return {
   issue(tenantId){
    if(!providerAuthorized(tenantId)||!db.pilotState(tenantId)?.consented)throw Error('pairing-not-authorized');
+   if(entries.get(tenantId)?.finished)cancel(tenantId);
    if(entries.has(tenantId)||entries.size>=maxConcurrent)throw Error('pairing-busy');
    const secret=crypto.randomBytes(32).toString('hex'),p='/_pair_'+crypto.randomBytes(16).toString('hex')+'/',abort=new AbortController();
    const create=portalFactory||require('../instinct-bridge/setup/portal.cjs').createPortal;
-   const entry={path:p,abort,tenantId};
+   const entry={path:p,abort,tenantId,finished:false};
    const portal=create({tokenHash:crypto.createHash('sha256').update(secret).digest('hex'),basePath:p,ttl,begin:async(f,c)=>{
-    try{await performPair({db,tenantId,stateRoot,approvedUse:providerAuthorized(tenantId),providerAuthorized,config:f,controller:c,signal:abort.signal});if(!abort.signal.aborted)c.complete()}
-    catch{if(!abort.signal.aborted)c.fail('PAIRING_REVIEW_REQUIRED')}
+    let vaultKey;
+    try{
+     if(getVaultKey)vaultKey=getVaultKey(tenantId);
+     await performPair({db,tenantId,stateRoot,approvedUse:providerAuthorized(tenantId),providerAuthorized,config:f,controller:c,signal:abort.signal,...(vaultKey!==undefined?{vaultKey}:{})});
+     if(!abort.signal.aborted)c.complete();
+    }catch{if(!abort.signal.aborted)c.fail('PAIRING_REVIEW_REQUIRED')}
+    finally{vaultKey?.fill(0);entry.finished=true}
    }});
    entry.portal=portal;entry.timer=setTimeout(()=>cancel(tenantId),ttl);entry.timer.unref();entries.set(tenantId,entry);paths.set(p,entry);
    return p+'#'+secret;

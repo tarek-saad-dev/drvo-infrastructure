@@ -11,7 +11,7 @@ function createRegistry({db,dir,maxTenants=5,requireConsent=false}){
  fs.mkdirSync(dir,{recursive:true,mode:0o700});
  if(!fs.lstatSync(dir).isDirectory()||(fs.statSync(dir).mode&0o077))throw Error('private-dir-required');
  const live=new Map(), accounts=new Set();
- return {register({tenantId,telegramAccountId,telegramPeerId,whatsappNumber,sendTelegram,sendWhatsApp}){
+ return {register({tenantId,telegramAccountId,telegramPeerId,whatsappNumber,sendTelegram,sendWhatsApp,sendTelegramVoice=null,sendTelegramMedia=null,sendWhatsAppMedia=null}){
   if(!uuid(tenantId)||!numeric(telegramAccountId)||!numeric(telegramPeerId)||typeof sendTelegram!=='function'||typeof sendWhatsApp!=='function')throw Error('invalid-adapter');
   const t=db.view(tenantId),bot=phoneJid(whatsappNumber);
   if(t.bot!==whatsappNumber||!t.owner||live.has(tenantId)||live.size>=maxTenants)throw Error('tenant-not-ready');
@@ -27,13 +27,55 @@ function createRegistry({db,dir,maxTenants=5,requireConsent=false}){
   const routing=createRouting({allowlist:allowed,dir:tenantDir});
   const start=Math.floor(Date.now()/1000);
   const relay=createRelay({
-    async sendTelegram(text,m){if(!allowed.has(m.sender))throw Error('sender-removed');const tag=routing.begin(m.sender);const sent=await sendTelegram(requestCaption(tag,text));routing.remember(tag,sent?.id)},
-    async sendWhatsApp(text,m){const route=routing.resolve(m.replyId,text);if(!route||!route.text||!allowed.has(route.sender))return;await sendWhatsApp(route.sender,route.text);routing.remember(route.tag,m.id)}
+    async sendTelegram(text,m){
+     if(!allowed.has(m.sender))throw Error('sender-removed');
+     const tag=routing.begin(m.sender);
+     let sent;
+     if(m.kind==='voice'){
+      if(!sendTelegramVoice)return;
+      try{sent=await sendTelegramVoice(m.media,requestCaption(tag),m.sender,allowed)}
+      catch(e){if(allowed.has(m.sender)){const note=e?.message==='voice-too-large'?'الرسالة الصوتية أكبر من الحد المدعوم (16 ميجابايت أو 15 دقيقة).':'تعذر تأكيد إرسال الرسالة الصوتية. حاول تسجيل رسالة جديدة قصيرة.';await sendWhatsApp(m.sender,note).catch(()=>{})}throw e}
+     }else if(m.kind==='media'){
+      if(!sendTelegramMedia)return;
+      try{sent=await sendTelegramMedia(m.media,requestCaption(tag),m.sender,allowed)}
+      catch(e){if(allowed.has(m.sender)){const note=e?.message==='media-size-unsupported'?'الملف أكبر من الحد الحالي (32 ميجابايت).':'تعذر تأكيد إرسال المرفق. حاول إرساله مرة أخرى.';await sendWhatsApp(m.sender,note).catch(()=>{})}throw e}
+     }else{
+      sent=await sendTelegram(requestCaption(tag,text));
+     }
+     routing.remember(tag,sent?.id);
+    },
+    async sendWhatsApp(text,m){
+     const route=routing.resolve(m.replyId,m.kind==='media'?m.media?.message:text);
+     if(!route||!allowed.has(route.sender))return;
+     if(m.kind==='media'){
+      if(!sendWhatsAppMedia)return;
+      try{await sendWhatsAppMedia(m.media,route.sender,route.text,allowed)}
+      catch(e){if(allowed.has(route.sender)){const note=e?.message==='media-size-unsupported'?'تعذر نقل المرفق: أكبر من 32 ميجابايت أو حجمه غير معروف.':'تعذر تأكيد استلام المرفق من تيليجرام.';await sendWhatsApp(route.sender,note).catch(()=>{})}throw e}
+      routing.remember(route.tag,m.id);
+      return;
+     }
+     if(!route.text)return;
+     await sendWhatsApp(route.sender,route.text);
+     routing.remember(route.tag,m.id);
+    }
   });
   accounts.add(tg);accounts.add(wa);live.set(tenantId,true);
   return {
-   fromWhatsApp(message){if(!active)return Promise.resolve('ignored');const m=incoming(message,allowed,start);return track(relay.fromWhatsApp(m?.text&&!m.kind?m:null))},
-   fromTelegram(event){if(!active)return Promise.resolve('ignored');const m=tgText(event,telegramPeerId,start);return track(relay.fromTelegram(m?.text&&!m.kind?m:null))},
+   fromWhatsApp(message){
+    if(!active)return Promise.resolve('ignored');
+    const m=incoming(message,allowed,start);
+    if(!m)return Promise.resolve('ignored');
+    if(m.kind==='voice'&&!sendTelegramVoice)return Promise.resolve('ignored');
+    if(m.kind==='media'&&!sendTelegramMedia)return Promise.resolve('ignored');
+    return track(relay.fromWhatsApp(m));
+   },
+   fromTelegram(event){
+    if(!active)return Promise.resolve('ignored');
+    const m=tgText(event,telegramPeerId,start);
+    if(!m)return Promise.resolve('ignored');
+    if(m.kind==='media'&&!sendWhatsAppMedia)return Promise.resolve('ignored');
+    return track(relay.fromTelegram(m));
+   },
    // A closed adapter cannot accept new messages; retain the account lock until queued work settles.
    close(){if(closing)return closing;active=false;closing=Promise.allSettled([...inFlight]).then(()=>{accounts.delete(tg);accounts.delete(wa);live.delete(tenantId)});return closing}
   }

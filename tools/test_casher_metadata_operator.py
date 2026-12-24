@@ -1,4 +1,4 @@
-import tempfile,unittest,os,stat
+import tempfile,unittest,os,stat,subprocess
 from pathlib import Path
 from unittest.mock import patch
 import casher_metadata_provision_operator as p
@@ -21,6 +21,20 @@ class Contract(unittest.TestCase):
     self.assertFalse(pending.exists());self.assertTrue(active.exists())
     pending.write_text('unrelated');pending.chmod(0o600)
     with self.assertRaises(ValueError):p.promote()
+ def test_workflow_only_fixed_main_owner_and_no_candidate_execution(self):
+  root=Path(__file__).parent.parent; text=(root/'.github/workflows/casher-metadata-operator.yml').read_text()
+  for required in ["github.ref == 'refs/heads/main'","github.actor == 'tarek-saad-dev'","github.triggering_actor == 'tarek-saad-dev'","inputs.operation == 'provision' && secrets.SQL_SERVER_USER","inputs.operation == 'provision' && secrets.SQL_SERVER_PASSWORD","StrictHostKeyChecking=yes",'dac0c9d5195bc7d57ef2a5caee8609aac74932e1','git -C "$temp" fetch --no-tags --depth=1 https://github.com/tarek-saad-dev/casher.git "$CANDIDATE_SHA"']:
+   self.assertIn(required,text)
+  for forbidden in ['pull_request:','pull_request_target:','issue_comment:','  push:','npm install','git checkout']:
+   self.assertNotIn(forbidden,text)
+  for section in text.split('        run: |\n')[1:]:
+   lines=[]
+   for line in section.splitlines():
+    if line and not line.startswith(' '*10):break
+    lines.append(line[10:])
+   subprocess.run(['bash','-n'],input='\n'.join(lines)+'\n',text=True,check=True)
+  source=(root/'tools/casher_metadata_provision_operator.py').read_text().replace('GUARD_SQL=None','GUARD_SQL='+repr((root/'tools/casher_plan_metadata_guard.sql').read_text())).replace('STATE_SQL=None','STATE_SQL='+repr((root/'tools/casher_plan_metadata_state.sql').read_text()))
+  compile(source,'fixture_metadata_operator','exec')
  def test_generated_provision_sql_fixed_principal(self):
   sql=p.provisioning_sql('Casher!Aa9'+'a'*48)
   self.assertIn('GRANT VIEW DEFINITION TO [drvo_casher_metadata_reader]',sql)

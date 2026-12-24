@@ -60,6 +60,9 @@ def provision(admin_login,admin_password):
  password='Casher!Aa9'+secrets.token_hex(24)
  with PENDING.open('x') as f:
   os.chmod(PENDING,0o600);f.write(password+'\n');f.flush();os.fsync(f.fileno())
+ fd=os.open(ROOT,os.O_RDONLY|os.O_DIRECTORY)
+ try:os.fsync(fd)
+ finally:os.close(fd)
  if query(admin_login,admin_password,'master',provisioning_sql(password))!='CASHER_METADATA_PROVISIONED':fail('provisioning not verified')
  promote()
 def plan_digest(state,source,manifest):

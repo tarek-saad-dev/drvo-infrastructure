@@ -89,6 +89,7 @@ admin last132 <<'SQL'
 CREATE TABLE dbo.items(id int PRIMARY KEY, label nvarchar(20));
 INSERT dbo.items VALUES(1,N'fixture');
 CREATE TABLE dbo.TblEmpLedgerEntry (ID int PRIMARY KEY, EmpID int, BranchID int, EntryDate date, EntryDirection nvarchar(20), EntryReason nvarchar(20) NOT NULL, Amount decimal(12,2), PayrollMonth nvarchar(7), RefType nvarchar(20), RefID int, CashMoveID int, AttendanceID int, Notes nvarchar(100), IsVoided bit NOT NULL, CreatedByUserID int, CreatedAt datetime2, CONSTRAINT CK_TblEmpLedgerEntry_EntryReason CHECK(EntryReason IN(N'advance',N'payout')));
+SET QUOTED_IDENTIFIER ON;SET ANSI_NULLS ON;SET ANSI_PADDING ON;SET ANSI_WARNINGS ON;SET CONCAT_NULL_YIELDS_NULL ON;SET ARITHABORT ON;SET NUMERIC_ROUNDABORT OFF;
 CREATE UNIQUE INDEX UX_TblEmpLedgerEntry_ActiveRefReason ON dbo.TblEmpLedgerEntry(RefType,RefID,EntryReason) WHERE IsVoided=0 AND RefType IS NOT NULL AND RefID IS NOT NULL;
 SQL
 provision_sql="$(PYTHONPATH="$(dirname -- "${BASH_SOURCE[0]}")" CASher_fixture_reader_password="$reader_password" python3 -B -c 'import os; from casher_metadata_provision_operator import provisioning_sql; print(provisioning_sql(os.environ["CASher_fixture_reader_password"]))')"

@@ -85,10 +85,11 @@ RELEASE=$sha bash "$root/releases/$sha/smoke.sh"
 ln -sfn "$root/releases/$sha" "$root/current"
 echo "NEW_INSTINCT_RUNNING_SHA=$(docker exec new-instinct-agent-1 printenv INSTINCT_RELEASE)"
 
-# Keep this release and the one before it.
+# Keep only this release, at the owner's request to save disk. While a deploy runs, the one it replaces
+# is the rollback; it goes once the new one has passed. Older ones are rebuilt from their commit.
 for d in "$root"/releases/*/; do
   old=$(basename "$d")
-  [[ "$old" =~ ^[0-9a-f]{40}$ && "$old" != "$sha" && "$old" != "$previous" ]] || continue
+  [[ "$old" =~ ^[0-9a-f]{40}$ && "$old" != "$sha" ]] || continue
   rm -rf -- "${root:?}/releases/$old"
   docker image rm "new-instinct-agent:$old" "new-instinct-desktop:$old" "new-instinct-phone:$old" >/dev/null 2>&1 || true
 done

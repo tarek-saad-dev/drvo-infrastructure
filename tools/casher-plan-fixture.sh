@@ -208,6 +208,9 @@ docker cp "$name:$backup" "$tmp/fixture.bak"
 docker stop "$name" >/dev/null
 rc=0
 python3 -B "$(dirname -- "${BASH_SOURCE[0]}")/casher_recovery_fixture.py" "$tmp/fixture.bak" "$major" "$source_version" || rc=$?
+if [[ "$rc" == 0 ]]; then
+  python3 -B "$(dirname -- "${BASH_SOURCE[0]}")/casher_external_restore_fixture.py" fixture "$tmp/fixture.bak" || rc=$?
+fi
 rm -rf -- "$tmp"
 [[ "$rc" == 0 ]]
 echo 'PORTABLE_RECOVERY_SECOND_ISOLATED_INSTANCE=PASS'

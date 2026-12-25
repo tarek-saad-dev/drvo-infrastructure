@@ -59,7 +59,7 @@ class TestRelease(unittest.TestCase):
   with self.assertRaises(ValueError):r.validate_pin({},'b'*40,1234)
  def test_reviewed_release_proof_requires_real_matching_metadata(self):
   h='c'*40;release='b'*40;qa='d'*40;tree='e'*40
-  pin=dict(releaseSha=release,hardeningPr=824,hardeningHead=h,qaHead=qa,qaRun=1234,qaWorkflow='.github/workflows/qa.yml',qaJob='signed',qaFiles=['qa.sh'])
+  pin=dict(releaseSha=release,hardeningPr=824,hardeningHead=h,hardeningMergeSha=release,qaHead=qa,qaRun=1234,qaWorkflow='.github/workflows/qa.yml',qaJob='signed',qaFiles=['qa.sh'])
   self.assertEqual(r.validate_pin(pin,release,1234),pin)
   responses={
     '/git/ref/heads/main':{'object':{'sha':release}},

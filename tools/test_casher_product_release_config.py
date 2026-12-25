@@ -1,4 +1,4 @@
-import os, pathlib, tempfile, unittest
+import os, pathlib, tempfile, unittest, sys, subprocess
 from unittest.mock import patch
 import casher_product_release_config as r
 import casher_product_scope_preflight as p
@@ -122,7 +122,26 @@ class TestRelease(unittest.TestCase):
     with patch.object(r,'as_app',return_value=(old+'\n').encode()),self.assertRaises(ValueError):r.runtime_ready(release,'verify',old)
     (app/'.next/BUILD_ID').unlink()
     with self.assertRaises(ValueError):r.runtime_ready(release,'verify',old)
+ def test_transport_timeout_before_marker_is_only_retryable_failure(self):
+  fake=[sys.executable,'-c',"import sys;sys.stderr.write('ssh: connect to host private.invalid port 22: Connection timed out\\n');sys.exit(255)"]
+  with self.assertRaises(r.PreflightConnectTimeout):r.transport(fake)
+  bad=[sys.executable,'-c',"import sys;sys.stderr.write('Permission denied\\n');sys.exit(255)"]
+  with self.assertRaises(ValueError) as e:r.transport(bad)
+  self.assertNotIsInstance(e.exception,r.PreflightConnectTimeout)
+  # Remote marker, then ACK, then failure: never retry even if stderr claims timeout.
+  after=[sys.executable,'-c',"import sys;print('CASHER_PRODUCT_CONFIG_REMOTE_READY_NO_MUTATION',flush=True);assert sys.stdin.readline()=='CASHER_PRODUCT_CONFIG_ACK_FIXED_OPERATION\\n';sys.stderr.write('ssh: connect to host private.invalid port 22: Connection timed out\\n');sys.exit(255)"]
+  out=r.transport(after);self.assertEqual(out.returncode,255)
+  with patch.object(r,'transport',return_value=out) as p:r.run_session(after);self.assertEqual(p.call_count,1)
+  with patch.object(r,'transport',side_effect=[r.PreflightConnectTimeout(),out]) as p:r.run_session(fake);self.assertEqual(p.call_count,2)
+  with patch.object(r,'transport',side_effect=r.PreflightConnectTimeout()) as p:
+   with self.assertRaises(r.PreflightConnectTimeout):r.run_session(fake)
+   self.assertEqual(p.call_count,2)
+ def test_same_session_handshake_ack_and_fixed_output(self):
+  peer=[sys.executable,'-c',"import sys;print('CASHER_PRODUCT_CONFIG_REMOTE_READY_NO_MUTATION',flush=True);assert sys.stdin.readline()=='CASHER_PRODUCT_CONFIG_ACK_FIXED_OPERATION\\n';print('private forbidden line');print('CASHER_PRODUCT_CONFIG_STAGE=VPS-RUNTIME_CHECKOUT_VERIFIED');print('{}')"]
+  out=r.transport(peer);self.assertEqual(out.returncode,0)
+  self.assertEqual(out.stdout,'CASHER_PRODUCT_CONFIG_STAGE=VPS-RUNTIME_CHECKOUT_VERIFIED\n{}')
 if __name__=='__main__': unittest.main()
+
 
 
 

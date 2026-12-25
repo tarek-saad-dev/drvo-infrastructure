@@ -1,4 +1,5 @@
 import os, pathlib, tempfile, unittest
+from unittest.mock import patch
 import casher_product_release_config as r
 import casher_product_scope_preflight as p
 class TestRelease(unittest.TestCase):
@@ -56,4 +57,24 @@ class TestRelease(unittest.TestCase):
   with self.assertRaises(ValueError):r.request(e|{'comment':e['comment']|{'body':cmd+' extra'}},c)
  def test_release_pins_fail_closed(self):
   with self.assertRaises(ValueError):r.validate_pin({},'b'*40,1234)
+ def test_reviewed_release_proof_requires_real_matching_metadata(self):
+  h='c'*40;release='b'*40;qa='d'*40;tree='e'*40
+  pin=dict(releaseSha=release,hardeningPr=824,hardeningHead=h,qaHead=qa,qaRun=1234,qaWorkflow='.github/workflows/qa.yml',qaJob='signed',qaFiles=['qa.sh'])
+  self.assertEqual(r.validate_pin(pin,release,1234),pin)
+  responses={
+    '/git/ref/heads/main':{'object':{'sha':release}},
+    '/pulls/824':{'merged':True,'merge_commit_sha':release,'head':{'sha':h,'repo':{'full_name':r.CASHER}},'base':{'ref':'main'}},
+    '/actions/runs/1234':{'id':1234,'head_repository':{'full_name':r.CASHER},'head_sha':qa,'path':pin['qaWorkflow'],'status':'completed','conclusion':'success','event':'push','run_attempt':1},
+    '/actions/runs/1234/jobs?per_page=100':{'jobs':[{'name':'signed','conclusion':'success'}]},
+    '/compare/'+h+'...'+qa:{'status':'ahead','behind_by':0,'files':[{'filename':'qa.sh'}]},
+    '/git/commits/'+h:{'tree':{'sha':tree}},'/git/commits/'+release:{'tree':{'sha':tree}},
+    '/actions/workflows/deploy-vps.yml/runs?branch=main&per_page=30':{'workflow_runs':[{'head_branch':'main','head_sha':release,'status':'completed','conclusion':'success','path':'.github/workflows/deploy-vps.yml'}]}}
+  def query(path,token=None):return responses[path]
+  with patch.object(r,'api',side_effect=query):
+   r.verify_release(pin,'fixture-token')
+   for path,bad in [('/git/ref/heads/main',{'object':{'sha':'f'*40}}),('/git/commits/'+release,{'tree':{'sha':'f'*40}}),('/actions/runs/1234',responses['/actions/runs/1234']|{'conclusion':'failure'}),('/compare/'+h+'...'+qa,{'status':'ahead','behind_by':0,'files':[{'filename':'src/production.ts'}]}),('/actions/workflows/deploy-vps.yml/runs?branch=main&per_page=30',{'workflow_runs':[{'head_branch':'main','head_sha':release,'status':'in_progress'}]})]:
+    old=responses[path];responses[path]=bad
+    with self.subTest(path=path),self.assertRaises(ValueError):r.verify_release(pin,'fixture-token')
+    responses[path]=old
 if __name__=='__main__': unittest.main()
+

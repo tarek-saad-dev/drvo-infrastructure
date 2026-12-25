@@ -29,9 +29,17 @@ echo "CPU_VIRT_FLAGS=$(grep -cE 'vmx|svm' /proc/cpuinfo || true)"
 echo "BINDER_CONFIG=$(grep -E '^CONFIG_ANDROID_BINDER(FS|_IPC)=' "/boot/config-$(uname -r)" 2>/dev/null | tr '\n' ' ' || true)"
 if modinfo binder_linux >/dev/null 2>&1; then echo BINDER_MODULE=available; else echo BINDER_MODULE=missing; fi
 if grep -qw binder /proc/filesystems; then echo BINDERFS=loaded; else echo BINDERFS=not_loaded; fi
-# Where the disk went: folder totals only, no file names.
-timeout 80 nice -n 19 ionice -c3 du -xk --max-depth=3 / 2>/dev/null | awk '$1 > 716800 {printf "SIZE_MIB=%d %s\n", $1/1024, $2}' | sort -t= -k2 -rn | head -45 || true
+# Where the disk went: folder totals only, no file names. Each root has its own time limit.
+df -Pk / | awk 'NR==2 {print "DISK_TOTAL_MIB=" int($2/1024)}'
+for d in /var/opt /var/lib /var/log /var/www /var/backups /var/tmp /var/cache /home /srv /tmp /opt /root /usr /snap; do
+  [[ -d $d ]] || continue
+  timeout 35 ionice -c3 du -xk --max-depth=2 "$d" 2>/dev/null | awk '$1 > 512000 {printf "SIZE_MIB=%d %s\n", $1/1024, $2}' | sort -t= -k2 -rn | head -12 || true
+done
 docker system df 2>/dev/null | awk 'NR>1 {print "DOCKER " $0}' || true
+docker images --format 'IMAGE {{.Repository}} {{.Size}} {{.CreatedSince}}' 2>/dev/null | sort -u | cut -c1-140 || true
 # Folders holding large files written in the last 24 hours.
-timeout 60 nice -n 19 find / -xdev -type f -size +100M -mmin -1440 -printf '%s %TH:%TM %h\n' 2>/dev/null | awk '{n=split($3,p,"/"); d=""; for(i=2;i<=n&&i<=6;i++) d=d "/" p[i]; printf "RECENT_MIB=%d at=%s %s\n", $1/1048576, $2, d}' | sort -t= -k2 -rn | head -30 || true
+for d in /var/opt /var/lib/docker /var/lib /var/backups /var/tmp /tmp /home /srv /root; do
+  [[ -d $d ]] || continue
+  timeout 20 ionice -c3 find "$d" -xdev -type f -size +100M -mmin -1440 -printf '%s %TH:%TM %h\n' 2>/dev/null | awk '{n=split($3,p,"/"); d=""; for(i=2;i<=n&&i<=6;i++) d=d "/" p[i]; printf "RECENT_MIB=%d at=%s %s\n", $1/1048576, $2, d}' | sort -t= -k2 -rn | head -12 || true
+done
 echo NEW_INSTINCT_PREFLIGHT_COMPLETE

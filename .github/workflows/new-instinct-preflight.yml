@@ -29,7 +29,7 @@ jobs:
       group: drvo-production-admin
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 14
     permissions:
       contents: read
     steps:
@@ -55,7 +55,7 @@ jobs:
           printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
           unset VPS_SSH_KEY VPS_KNOWN_HOSTS
           remote=$(cat ops/new-instinct-preflight.sh)
-          timeout 300 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+          timeout 750 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
             -o ConnectTimeout=20 -i "$tmp/key" \
             "drvo-automation@$VPS_HOST" "admin $remote"

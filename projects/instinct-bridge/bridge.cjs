@@ -10,6 +10,7 @@ const {forwardVoice}=require('./voice.cjs');
 const {createMessenger,isIdentity}=require('./messenger.cjs');
 const {messengerPrompt,messengerMediaPrompt,forwardMessengerMedia}=require('./messenger-intake.cjs');
 const {forwardWhatsAppMedia,forwardTelegramMedia}=require('./media.cjs');
+const {createTurnApi}=require('./turn-api.cjs');
 const setup = process.argv.includes('--setup');
 process.umask(0o077);
 const error = (code) => console.error('[bridge]', code); // no credentials, IDs or message payloads
@@ -68,15 +69,27 @@ async function main() {
   const routeAllowlist={has:id=>allowlist.has(id)||messenger.allowed(id)};
   const routing=createRouting({allowlist:routeAllowlist,dir});
   let socket, ready=false, started=0, stopping=false;
-  let adminServer;
+  let adminServer, turnApi;
   const adminKey=path.join(__dirname,'admin-key.sha256');
   if(!setup&&fs.existsSync(adminKey)){
     adminServer=createAdmin({allowlist,owner,tokenHash:fs.readFileSync(adminKey,'utf8').trim(),status:()=>ready,messenger,enqueue:m=>relay.fromWhatsApp(m)});
     adminServer.on('error',()=>{error('admin-listener-failed');void stop(1)});
     adminServer.listen(18440,'127.0.0.1',()=>console.log('[bridge] admin ready'));
   }
+  const turnApiToken=(process.env.INSTINCT_TURN_API_TOKEN||'').trim();
+  if(!setup&&turnApiToken){
+    const turnPort=Number(process.env.INSTINCT_TURN_API_PORT)||18441;
+    turnApi=createTurnApi({
+      token:turnApiToken,
+      isReady:()=>ready,
+      sendTelegram:caption=>telegram.sendMessage(peer,{message:caption,parseMode:undefined})
+    });
+    turnApi.server.on('error',()=>{error('turn-api-listener-failed');void stop(1)});
+    turnApi.server.listen(turnPort,'127.0.0.1',()=>console.log('[bridge] turn-api ready on 127.0.0.1:'+turnPort));
+  }
   async function stop(status=0) {
     if(stopping)return;stopping=true;ready=false;
+    try{turnApi?.rejectAll();turnApi?.server?.close();}catch{}
     try{adminServer?.close();}catch{}
     try{socket?.end(undefined);}catch{}
     try{await telegram.disconnect();}catch{}
@@ -160,7 +173,11 @@ async function main() {
     onError:error
   });
   telegram.addEventHandler(event=>{
-    if(ready&&!setup)void relay.fromTelegram(tgText(event,botId,started));
+    if(!ready||setup)return;
+    const msg=tgText(event,botId,started);
+    if(!msg)return;
+    if(turnApi&&turnApi.handleTelegramMessage(msg))return;
+    void relay.fromTelegram(msg);
   },new NewMessage({incoming:true}));
   async function connectWA() {
     const {state,saveCreds}=await useMultiFileAuthState(authDir);

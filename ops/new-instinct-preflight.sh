@@ -35,6 +35,11 @@ for d in /var/opt /var/lib /var/log /var/www /var/backups /var/tmp /var/cache /h
   [[ -d $d ]] || continue
   timeout 35 ionice -c3 du -xk --max-depth=2 "$d" 2>/dev/null | awk '$1 > 512000 {printf "SIZE_MIB=%d %s\n", $1/1024, $2}' | sort -t= -k2 -rn | head -12 || true
 done
+for d in /var/lib/*/; do
+  timeout 60 ionice -c3 du -xsk "$d" 2>/dev/null | awk '$1 > 512000 {printf "SIZE_MIB=%d %s\n", $1/1024, $2}' || echo "SIZE_TIMEOUT $d"
+done
+# SQL Server files by kind and size, without database names.
+find /var/opt/mssql/data -xdev -type f -size +100M -printf '%s %f %TY-%Tm-%Td %TH:%TM\n' 2>/dev/null | awk '{n=split($2,p,"."); printf "MSSQL_MIB=%d kind=%s written=%s %s\n", $1/1048576, p[n], $3, substr($4,1,5)}' | sort -t= -k2 -rn | head -14 || true
 docker system df 2>/dev/null | awk 'NR>1 {print "DOCKER " $0}' || true
 docker images --format 'IMAGE {{.Repository}} {{.Size}} {{.CreatedSince}}' 2>/dev/null | sort -u | cut -c1-140 || true
 # Folders holding large files written in the last 24 hours.

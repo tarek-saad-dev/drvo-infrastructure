@@ -20,8 +20,8 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 root=/opt/drvo
 service=drvo-central.service
 env_file=/etc/drvo/central.env
-old=76d26b13fdfc6395c5f2c4910338887ba8437367
-sha=b8956526a51946f277ff578ebe7dd1770c54c596
+old=b8956526a51946f277ff578ebe7dd1770c54c596
+sha=abb0f5d7137c4a21a2a801ea139c317032d4c5a4
 
 exec 9>/run/lock/drvo-central-release.lock
 flock -n 9 || { echo CENTRAL_RELEASE_LOCK_BUSY; exit 1; }
@@ -132,6 +132,12 @@ if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_WORKSPACE_KEY_REFUSED=PASS; 
 # per-card ages are gone with the titles, on purpose.
 if grep -q '<article class="row' <<< "$instinct"; then echo CENTRAL_INSTINCT_TASK_ROWS=FAIL; exit 1; else echo CENTRAL_INSTINCT_NO_TASK_ROWS=PASS; fi
 if grep -q 'instinct=closed' <<< "$instinct"; then echo CENTRAL_INSTINCT_CLOSE_FORM_PRESENT=FAIL; exit 1; else echo CENTRAL_INSTINCT_NO_CLOSE_FORM=PASS; fi
+# The private detail view: the same page renders task titles and the two copy sentences only for
+# a request that carries the private view key. The open page must not carry either, and the
+# header it is served with must not even allow the script that view uses.
+if grep -q 'data-copy=' <<< "$instinct"; then echo CENTRAL_INSTINCT_COPY_SENTENCES=FAIL; exit 1; else echo CENTRAL_INSTINCT_NO_COPY_SENTENCES=PASS; fi
+if curl -4sS -D - -o /dev/null --max-time 10 'http://127.0.0.1:47421/?section=instinct' | grep -qi 'script-src'; then echo CENTRAL_INSTINCT_PUBLIC_SCRIPT_POLICY=FAIL; exit 1; else echo CENTRAL_INSTINCT_PUBLIC_NO_SCRIPT=PASS; fi
+if curl -4fsS --max-time 10 'http://127.0.0.1:47421/?section=instinct&k=wrong-key-wrong-key-wrong-key-wrong-key' | grep -q 'data-copy='; then echo CENTRAL_INSTINCT_WRONG_KEY_LEAK=FAIL; exit 1; else echo CENTRAL_INSTINCT_WRONG_KEY_REFUSED=PASS; fi
 code=$(status '/?instinct=actions')
 if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_ACTIONS_DENIED=PASS; else echo CENTRAL_INSTINCT_ACTIONS_DENIED=FAIL; exit 1; fi
 code=$(curl -4sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST \

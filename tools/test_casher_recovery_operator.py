@@ -125,6 +125,18 @@ class RecoveryContract(unittest.TestCase):
   source=inspect.getsource(r.startup_probe)
   self.assertNotIn('backup.stat',source);self.assertNotIn('docker cp',source);self.assertNotIn('restore_sql',source);self.assertNotIn('fixed_backup_sql',source)
   self.assertIn('create_engine',source);self.assertIn('wait_engine',source)
+ def test_deep_startup_known_tokens_and_strict_fs_parse(self):
+  raw="Error: 17113, Severity: 16, State: 1; Operating system error 13; /var/opt/mssql/data/master.mdf Permission denied; /sys/fs/cgroup permission denied; dmesg Operation not permitted; arbitrary private text"
+  markers=r.classify_startup(raw)
+  self.assertIn('SQL_DATA_DIRECTORY_ACCESS',markers)
+  self.assertIn('CGROUP_MOUNT_ACCESS',markers)
+  self.assertIn('CRASH_DUMP_SECONDARY_ACCESS',markers)
+  self.assertEqual(r.startup_error_numbers(raw),[17113])
+  self.assertEqual(r.startup_os_error_numbers(raw),[13])
+  raw_fs='UID_GID=10001:0\nSQL_ROOT=10001:0:770:YES\nSQL_DATA=MISSING\nSQL_LOG=MISSING\nSQL_SECRETS=MISSING\nTMP=0:0:1777:YES\nCGROUP=0:0:755:NO\nSeccomp=2\nNoNewPrivs=0'
+  self.assertEqual(r.parse_fs_probe(raw_fs)['SQL_ROOT'],'10001:0:770:YES')
+  with self.assertRaises(ValueError):r.parse_fs_probe(raw_fs+'\nraw=/private')
+  with self.assertRaises(ValueError):r.parse_fs_probe(raw_fs.replace('10001:0:770:YES','private'))
  def test_digest(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'test';p.write_bytes(b'abc');self.assertEqual(r.digest(p),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')

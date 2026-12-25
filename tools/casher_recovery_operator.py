@@ -77,10 +77,23 @@ STARTUP_MARKERS={
  'NETWORK_INITIALIZATION':r'tdssniclient initialization failed|error: 17182',
  'RUNTIME_OR_CGROUP':r'cgroup.*(error|fail|unsupported|not permitted)|seccomp.*(error|fail)|operation not permitted|failed to create.*thread|resource temporarily unavailable',
  'FATAL_ENGINE_ERROR':r'fatal error|cannot continue running|segmentation fault|sigsegv',
+ 'SQL_DATA_DIRECTORY_ACCESS':r'(?:/var/opt/mssql/(?:data|log|secrets)|master\.mdf|mastlog\.ldf|system data file).{0,160}(?:permission denied|access denied|read.only|operation not permitted|failed|cannot|unable)|(?:permission denied|access denied|read.only|operation not permitted).{0,160}(?:/var/opt/mssql|master\.mdf|mastlog\.ldf)',
+ 'SQL_DIRECTORY_CREATE_OR_OWNERSHIP':r'(?:chown|chmod|mkdir|cannot create directory).{0,120}(?:permission denied|operation not permitted|read.only file system)',
+ 'CGROUP_MOUNT_ACCESS':r'(?:/sys/fs/cgroup|cgroup).{0,160}(?:permission denied|read.only|operation not permitted|failed|not found|inaccessible)',
+ 'SECCOMP_OR_SYSCALL':r'seccomp.{0,120}(?:denied|error|fail)|(?:syscall|mprotect|mmap|prctl).{0,120}(?:operation not permitted|permission denied|not supported)',
+ 'THREAD_OR_PROCESS_LIMIT':r'(?:pthread_create|create.{0,30}thread|thread creation|fork|clone).{0,120}(?:resource temporarily unavailable|failed|operation not permitted|permission denied|error)',
+ 'CRASH_DUMP_SECONDARY_ACCESS':r'(?:core dump|crash dump|crash capture|pstack|gdb|dmesg|/proc/[0-9]+/(?:maps|mem|fd)).{0,160}(?:permission denied|operation not permitted|failed|not found)',
+ 'LOADER_OR_PAL':r'error while loading shared libraries|cannot open shared object file|exec format error|pal.{0,80}initialization.{0,80}failed|invalid mapping of address',
+ 'FILESYSTEM_READ_ONLY':r'read.only file system|no space left on device|disk quota exceeded',
  'ENGINE_READY_MARKER':r'ready for client connections',
 }
 def classify_startup(raw):
  return [code for code,pattern in STARTUP_MARKERS.items() if re.search(pattern,raw,re.I)] or ['UNCLASSIFIED']
+def startup_error_numbers(raw):
+ # Only SQL-style decimal error codes; never arbitrary matching message text.
+ return sorted({int(x) for x in re.findall(r'\bError:\s*([0-9]{3,6})\s*,\s*Severity:',raw,re.I)})[:12]
+def startup_os_error_numbers(raw):
+ return sorted({int(x) for x in re.findall(r'(?:operating system error|os error|errno)\s*[:=]?\s*([0-9]{1,5})\b',raw,re.I)})[:12]
 def engine_state(name):
  v=json.loads(run(['docker','inspect','--format','{{json .State}}',name]))
  status=v.get('Status')
@@ -92,8 +105,9 @@ def startup_summary(name,reason):
  try:
   state,error=engine_state(name)
   logs=subprocess.run(['docker','logs','--tail','150',name],capture_output=True,text=True,timeout=20)
-  markers=classify_startup(error+'\n'+logs.stdout+'\n'+logs.stderr) if logs.returncode==0 else ['LOG_UNAVAILABLE']
-  print(json.dumps(dict(scope='isolated-engine-startup',reason=reason,markers=markers,**state),sort_keys=True),flush=True)
+  raw=error+'\n'+logs.stdout+'\n'+logs.stderr if logs.returncode==0 else error
+  markers=classify_startup(raw) if logs.returncode==0 else ['LOG_UNAVAILABLE']
+  print(json.dumps(dict(scope='isolated-engine-startup',reason=reason,markers=markers,sqlErrorNumbers=startup_error_numbers(raw),osErrorNumbers=startup_os_error_numbers(raw),**state),sort_keys=True),flush=True)
  except Exception:print('CASHER_STARTUP_SUMMARY_UNAVAILABLE',flush=True)
 def create_engine(name,token,password):
  run(['docker','create','--name',name,'--label','drvo.casher.recovery='+token,'--network','none','--memory','4g','--cpus','2','-e','ACCEPT_EULA=Y','-e','MSSQL_PID=Developer','-e','MSSQL_MEMORY_LIMIT_MB=2048','-e','MSSQL_SA_PASSWORD',IMAGE],env=dict(os.environ,MSSQL_SA_PASSWORD=password))
@@ -126,6 +140,49 @@ def clean_engine(name,token,created,volumes):
   for volume in volumes:
    if subprocess.run(['docker','volume','inspect',volume],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:fail('restore volume cleanup failed')
  elif created:fail('restore container inspection unavailable')
+FS_PROBE_SCRIPT=r"""
+set -eu
+printf 'UID_GID=%s:%s\n' "$(id -u)" "$(id -g)"
+for item in SQL_ROOT:/var/opt/mssql SQL_DATA:/var/opt/mssql/data SQL_LOG:/var/opt/mssql/log SQL_SECRETS:/var/opt/mssql/secrets TMP:/tmp CGROUP:/sys/fs/cgroup; do
+ label=${item%%:*}; path=${item#*:}
+ if test -d "$path"; then
+  meta=$(stat -c '%u:%g:%a' "$path")
+  if test -w "$path"; then writable=YES; else writable=NO; fi
+  printf '%s=%s:%s\n' "$label" "$meta" "$writable"
+ else
+  printf '%s=MISSING\n' "$label"
+ fi
+done
+for item in Seccomp NoNewPrivs; do
+ value=$(awk -v key="$item:" '$1==key {print $2}' /proc/self/status)
+ printf '%s=%s\n' "$item" "${value:-UNKNOWN}"
+done
+"""
+def parse_fs_probe(raw):
+ result={}
+ expected={'UID_GID','SQL_ROOT','SQL_DATA','SQL_LOG','SQL_SECRETS','TMP','CGROUP','Seccomp','NoNewPrivs'}
+ for line in raw.splitlines():
+  key,sep,value=line.partition('=')
+  if sep!='=' or key not in expected or key in result:fail('unexpected filesystem diagnostic output')
+  if key=='UID_GID':pattern=r'[0-9]{1,10}:[0-9]{1,10}'
+  elif key in ('Seccomp','NoNewPrivs'):pattern=r'(?:[0-2]|UNKNOWN)'
+  else:pattern=r'(?:MISSING|[0-9]{1,10}:[0-9]{1,10}:[0-7]{3,4}:(?:YES|NO))'
+  if not re.fullmatch(pattern,value):fail('invalid filesystem diagnostic token')
+  result[key]=value
+ if set(result)!=expected:fail('incomplete filesystem diagnostic')
+ return result
+def filesystem_probe():
+ stage('STARTUP_FILESYSTEM_PROBE')
+ token=uuid.uuid4().hex;name='drvo-casher-recovery-'+token;created=False;volumes=[]
+ try:
+  # Same image default user, no credential, no host bind, no extra privilege,
+  # same limits; fixed shell only inspects the blank image's own filesystem.
+  run(['docker','create','--name',name,'--label','drvo.casher.recovery='+token,'--network','none','--memory','4g','--cpus','2','--entrypoint','/bin/sh',IMAGE,'-c',FS_PROBE_SCRIPT])
+  created=True;volumes=isolated_engine_mounts(name)
+  print('CASHER_BLANK_IMAGE_VOLUME_COUNT='+str(len(volumes)))
+  raw=run(['docker','start','-a',name],timeout=45)
+  print(json.dumps(dict(scope='isolated-blank-filesystem',**parse_fs_probe(raw)),sort_keys=True))
+ finally:clean_engine(name,token,created,volumes)
 def startup_probe(live=True):
  stage('STARTUP_RESOURCE_PROOF')
  if run(['docker','ps','-a','--filter','label=drvo.casher.recovery','--format','{{.ID}}']):fail('prior recovery container requires separate identity review')
@@ -137,6 +194,11 @@ def startup_probe(live=True):
  host=run(['docker','info','--format','{{.OSType}}|{{.Architecture}}|{{.CgroupVersion}}']).split('|')
  image=run(['docker','image','inspect','--format','{{.Os}}|{{.Architecture}}',IMAGE]).split('|')
  if len(host)!=3 or len(image)!=2:fail('unknown engine platform')
+ driver=run(['docker','info','--format','{{.Driver}}'])
+ user=run(['docker','image','inspect','--format','{{.Config.User}}',IMAGE])
+ driver=driver if driver in ('overlay2','overlayfs','fuse-overlayfs','vfs','btrfs','zfs','devicemapper','aufs') else 'OTHER'
+ user=user if re.fullmatch(r'(?:mssql|[0-9]{1,10})(?::[0-9]{1,10})?',user) else ('DEFAULT_ROOT' if not user else 'OTHER')
+ print(json.dumps(dict(scope='isolated-image-runtime',storageDriver=driver,imageUser=user),sort_keys=True))
  aliases={'x86_64':'amd64','aarch64':'arm64','amd64':'amd64','arm64':'arm64'}
  arch=aliases.get(host[1],'OTHER');image_arch=aliases.get(image[1],'OTHER')
  flags=set()
@@ -144,6 +206,7 @@ def startup_probe(live=True):
   if line.startswith('flags') and ':' in line:flags.update(line.split(':',1)[1].split())
  print(json.dumps(dict(scope='isolated-engine-platform',hostLinux=host[0]=='linux',imageLinux=image[0]=='linux',architectureMatch=arch==image_arch and arch!='OTHER',hostArchitecture=arch,cgroupVersion=host[2] if host[2] in ('1','2') else 'OTHER',cpuAVX='avx' in flags,cpuAVX2='avx2' in flags),sort_keys=True))
  if host[0]!='linux' or image[0]!='linux' or arch!=image_arch or arch=='OTHER':fail('platform mismatch')
+ filesystem_probe()
  token=uuid.uuid4().hex;name='drvo-casher-recovery-'+token
  password='Fixture!Aa9'+secrets.token_hex(24);created=False;volumes=[]
  try:

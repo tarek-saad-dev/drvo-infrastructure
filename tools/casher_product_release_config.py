@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stage exact reviewed CUT product flags only. No deployment, restart, SQL write or backup."""
-import base64, json, os, pwd, re, shlex, stat, subprocess, sys, tempfile, urllib.error, urllib.request
+import base64, hashlib, json, os, pwd, re, shlex, stat, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from collections import namedtuple
 from pathlib import Path
 import casher_product_scope_preflight as p
@@ -8,6 +8,7 @@ PREFIX='drvo casher product config | '
 CASHER='tarek-saad-dev/casher'
 APP=Path('/home/casher/app')
 PIN='docs/casher-product-release-config-pin.json'
+RECEIPT_DIR=Path('/var/lib/drvo-casher-product-release')
 ALLOWED=set(p.PRODUCT_FLAGS)|{'CASHER_PRODUCT_TARGET_LEDGER_READ','PRODUCT_TARGET_RELEASE_MODE','PRODUCT_TARGET_RELEASE_SCOPES_JSON'}
 ASSIGN=re.compile(rb'^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=')
 Snapshot=namedtuple('Snapshot','bytes identity uid gid mode')
@@ -23,7 +24,7 @@ def request(event,c):
     body=m.get('body','')
     if not isinstance(body,str) or not body.startswith(PREFIX):raise ValueError()
     v=body[len(PREFIX):].split(' | ')
-    ops={'ACTIVATE CUT PRODUCTS':'activate','PAUSE CUT PRODUCTS':'pause'}
+    ops={'ACTIVATE CUT PRODUCTS':'activate','PAUSE CUT PRODUCTS':'pause','VERIFY CUT PRODUCTS':'verify'}
     if len(v)!=4 or v[0] not in ops or v[1]!=c['sha'] or not sha(v[2]) or not re.fullmatch('[1-9][0-9]{0,15}',v[3]):raise ValueError()
     return ops[v[0]],v[2],int(v[3])
 def changes(e,tenant,operation,hardening_proven):
@@ -139,7 +140,7 @@ def verify_release(pin,token,operation='activate'):
     if any(r.get('head_branch')=='main' and r.get('status')!='completed' for r in runs):raise ValueError()
     latest=next((r for r in runs if r.get('head_branch')=='main'),None)
     good=lambda r: r and r.get('conclusion')=='success' and r.get('status')=='completed' and r.get('path','').split('@')[0]=='.github/workflows/deploy-vps.yml'
-    if operation=='activate':
+    if operation in ('activate','verify'):
         if not good(latest) or latest.get('head_sha')!=release:raise ValueError()
     elif operation=='pause':
         # A failed receipt deploy must not prevent fail-safe pause. Require
@@ -162,19 +163,19 @@ def capacity_ready():
 def runtime_ready(release,operation='activate',merged=None):
     if operation=='activate':capacity_ready()
     if os.geteuid()!=0 or APP.resolve()!=APP or not APP.is_dir():raise ValueError()
-    for name in (('.git','.next','.next/BUILD_ID') if operation=='activate' else ('.git',)):
+    for name in (('.git','.next','.next/BUILD_ID') if operation in ('activate','verify') else ('.git',)):
         target=APP/name
         if target.is_symlink() or not target.exists():raise ValueError()
     head=as_app(['/usr/bin/git','rev-parse','HEAD']).decode().strip()
-    if head not in ((release,) if operation=='activate' else (release,merged)):raise ValueError()
+    if head not in ((release,) if operation in ('activate','verify') else (release,merged)):raise ValueError()
     as_app(['/usr/bin/git','diff','--quiet']);as_app(['/usr/bin/git','diff','--cached','--quiet'])
     def svc(arg):
         s=subprocess.run(['/usr/bin/systemctl',*arg],capture_output=True,text=True,timeout=6)
         if s.returncode:raise ValueError()
         return s.stdout.strip()
-    if operation=='activate':svc(['is-active','--quiet','casher'])
+    if operation in ('activate','verify'):svc(['is-active','--quiet','casher'])
     if svc(['show','casher','-p','User','--value'])!='casher':raise ValueError()
-    for url in (('http://127.0.0.1:3000/login','http://127.0.0.1:3000/api/health/ready') if operation=='activate' else ()):
+    for url in (('http://127.0.0.1:3000/login','http://127.0.0.1:3000/api/health/ready') if operation in ('activate','verify') else ()):
         c=subprocess.run(['/usr/bin/curl','--silent','--show-error','--max-time','8','--output','/dev/null','--write-out','%{http_code}',url],capture_output=True,text=True,timeout=10)
         if c.returncode or c.stdout!='200':raise ValueError()
 SEMANTIC=r"""
@@ -214,20 +215,127 @@ def unchanged(snapshots,uid):
         try:new=read_protected(APP/name,uid,name=='.env.local')
         except FileNotFoundError:new=None
         if new!=old:raise ValueError()
+def receipt_dir():
+    parent=RECEIPT_DIR.parent
+    if parent.resolve()!=parent or parent.stat().st_uid!=0 or parent.stat().st_mode&0o022:raise ValueError()
+    try:RECEIPT_DIR.mkdir(mode=0o700)
+    except FileExistsError:pass
+    s=RECEIPT_DIR.lstat()
+    if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=0o700:raise ValueError()
+    return RECEIPT_DIR
+def stage_receipt(pin,raw,mode,stage_ns):
+    if mode not in ('approved','paused') or type(stage_ns) is not int or stage_ns<=0:raise ValueError()
+    return dict(hardeningMergeSha=pin['hardeningMergeSha'],qaRun=pin['qaRun'],releaseSha=pin['releaseSha'],mode=mode,configSha256=hashlib.sha256(raw).hexdigest(),stagedUtcNs=stage_ns)
+def load_stage_receipt(pin,raw=None):
+    # Root-only metadata receipt, never a config copy or backup. Existing
+    # records must have the exact schema, hardening identity and source hash.
+    d=receipt_dir()
+    o=json.loads(read_protected(d/'receipt.json',0,True).bytes)
+    if set(o)!={'hardeningMergeSha','qaRun','releaseSha','mode','configSha256','stagedUtcNs'} or o['hardeningMergeSha']!=pin['hardeningMergeSha'] or o['qaRun']!=pin['qaRun'] or not sha(o['releaseSha']) or o['mode'] not in ('approved','paused') or not re.fullmatch('[a-f0-9]{64}',o['configSha256']) or type(o['stagedUtcNs']) is not int or not 0<o['stagedUtcNs']<=time.time_ns():raise ValueError()
+    if raw is not None and hashlib.sha256(raw).hexdigest()!=o['configSha256']:raise ValueError()
+    return o
+def persist_stage_receipt(pin,raw,mode,stage_ns):
+    d=receipt_dir();path=d/'receipt.json'
+    data=json.dumps(stage_receipt(pin,raw,mode,stage_ns),sort_keys=True,separators=(',',':')).encode()
+    # Existing receipt must be a protected regular root-only file; no secret
+    # values and no duplicate config. Use atomic replacement + fsync.
+    try:old=read_protected(path,0,True)
+    except FileNotFoundError:old=None
+    if old is not None:
+        atomic_change(path,old,data,0);return
+    fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    try:os.write(fd,data);os.fsync(fd)
+    finally:os.close(fd)
+    dirfd=os.open(d,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:os.fsync(dirfd)
+    finally:os.close(dirfd)
+def fallback_pause_bytes(raw,receipt,pin):
+    # Safe reduction only. The prior exact whole-file hash proves immutable
+    # canonical dotenv bytes and all prior semantic/scope/readers checks.
+    if receipt!=stage_receipt(pin|{'releaseSha':receipt.get('releaseSha')},raw,receipt.get('mode'),receipt.get('stagedUtcNs')):raise ValueError()
+    before=b'PRODUCT_TARGET_RELEASE_MODE='+receipt['mode'].encode()
+    if sum(x.rstrip(b'\r\n')==before for x in raw.splitlines(keepends=True))!=1:raise ValueError()
+    after=edit_config(raw,{'PRODUCT_TARGET_RELEASE_MODE':'paused'})
+    if after!=raw.replace(before,b'PRODUCT_TARGET_RELEASE_MODE=paused',1):raise ValueError()
+    return after
+def service_main_pid():
+    r=subprocess.run(['/usr/bin/systemctl','show','casher','-p','MainPID','--value'],capture_output=True,text=True,timeout=6)
+    if r.returncode or not re.fullmatch('[1-9][0-9]*',r.stdout.strip()):raise ValueError()
+    return int(r.stdout.strip())
+def actual_runtime_evidence(pin,e,tenant):
+    # No signed session fabrication. Verify service start and built artifact
+    # after protected staging, actual unauthenticated refusal and health.
+    r=load_stage_receipt(pin)
+    if e['mode']!=r['mode'] or not e['readersRetained']:raise ValueError()
+    expected=changes(e,tenant,'activate',True);expected['PRODUCT_TARGET_RELEASE_MODE']=e['mode']
+    pid=service_main_pid();proc=Path('/proc')/str(pid)
+    uid=pwd.getpwnam('casher').pw_uid
+    if proc.stat().st_uid!=uid:raise ValueError()
+    s=(proc/'stat').read_text();fields=s[s.rfind(')')+2:].split()
+    start=int(fields[19])/os.sysconf('SC_CLK_TCK')
+    uptime=float(Path('/proc/uptime').read_text().split()[0])
+    start_ns=time.time_ns()-int((uptime-start)*1e9)
+    if start_ns<=r['stagedUtcNs'] or (APP/'.next/BUILD_ID').stat().st_mtime_ns<=r['stagedUtcNs']:raise ValueError()
+    # Only compare fixed product keys inside process; never print values,
+    # entire environment, tenant identity, credentials or raw API body.
+    seen={}
+    for kv in (proc/'environ').read_bytes().split(b'\x00'):
+        if b'=' not in kv:continue
+        k,v=kv.split(b'=',1)
+        try:key=k.decode('ascii')
+        except UnicodeError:continue
+        if key in expected:
+            if key in seen:raise ValueError()
+            seen[key]=v.decode('utf-8')
+    # Scope JSON may be inherited from an env file with equivalent whitespace.
+    for key,val in seen.items():
+        if key=='PRODUCT_TARGET_RELEASE_SCOPES_JSON':
+            if json.loads(val)!=json.loads(expected[key]):raise ValueError()
+        elif val!=expected[key]:raise ValueError()
+    for branch in (1,3):
+        url='http://127.0.0.1:3000/api/sales/product-target-availability?expectedBranchId='+str(branch)
+        c=subprocess.run(['/usr/bin/curl','--silent','--show-error','--max-time','8','--output','/dev/null','--write-out','%{http_code}',url],capture_output=True,text=True,timeout=10)
+        if c.returncode or c.stdout not in ('401','403'):raise ValueError()
+    if pid!=service_main_pid():raise ValueError()
+    return dict(status='CASHER_PRODUCT_CONFIG_DEPLOYED_READ_ONLY_VERIFIED',releaseSha=pin['releaseSha'],qaRun=pin['qaRun'],mode=e['mode'],canonicalBranchesVerified=True,readersRetained=True,healthReady=True,runtimeStartAfterConfig=True,buildAfterConfig=True,explicitRuntimeEnvKeysMatched=len(seen),explicitRuntimeEnvComplete=len(seen)==len(expected),unauthenticatedBothBranchesDenied=True,signedProductionCapabilityVerified=False)
 def remote(op,release,qa,pin):
     validate_pin(pin,release,qa)
-    if op not in ('activate','pause'):raise ValueError()
+    if op not in ('activate','pause','verify'):raise ValueError()
     uid=pwd.getpwnam('casher').pw_uid
-    # No administrator command from the event; exact fixed action only.
     runtime_ready(release,op,pin['hardeningMergeSha']);verify_main(release)
     stage('VPS-EXACT_RUNTIME_VERIFIED')
-    e,tenant,snapshots=preflight(uid)
-    d=changes(e,tenant,op,True);old=snapshots['.env.local'];stage('VPS-CANONICAL_SCOPE_AND_PREREQS_VERIFIED')
-    new=edit_config(old.bytes,d);semantic_check(old.bytes,new,d);stage('VPS-DOTENV_SEMANTICS_VERIFIED')
-    verify_main(release);runtime_ready(release,op,pin['hardeningMergeSha']);unchanged(snapshots,uid)
+    if op=='verify':
+        e,tenant,snapshots=preflight(uid)
+        changes(e,tenant,'activate',True)
+        proof=actual_runtime_evidence(pin,e,tenant)
+        unchanged(snapshots,uid);verify_main(release)
+        print(json.dumps(proof,sort_keys=True),flush=True)
+        return
+    receipt_dir()
+    fallback=False
+    try:
+        e,tenant,snapshots=preflight(uid)
+    except Exception:
+        if op!='pause':raise
+        # Only when prior authenticated stage bytes exactly match durable
+        # protected receipt. No activation or reader change via this path.
+        old=read_protected(APP/'.env.local',uid,True)
+        receipt=load_stage_receipt(pin,old.bytes)
+        new=fallback_pause_bytes(old.bytes,receipt,pin)
+        fallback=True
+    else:
+        d=changes(e,tenant,op,True);old=snapshots['.env.local'];stage('VPS-CANONICAL_SCOPE_AND_PREREQS_VERIFIED')
+        new=edit_config(old.bytes,d);semantic_check(old.bytes,new,d);stage('VPS-DOTENV_SEMANTICS_VERIFIED')
+    verify_main(release);runtime_ready(release,op,pin['hardeningMergeSha'])
+    if fallback:
+        if read_protected(APP/'.env.local',uid,True)!=old:raise ValueError()
+        load_stage_receipt(pin,old.bytes)
+        print('CASHER_PRODUCT_CONFIG_HASH_BOUND_PAUSE_ONLY',flush=True)
+    else:unchanged(snapshots,uid)
     stage('VPS-FINAL_RECHECK_VERIFIED')
     print('CASHER_PRODUCT_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY',flush=True)
     changed=atomic_change(APP/'.env.local',old,new,uid)
+    persist_stage_receipt(pin,new,'approved' if op=='activate' else 'paused',time.time_ns())
     print(json.dumps(dict(status='CASHER_PRODUCT_CONFIG_STAGED_REDEPLOY_REQUIRED',operation=op,releaseSha=release,qaRun=qa,changed=changed,scopedHardeningVerified=True,unrelatedConfigPreserved=True,readersRetained=True,needsSanctionedDeploy=True),sort_keys=True),flush=True)
 def live():
     c={k:os.environ[v] for k,v in dict(repo='GITHUB_REPOSITORY',ref='GITHUB_REF',actor='GITHUB_ACTOR',trigger='GITHUB_TRIGGERING_ACTOR',event='GITHUB_EVENT_NAME',attempt='GITHUB_RUN_ATTEMPT',sha='GITHUB_SHA').items()}
@@ -251,20 +359,32 @@ def live():
         r=subprocess.run(ssh,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=175)
         proof=None
         for line in r.stdout.splitlines():
-            if line=='CASHER_PRODUCT_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY':print(line,flush=True)
+            if line in ('CASHER_PRODUCT_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY','CASHER_PRODUCT_CONFIG_HASH_BOUND_PAUSE_ONLY'):print(line,flush=True)
             elif line.startswith('CASHER_PRODUCT_CONFIG_STAGE=') and line.split('=',1)[1] in STAGES:print(line,flush=True)
             elif re.fullmatch(r'CASHER_PRODUCT_CONFIG_API_HTTP=[45][0-9]{2}',line):print(line,flush=True)
             elif line.startswith('{'):
                 try:
                     v=json.loads(line)
                     expected=dict(status='CASHER_PRODUCT_CONFIG_STAGED_REDEPLOY_REQUIRED',operation=op,releaseSha=release,qaRun=qa,changed=v.get('changed'),scopedHardeningVerified=True,unrelatedConfigPreserved=True,readersRetained=True,needsSanctionedDeploy=True)
-                    if type(v.get('changed')) is bool and v==expected:proof=v
+                    if op=='verify':
+                        n=v.get('explicitRuntimeEnvKeysMatched')
+                        expected=dict(status='CASHER_PRODUCT_CONFIG_DEPLOYED_READ_ONLY_VERIFIED',releaseSha=release,qaRun=qa,mode=v.get('mode'),canonicalBranchesVerified=True,readersRetained=True,healthReady=True,runtimeStartAfterConfig=True,buildAfterConfig=True,explicitRuntimeEnvKeysMatched=n,explicitRuntimeEnvComplete=n==len(ALLOWED),unauthenticatedBothBranchesDenied=True,signedProductionCapabilityVerified=False)
+                        if type(n) is int and 0<=n<=len(ALLOWED) and v.get('mode') in ('approved','paused') and v==expected:proof=v
+                    elif type(v.get('changed')) is bool and v==expected:proof=v
                 except Exception:pass
         if r.returncode or proof is None:raise ValueError()
         print(json.dumps(proof,sort_keys=True),flush=True)
 if __name__=='__main__':
     try:
         if sys.argv[1:]==['--live']:live()
+        elif sys.argv[1:]==['--fixture-api']:
+            pin=json.loads(Path(PIN).read_text())
+            if not pin:print('CASHER_PRODUCT_PIN_EMPTY_FAILS_CLOSED',flush=True)
+            else:
+                validate_pin(pin,pin['releaseSha'],pin['qaRun'])
+                verify_release(pin,os.environ.get('GH_TOKEN'),'verify')
+                verify_release(pin,None,'verify')
+                print('CASHER_PRODUCT_EXACT_PUBLIC_AND_AUTHENTICATED_PROOF_FIXTURE_PASS',flush=True)
         elif len(sys.argv)==6 and sys.argv[1]=='--remote':remote(sys.argv[2],sys.argv[3],int(sys.argv[4]),json.loads(base64.b64decode(sys.argv[5],validate=True)))
         else:raise ValueError()
     except Exception:

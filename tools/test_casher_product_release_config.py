@@ -88,5 +88,16 @@ class TestRelease(unittest.TestCase):
    with self.assertRaises(ValueError):r.verify_release(receipt_pin,'fixture-token','activate')
    responses['/compare/'+release+'...'+receipt]['files'].append({'filename':'src/runtime.ts','status':'modified'})
    with self.assertRaises(ValueError):r.verify_release(receipt_pin,'fixture-token','pause')
+ def test_hash_bound_pause_only(self):
+  p=dict(hardeningMergeSha='c'*40,qaRun=1234,releaseSha='b'*40)
+  raw=b'KEEP=1\nPRODUCT_TARGET_RELEASE_MODE=approved\nPRODUCT_TARGET_LEDGER_ENABLED=true\n'
+  receipt=r.stage_receipt(p,raw,'approved',1234)
+  paused=r.fallback_pause_bytes(raw,receipt,p)
+  self.assertEqual(paused,raw.replace(b'MODE=approved',b'MODE=paused'))
+  with self.assertRaises(ValueError):r.fallback_pause_bytes(raw+b'OTHER=2\n',receipt,p)
+  with self.assertRaises(ValueError):r.fallback_pause_bytes(raw,receipt,p|{'qaRun':1235})
+  raw2=raw+b'PRODUCT_TARGET_RELEASE_MODE=approved\n'
+  with self.assertRaises(ValueError):r.fallback_pause_bytes(raw2,r.stage_receipt(p,raw2,'approved',1234),p)
 if __name__=='__main__': unittest.main()
+
 

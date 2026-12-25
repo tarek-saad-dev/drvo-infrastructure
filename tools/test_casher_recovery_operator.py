@@ -137,6 +137,14 @@ class RecoveryContract(unittest.TestCase):
   self.assertEqual(r.parse_fs_probe(raw_fs)['SQL_ROOT'],'10001:0:770:YES')
   with self.assertRaises(ValueError):r.parse_fs_probe(raw_fs+'\nraw=/private')
   with self.assertRaises(ValueError):r.parse_fs_probe(raw_fs.replace('10001:0:770:YES','private'))
+ def test_same_cu_alternate_image_fixed_and_isolated(self):
+  self.assertEqual(r.IMAGE,'mcr.microsoft.com/mssql/server@sha256:f37f7e7a69b4a2b009a838d72cc4327a8a54352e241e9cc245db95c85d166e3f')
+  with patch.object(r,'run') as command:
+   r.create_engine('fixture','a'*32,'Fixture!Aa9')
+   args=command.call_args.args[0]
+   self.assertEqual(args[-1],r.IMAGE)
+   for key,val in [('--network','none'),('--memory','4g'),('--cpus','2')]:self.assertEqual(args[args.index(key)+1],val)
+   for flag in ['--privileged','--cap-add','--security-opt','--mount','-v','--cpuset-cpus']:self.assertNotIn(flag,args)
  def test_digest(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'test';p.write_bytes(b'abc');self.assertEqual(r.digest(p),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')

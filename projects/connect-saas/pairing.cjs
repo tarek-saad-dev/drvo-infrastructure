@@ -19,8 +19,12 @@ async function pairWorkspace({db,tenantId,stateRoot,approvedUse=false,providerAu
  const current=db.view(tenantId);
  if(!phone(f?.owner)||!phone(f.bot)||!phone(f.telegram)||f.owner!==current.owner||f.bot!==current.bot||f.owner===f.bot||! /^[1-9][0-9]{0,9}$/.test(f.apiId||'')||Number(f.apiId)>2147483647||! /^[a-f0-9]{32}$/i.test(f.apiHash||''))throw Error('pairing-config-invalid');
  privateDir(stateRoot);const dir=path.join(stateRoot,tenantId);
- // Never overwrite or delete a partial or live session.
+ // Clean up an abandoned/expired incomplete pairing directory if no verified binding or completed setup exists.
  if(signal.aborted)throw Error('pairing-expired');
+ if(fs.existsSync(dir)&&!fs.existsSync(path.join(dir,'worker.lock'))&&!fs.existsSync(path.join(dir,'setup-complete'))&&!db.binding?.(tenantId)){
+  const st=fs.lstatSync(dir);
+  if(st.isDirectory()&&!(st.mode&0o077))fs.rmSync(dir,{recursive:true,force:true});
+ }
  fs.mkdirSync(dir,{mode:0o700});
  let telegram,whatsapp,saving=Promise.resolve(),saveFailed=false,vault;
  const check=()=>{if(signal.aborted||!providerAuthorized(tenantId)||!db.pilotState(tenantId)?.consented)throw Error('pairing-expired');const t=db.view(tenantId);if(t.owner!==f.owner||t.bot!==f.bot)throw Error('pairing-config-changed')};
@@ -83,7 +87,12 @@ function createPairingManager({db,stateRoot,providerAuthorized=()=>false,portalF
      if(getVaultKey)vaultKey=getVaultKey(tenantId);
      await performPair({db,tenantId,stateRoot,approvedUse:providerAuthorized(tenantId),providerAuthorized,config:f,controller:c,signal:abort.signal,...(vaultKey!==undefined?{vaultKey}:{})});
      if(!abort.signal.aborted)c.complete();
-    }catch{if(!abort.signal.aborted)c.fail('PAIRING_REVIEW_REQUIRED')}
+    }catch(err){
+     if(!abort.signal.aborted){
+      const map={'pairing-expired':'PAIRING_EXPIRED','pairing-config-invalid':'PAIRING_CONFIG_INVALID','telegram-account-invalid':'TELEGRAM_ACCOUNT_INVALID','whatsapp-account-invalid':'WHATSAPP_ACCOUNT_INVALID','whatsapp-pairing-failed':'WHATSAPP_PAIRING_FAILED','PHONE_CODE_INVALID':'PHONE_CODE_INVALID','PHONE_CODE_EXPIRED':'PHONE_CODE_EXPIRED','PASSWORD_HASH_INVALID':'PASSWORD_HASH_INVALID'};
+      c.fail(map[err?.message]||map[err?.errorMessage]||'PAIRING_REVIEW_REQUIRED');
+     }
+    }
     finally{vaultKey?.fill(0);entry.finished=true}
    }});
    entry.portal=portal;entry.timer=setTimeout(()=>cancel(tenantId),ttl);entry.timer.unref();entries.set(tenantId,entry);paths.set(p,entry);

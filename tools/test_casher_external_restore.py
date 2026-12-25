@@ -1,4 +1,4 @@
-import io,json,os,tempfile,unittest
+import contextlib,io,json,os,sys,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 import casher_external_restore as x
@@ -8,6 +8,32 @@ def header():
  import hashlib
  return dict(**x.validate_binding(ARGS),nonce='f'*64,backupId='casher-accounting-'+'1'*32+'.bak',backupSha256=hashlib.sha256(b'abc').hexdigest(),backupBytes=3,allocation=1024**3,sourceEngineMajor=17,registeredRowsDigest='2'*64)
 class ExternalRestore(unittest.TestCase):
+ def test_connection_timeout_pre_credentials_is_only_retry_condition(self):
+  peer='import sys;sys.stderr.write("ssh: connect to host private.invalid port 22: Connection timed out\\n");sys.stderr.write("PRIVATE_CUSTOMER_DATA_DO_NOT_LOG\\n");sys.exit(255)'
+  with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(io.StringIO()) as capture:
+   with self.assertRaises(x.PreflightConnectTimeout):x.local(ARGS,[sys.executable,'-c',peer],'fixture_login','fixture_password',Path(d))
+   self.assertNotIn('PRIVATE_CUSTOMER_DATA_DO_NOT_LOG',capture.getvalue())
+   self.assertNotIn('private.invalid',capture.getvalue())
+   self.assertIn('SSH_CONNECT_TIMEOUT',capture.getvalue())
+  # Authentication, remote failure, or a lost connection after the transport marker
+  # is not a retry authorization even if stderr claims a connection timeout.
+  for prefix,code in [('ssh: permission denied',255),('ssh: connect to host private.invalid port 22: Connection timed out',1)]:
+   script='import sys;sys.stderr.write('+repr(prefix+'\n')+');sys.exit('+str(code)+')'
+   with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(io.StringIO()):
+    with self.assertRaises(ValueError):x.local(ARGS,[sys.executable,'-c',script],'fixture_login','fixture_password',Path(d))
+  script='import sys;print('+repr('{"status":"CASHER_EXTERNAL_TRANSPORT_READY_V1"}')+',flush=True);assert sys.stdin.readline()=="fixture_login\\n";assert sys.stdin.readline()=="fixture_password\\n";sys.stderr.write("ssh: connect to host private.invalid port 22: Connection timed out\\n");sys.exit(255)'
+  with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(io.StringIO()):
+   with self.assertRaises(ValueError):x.local(ARGS,[sys.executable,'-c',script],'fixture_login','fixture_password',Path(d))
+ def test_one_bounded_retry_before_credentials_only(self):
+  with patch.object(x,'local',side_effect=[x.PreflightConnectTimeout(),{'fixture':'ok'}]) as p,contextlib.redirect_stderr(io.StringIO()):
+   self.assertEqual(x.run_session(ARGS,[],None,None,None),{'fixture':'ok'})
+   self.assertEqual(p.call_count,2)
+  with patch.object(x,'local',side_effect=x.PreflightConnectTimeout) as p,contextlib.redirect_stderr(io.StringIO()):
+   with self.assertRaises(x.PreflightConnectTimeout):x.run_session(ARGS,[],None,None,None)
+   self.assertEqual(p.call_count,2)
+  with patch.object(x,'local',side_effect=ValueError('failed after data')) as p:
+   with self.assertRaises(ValueError):x.run_session(ARGS,[],None,None,None)
+   self.assertEqual(p.call_count,1)
  def test_framing_hash_and_truncation(self):
   h=header();x.header_ok(h,x.validate_binding(ARGS))
   with tempfile.TemporaryDirectory() as tmp:

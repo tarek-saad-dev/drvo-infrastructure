@@ -1,10 +1,34 @@
 #!/usr/bin/env python3
 """Owner-approved one retained backup; ephemeral isolated runner; no new BACKUP."""
-import base64,contextlib,datetime,hashlib,json,os,re,secrets,shutil,signal,stat,subprocess,sys,tempfile
+import base64,contextlib,datetime,hashlib,json,os,re,secrets,shutil,signal,stat,subprocess,sys,tempfile,threading
 from pathlib import Path
 import casher_recovery_operator as r
 from casher_external_restore_request import PRIOR,ORIGINAL
 MAX_LINE=8192
+PREFLIGHT={'status':'CASHER_EXTERNAL_TRANSPORT_READY_V1'}
+REMOTE_STAGES=frozenset(('ENTRY','PLAN_VERIFIED','DBA_INPUT_RECEIVED','RETAINED_HISTORY_VERIFIED','RETAINED_MEDIA_HASH_VERIFIED','HEADER_SENT','RECEIVE_ACK_VERIFIED','BACKUP_BYTES_SENT','RUNNER_PROOF_VERIFIED','RECEIPT_PERSISTED'))
+class PreflightConnectTimeout(RuntimeError):pass
+def local_stage(code):
+ print('CASHER_EXTERNAL_LOCAL_STAGE='+code,file=sys.stderr,flush=True)
+def remote_stage(code):
+ print('CASHER_EXTERNAL_REMOTE_STAGE='+code,file=sys.stderr,flush=True)
+def drain_diagnostics(stream,observed):
+ # Never retain or replay arbitrary SSH/remote output; bounded reads and exact
+ # allowlist only. In particular host names, usernames and raw errors stay private.
+ prefix=b'CASHER_EXTERNAL_REMOTE_STAGE='
+ while True:
+  raw=stream.readline(MAX_LINE+1)
+  if not raw:return
+  if len(raw)>MAX_LINE:
+   while raw and not raw.endswith(b'\n'):raw=stream.readline(MAX_LINE+1)
+   continue
+  raw=raw.rstrip(b'\r\n')
+  if re.fullmatch(rb'ssh: connect to host [^\r\n]+ port [0-9]{1,5}: Connection timed out',raw):
+   observed.add('SSH_CONNECT_TIMEOUT')
+   local_stage('SSH_CONNECT_TIMEOUT')
+  elif raw.startswith(prefix):
+   code=raw[len(prefix):].decode('ascii',errors='replace')
+   if code in REMOTE_STAGES:remote_stage(code)
 def line(stream):
  raw=stream.readline(MAX_LINE+1)
  if not raw or len(raw)>MAX_LINE or not raw.endswith(b'\n'):raise ValueError('invalid protocol framing')
@@ -68,9 +92,15 @@ def remote(args):
  inp=sys.stdin.buffer;out=sys.stdout.buffer
  # All existing helper diagnostics go to stderr, never binary stdout.
  with contextlib.redirect_stdout(sys.stderr):
+  remote_stage('ENTRY')
   plan_proof=r.verify_plan_receipt(prior,source,manifest,plan,plan_ref,registry)
+  remote_stage('PLAN_VERIFIED')
+  # Exact same pinned SSH session: prove the approved remote operator is
+  # executing before SQL credentials are sent or any backup access is attempted.
+  send(out,PREFLIGHT)
   login=line(inp).decode();password=line(inp).decode()
   if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',login) or not password or '\r' in password:raise ValueError('invalid protected credentials')
+  remote_stage('DBA_INPUT_RECEIVED')
   q=lambda query:r.sql_local(login,password,'master',query)
   major,folder,size=r.source_metadata(q)
   if not folder.is_absolute() or folder.resolve()!=folder or not folder.is_dir():raise ValueError('native path unavailable')
@@ -79,6 +109,7 @@ def remote(args):
   r.verify_private_sql(q,child)
   path,receipt_path,age=r.retained_identity(child,source,plan,original,uid,gid)
   if q(r.retained_history_sql(path,age))!='1':raise ValueError('unverified retained history')
+  remote_stage('RETAINED_HISTORY_VERIFIED')
   prior_stat=path.lstat()
   with open_retained(path,prior_stat,uid,gid) as backup:
    st=os.fstat(backup.fileno())
@@ -86,9 +117,12 @@ def remote(args):
    for chunk in iter(lambda:backup.read(1024*1024),b''):digest_obj.update(chunk)
    digest=digest_obj.hexdigest()
    verify_media_identity(path,backup.fileno(),prior_stat,uid,gid)
+   remote_stage('RETAINED_MEDIA_HASH_VERIFIED')
    h=dict(nonce=secrets.token_hex(32),backupId=path.name,backupSha256=digest,backupBytes=st.st_size,allocation=size,sourceEngineMajor=major,registeredRowsDigest=plan_proof['registeredRowsDigest'],**binding)
    header_ok(h,binding);send(out,h)
+   remote_stage('HEADER_SENT')
    if receive(inp)!={'nonce':h['nonce'],'receiveApproved':True}:raise ValueError('capacity authorization absent')
+   remote_stage('RECEIVE_ACK_VERIFIED')
    verify_media_identity(path,backup.fileno(),prior_stat,uid,gid)
    backup.seek(0)
    sent_hash=hashlib.sha256()
@@ -100,7 +134,9 @@ def remote(args):
    verify_media_identity(path,backup.fileno(),prior_stat,uid,gid)
    if sent_hash.hexdigest()!=digest:raise ValueError('stream media changed')
    out.flush()
+   remote_stage('BACKUP_BYTES_SENT')
   proof=receive(inp);proof_ok(proof,h)
+  remote_stage('RUNNER_PROOF_VERIFIED')
   # Reconfirm original unchanged media and exact plan immediately before receipt.
   final_path,final_receipt,age=r.retained_identity(child,source,plan,original,uid,gid)
   if final_path!=path or final_receipt!=receipt_path or q(r.retained_history_sql(path,age))!='1' or r.verify_plan_receipt(prior,source,manifest,plan,plan_ref,registry)!=plan_proof:raise ValueError('retained identity changed')
@@ -115,22 +151,43 @@ def remote(args):
   fd=os.open(r.ROOT,os.O_RDONLY|os.O_DIRECTORY)
   try:os.fsync(fd)
   finally:os.close(fd)
+ remote_stage('RECEIPT_PERSISTED')
  send(out,dict(backupReference=path.name+':sha256:'+digest,restoreVerifiedReference='sha256:'+r.digest(receipt_path)))
 def local(args,ssh,login,password,folder):
  binding=validate_binding(args);path=folder/'retained.bak'
  # Host key verified and exact main-owned fixed remote program. No raw output.
- with subprocess.Popen(ssh,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as proc:
+ local_stage('SSH_CONNECTING_NO_CREDENTIALS_OR_BACKUP_BYTES')
+ with subprocess.Popen(ssh,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
+  observed=set()
+  diag=threading.Thread(target=drain_diagnostics,args=(proc.stderr,observed),daemon=True)
+  diag.start()
   try:
+   try:marker=receive(proc.stdout)
+   except (ValueError,OSError):
+    # A re-attempt is valid only after SSH explicitly reports its connection
+    # timeout, exit 255, and before the remote marker or any stdin data.
+    try:rc=proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:raise ValueError('preflight failed without verified SSH exit')
+    diag.join(timeout=2)
+    if rc==255 and not diag.is_alive() and 'SSH_CONNECT_TIMEOUT' in observed:raise PreflightConnectTimeout()
+    raise ValueError('preflight refused')
+   if marker!=PREFLIGHT:raise ValueError('preflight marker mismatch')
+   local_stage('SSH_OPERATOR_PREFLIGHT_VERIFIED')
    proc.stdin.write((login+'\n'+password+'\n').encode());proc.stdin.flush()
    h=receive(proc.stdout);header_ok(h,binding)
+   local_stage('HEADER_VERIFIED_NO_BACKUP_BYTES')
    capacity_before_receive(folder,h)
+   local_stage('CAPACITY_VERIFIED_ACK_DISPATCHING_NO_RETRY')
    send(proc.stdin,dict(nonce=h['nonce'],receiveApproved=True))
    try:
     stream_to_file(proc.stdout,path,h['backupBytes'],h['backupSha256'])
+    local_stage('BACKUP_STREAM_CHECKSUM_VERIFIED')
     proof=r.restore_isolated(path,17,h['backupSha256'],live=True,expected_allocation=h['allocation'])
+    local_stage('ISOLATED_RESTORE_INTEGRITY_VERIFIED')
    finally:
     if path.exists():path.unlink()
    if path.exists() or r.run(['docker','ps','-a','--filter','label=drvo.casher.recovery','--format','{{.ID}}']):raise ValueError('cleanup unverified')
+   local_stage('RUNNER_CLEANUP_VERIFIED')
    proof.update(nonce=h['nonce'],backupSha256=h['backupSha256'],runnerCleanupVerified=True)
    proof_ok(proof,h);send(proc.stdin,proof)
    result=receive(proc.stdout)
@@ -140,6 +197,12 @@ def local(args,ssh,login,password,folder):
    return result
   finally:
    if proc.poll() is None:proc.kill();proc.wait(timeout=10)
+   diag.join(timeout=2)
+def run_session(args,ssh,login,password,folder):
+ try:return local(args,ssh,login,password,folder)
+ except PreflightConnectTimeout:
+  local_stage('ONE_PRE_CREDENTIALS_CONNECT_TIMEOUT_RETRY')
+  return local(args,ssh,login,password,folder)
 def launch(args):
  if os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('RUNNER_ENVIRONMENT')!='github-hosted' or os.environ.get('GITHUB_REF')!='refs/heads/main':raise ValueError('trusted hosted execution required')
  binding=validate_binding(args)
@@ -163,7 +226,7 @@ def launch(args):
  with tempfile.TemporaryDirectory(prefix='casher-external-') as tmp:
   folder=Path(tmp);k=folder/'key';kh=folder/'known_hosts';k.write_text(key+'\n');kh.write_text(known+'\n');k.chmod(0o600);kh.chmod(0o600)
   ssh=['timeout','2100s','ssh','-T','-F','/dev/null','-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+str(kh),'-o','ConnectTimeout=15','-i',str(k),'drvo-automation@'+host,'admin export DRVO_OPERATION=external-restore; '+command]
-  result=local(args,ssh,login,password,folder)
+  result=run_session(args,ssh,login,password,folder)
  print(json.dumps(dict(status='CASHER_EXTERNAL_ISOLATED_RESTORE_VERIFIED',**result),sort_keys=True))
 if __name__=='__main__':
  try:

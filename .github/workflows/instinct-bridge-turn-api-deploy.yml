@@ -1,0 +1,91 @@
+name: Instinct bridge turn API deployment
+on:
+  pull_request:
+    paths:
+      - 'ops/instinct-bridge-turn-api-deploy.sh'
+      - '.github/workflows/instinct-bridge-turn-api-deploy.yml'
+      - 'projects/instinct-bridge/**'
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d2597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash -n ops/instinct-bridge-turn-api-deploy.sh
+      - name: Run instinct-bridge unit tests
+        working-directory: projects/instinct-bridge
+        run: node --test *.test.cjs
+      - name: Validate fixed scope without production access
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s = Path('ops/instinct-bridge-turn-api-deploy.sh').read_text()
+          for required in (
+              '63f4a192e3f6c45501bb0af1eca4aa0eba810a46',
+              'TURN_API_RUNTIME_ROLLBACK_VERIFIED',
+              'TURN_API_HEALTH_VERIFIED',
+              'TURN_API_BRIDGE_READY',
+              'cmp -s',
+              'cp -al',
+          ):
+              assert required in s, f'missing {required}'
+          for forbidden in ('sudoers', '/etc/ssh', '/var/www', 'sqlcmd', 'mysql', 'rm -rf -- "$state"'):
+              assert forbidden not in s, f'forbidden {forbidden}'
+          print('Fixed turn-api deployment scope: PASS')
+          PY
+  deploy:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'issue_comment' &&
+      github.event.issue.number == 35 &&
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo instinct turn-api deploy'
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d2597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Deploy reviewed turn-api and wire shadow env
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          bash -n ops/instinct-bridge-turn-api-deploy.sh
+          remote=$(cat ops/instinct-bridge-turn-api-deploy.sh)
+          timeout 360 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"

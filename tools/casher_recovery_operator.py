@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Manual DBA recovery gate. No migration, schema apply, flags or history edits.
 Only the fixed last132 target. No CLI SQL, paths, host, image, or credentials."""
-import datetime,hashlib,json,os,re,secrets,shutil,signal,stat,subprocess,sys,tempfile,time,uuid
+import datetime,hashlib,json,os,re,secrets,shutil,signal,stat,subprocess,sys,tempfile,time,uuid,selectors
 from pathlib import Path
 IMAGE='mcr.microsoft.com/mssql/server@sha256:f37f7e7a69b4a2b009a838d72cc4327a8a54352e241e9cc245db95c85d166e3f'
 # Official same CU11-GDR1, Ubuntu 22.04 variant; the source SQL is untouched.
@@ -86,6 +86,10 @@ STARTUP_MARKERS={
  'CRASH_DUMP_SECONDARY_ACCESS':r'(?:core dump|crash dump|crash capture|pstack|gdb|dmesg|/proc/[0-9]+/(?:maps|mem|fd)).{0,160}(?:permission denied|operation not permitted|failed|not found)',
  'LOADER_OR_PAL':r'error while loading shared libraries|cannot open shared object file|exec format error|pal.{0,80}initialization.{0,80}failed|invalid mapping of address',
  'FILESYSTEM_READ_ONLY':r'read.only file system|no space left on device|disk quota exceeded',
+ 'CPU_TOPOLOGY_ASSERT':r'drtlgetprocessor(?:core)?count|sosnumap\.cpp|(?:assert.{0,180}(?:processor|cpu)|(?:processor|cpu).{0,180}(?:assert|topology mismatch)|number of processors.{0,100}(?:mismatch|invalid))',
+ 'SIGNAL_ABORT':r'\bsigabrt\b|\baborted\b',
+ 'SIGNAL_SEGFAULT':r'\bsigsegv\b|segmentation fault',
+ 'PAL_FATAL':r'\bpal.{0,160}(?:fatal|assert|failed)|fatal.{0,160}\bpal\b',
  'ENGINE_READY_MARKER':r'ready for client connections',
 }
 def classify_startup(raw):
@@ -102,16 +106,55 @@ def engine_state(name):
  exit_code=v.get('ExitCode')
  if type(exit_code) is not int or not 0<=exit_code<=255:exit_code=None
  return dict(status=status,oomKilled=v.get('OOMKilled') is True,exitCode=exit_code),str(v.get('Error') or '')
+def fatal_reason_codes(raw):
+ return sorted(set(re.findall(r'(?im)^\s*Reason:\s*(0x[0-9a-f]{1,8})\s*(?:$|\r)',raw)))[:8]
+def early_startup_logs(name):
+ # Read at most 512 KiB of the first non-following Docker log stream.
+ # No raw contents escape; the caller emits only the same static allowlist.
+ limit=512*1024;chunks=[];remaining=limit;deadline=time.monotonic()+15
+ with subprocess.Popen(['docker','logs',name],stdout=subprocess.PIPE,stderr=subprocess.STDOUT) as proc:
+  try:
+   with selectors.DefaultSelector() as sel:
+    sel.register(proc.stdout,selectors.EVENT_READ)
+    while remaining and time.monotonic()<deadline:
+     if not sel.select(max(0,deadline-time.monotonic())):break
+     data=os.read(proc.stdout.fileno(),min(65536,remaining))
+     if not data:break
+     chunks.append(data);remaining-=len(data)
+  finally:
+   if proc.poll() is None:proc.kill()
+   proc.wait(timeout=5)
+ return b''.join(chunks).decode('utf-8','replace')
 def startup_summary(name,reason):
  try:
   state,error=engine_state(name)
   logs=subprocess.run(['docker','logs','--tail','150',name],capture_output=True,text=True,timeout=20)
   raw=error+'\n'+logs.stdout+'\n'+logs.stderr if logs.returncode==0 else error
   markers=classify_startup(raw) if logs.returncode==0 else ['LOG_UNAVAILABLE']
-  print(json.dumps(dict(scope='isolated-engine-startup',reason=reason,markers=markers,sqlErrorNumbers=startup_error_numbers(raw),osErrorNumbers=startup_os_error_numbers(raw),**state),sort_keys=True),flush=True)
+  early=early_startup_logs(name)
+  print(json.dumps(dict(scope='isolated-engine-startup',reason=reason,markers=markers,earlyMarkers=classify_startup(early),earlyFatalReasonCodes=fatal_reason_codes(early),sqlErrorNumbers=startup_error_numbers(early+'\n'+raw),osErrorNumbers=startup_os_error_numbers(early+'\n'+raw),**state),sort_keys=True),flush=True)
  except Exception:print('CASHER_STARTUP_SUMMARY_UNAVAILABLE',flush=True)
+def cpu_pair():
+ allowed=sorted(os.sched_getaffinity(0))
+ if len(allowed)<2 or any(type(x) is not int or x<0 for x in allowed):fail('insufficient allowed host CPUs')
+ return ','.join(map(str,allowed[:2]))
+def parse_cpu_pair(raw):
+ if not re.fullmatch(r'[0-9]{1,7}(?:[-,][0-9]{1,7})',raw):fail('invalid CPU pair')
+ a,b=map(int,re.split('[-,]',raw))
+ if a>=b or ('-' in raw and b!=a+1):fail('invalid CPU pair')
+ return (a,b)
+def verify_cpu_pair(name,expected,effective=False):
+ configured=run(['docker','inspect','--format','{{.HostConfig.CpusetCpus}}',name])
+ if parse_cpu_pair(configured)!=parse_cpu_pair(expected):fail('configured CPU set mismatch')
+ if effective:
+  observed=run(['docker','exec',name,'awk','$1=="Cpus_allowed_list:" {print $2}', '/proc/self/status'])
+  if parse_cpu_pair(observed)!=parse_cpu_pair(expected):fail('effective CPU set mismatch')
+  print('CASHER_ISOLATED_CPUSET_VERIFIED_TWO_PERMITTED_CPUS',flush=True)
 def create_engine(name,token,password):
- run(['docker','create','--name',name,'--label','drvo.casher.recovery='+token,'--network','none','--memory','4g','--cpus','2','-e','ACCEPT_EULA=Y','-e','MSSQL_PID=Developer','-e','MSSQL_MEMORY_LIMIT_MB=2048','-e','MSSQL_SA_PASSWORD',IMAGE],env=dict(os.environ,MSSQL_SA_PASSWORD=password))
+ cpus=cpu_pair()
+ run(['docker','create','--name',name,'--label','drvo.casher.recovery='+token,'--network','none','--memory','4g','--cpus','2','--cpuset-cpus',cpus,'-e','ACCEPT_EULA=Y','-e','MSSQL_PID=Developer','-e','MSSQL_MEMORY_LIMIT_MB=2048','-e','MSSQL_SA_PASSWORD',IMAGE],env=dict(os.environ,MSSQL_SA_PASSWORD=password))
+ verify_cpu_pair(name,cpus)
+ return cpus
 def isolated_engine_mounts(name):
  if run(['docker','inspect','--format','{{.HostConfig.NetworkMode}}',name])!='none' or run(['docker','port',name]):fail('restore container not isolated')
  mounts=json.loads(run(['docker','inspect','--format','{{json .Mounts}}',name]))
@@ -211,12 +254,13 @@ def startup_probe(live=True):
  token=uuid.uuid4().hex;name='drvo-casher-recovery-'+token
  password='Fixture!Aa9'+secrets.token_hex(24);created=False;volumes=[]
  try:
-  stage('STARTUP_CONTAINER_CREATE');create_engine(name,token,password);created=True
+  stage('STARTUP_CONTAINER_CREATE');cpus=create_engine(name,token,password);created=True
   stage('STARTUP_CONTAINER_START')
   try:run(['docker','start',name])
   except Exception:startup_summary(name,'START_FAILED');raise
   volumes=isolated_engine_mounts(name)
   if wait_engine(name,password)!=17:fail('unexpected SQL engine major')
+  verify_cpu_pair(name,cpus,effective=True)
  finally:clean_engine(name,token,created,volumes)
  print('CASHER_ISOLATED_ENGINE_STARTUP_VERIFIED_NO_BACKUP_ATTACHED')
 def startup(approval):
@@ -238,12 +282,13 @@ def restore_isolated(backup,source_major,expected_sha,live=False,expected_alloca
  if not mem or int(mem[1])<(6 if live else 4)*1024**2:fail('insufficient isolated recovery memory')
  created=False;volumes=[]
  try:
-  stage('RESTORE_CONTAINER_CREATE');create_engine(name,token,password);created=True
+  stage('RESTORE_CONTAINER_CREATE');cpus=create_engine(name,token,password);created=True
   stage('RESTORE_CONTAINER_START')
   try:run(['docker','start',name])
   except Exception:startup_summary(name,'START_FAILED');raise
   volumes=isolated_engine_mounts(name)
   major=wait_engine(name,password)
+  verify_cpu_pair(name,cpus,effective=True)
   if major!=source_major:fail('restore engine differs from source')
   version=sql_container(name,password,'master',"SELECT CONVERT(varchar(40),SERVERPROPERTY('ProductVersion'));")
   if not re.fullmatch(r'17\.[0-9]+\.[0-9]+\.[0-9]+',version):fail('unknown SQL engine version')

@@ -139,12 +139,27 @@ class RecoveryContract(unittest.TestCase):
   with self.assertRaises(ValueError):r.parse_fs_probe(raw_fs.replace('10001:0:770:YES','private'))
  def test_same_cu_alternate_image_fixed_and_isolated(self):
   self.assertEqual(r.IMAGE,'mcr.microsoft.com/mssql/server@sha256:f37f7e7a69b4a2b009a838d72cc4327a8a54352e241e9cc245db95c85d166e3f')
-  with patch.object(r,'run') as command:
-   r.create_engine('fixture','a'*32,'Fixture!Aa9')
-   args=command.call_args.args[0]
+  with patch.object(r.os,'sched_getaffinity',return_value={5,7,9}),patch.object(r,'run',side_effect=['','5,7']) as command:
+   self.assertEqual(r.create_engine('fixture','a'*32,'Fixture!Aa9'),'5,7')
+   args=command.call_args_list[0].args[0]
    self.assertEqual(args[-1],r.IMAGE)
-   for key,val in [('--network','none'),('--memory','4g'),('--cpus','2')]:self.assertEqual(args[args.index(key)+1],val)
-   for flag in ['--privileged','--cap-add','--security-opt','--mount','-v','--cpuset-cpus']:self.assertNotIn(flag,args)
+   for key,val in [('--network','none'),('--memory','4g'),('--cpus','2'),('--cpuset-cpus','5,7')]:self.assertEqual(args[args.index(key)+1],val)
+   for flag in ['--privileged','--cap-add','--security-opt','--mount','-v']:self.assertNotIn(flag,args)
+ def test_cpu_pair_scope_and_effective_verification(self):
+  with patch.object(r.os,'sched_getaffinity',return_value={4}):
+   with self.assertRaises(ValueError):r.cpu_pair()
+  self.assertEqual(r.parse_cpu_pair('4-5'),(4,5))
+  for raw in ['0-3','0','1,1','2,1','secret']:
+   with self.assertRaises(ValueError):r.parse_cpu_pair(raw)
+  with patch.object(r,'run',side_effect=['4,5','4-5']):r.verify_cpu_pair('fixture','4,5',True)
+  with patch.object(r,'run',side_effect=['4,5','0-1']):
+   with self.assertRaises(ValueError):r.verify_cpu_pair('fixture','4,5',True)
+ def test_early_fatal_metadata_redaction(self):
+  raw='  Reason: 0x00000007\n  Signal: SIGABRT\nAssertion failed processor topology\narbitrary secret'
+  self.assertEqual(r.fatal_reason_codes(raw),['0x00000007'])
+  self.assertIn('CPU_TOPOLOGY_ASSERT',r.classify_startup(raw))
+  self.assertIn('SIGNAL_ABORT',r.classify_startup(raw))
+  self.assertNotIn('secret',str(r.classify_startup(raw)))
  def test_digest(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'test';p.write_bytes(b'abc');self.assertEqual(r.digest(p),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')

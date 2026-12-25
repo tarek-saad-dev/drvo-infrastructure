@@ -228,16 +228,32 @@ def receipt_dir(create=False):
     s=RECEIPT_DIR.lstat()
     if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=0o700:raise ValueError()
     return RECEIPT_DIR
+def product_values(raw):
+    vals={}
+    for line in raw.splitlines():
+        a=ASSIGN.match(line)
+        if not a:continue
+        key=a.group(1).decode()
+        if key not in ALLOWED:continue
+        if key in vals or not line.startswith(key.encode()+b'='):raise ValueError()
+        vals[key]=line[len(key)+1:].decode('utf-8')
+    if set(vals)!=ALLOWED or vals['PRODUCT_TARGET_RELEASE_MODE'] not in ('approved','paused') or vals['CASHER_PRODUCT_TARGET_LEDGER_READ']!='1' or any(vals[k]!='true' for k in p.PRODUCT_FLAGS):raise ValueError()
+    scopes=json.loads(vals['PRODUCT_TARGET_RELEASE_SCOPES_JSON'])
+    if not isinstance(scopes,list) or len(scopes)!=2 or any(not isinstance(x,dict) or set(x)!={'tenantId','branchId'} for x in scopes):raise ValueError()
+    if not re.fullmatch('[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}',str(scopes[0]['tenantId'])) or scopes[0]['tenantId']!=scopes[1]['tenantId'] or [x['branchId'] for x in scopes]!=[1,3]:raise ValueError()
+    return vals
+def product_digest(raw):
+    return hashlib.sha256(json.dumps(product_values(raw),sort_keys=True,separators=(',',':')).encode()).hexdigest()
 def stage_receipt(pin,raw,mode,stage_ns):
-    if mode not in ('approved','paused') or type(stage_ns) is not int or stage_ns<=0:raise ValueError()
-    return dict(hardeningMergeSha=pin['hardeningMergeSha'],qaRun=pin['qaRun'],releaseSha=pin['releaseSha'],mode=mode,configSha256=hashlib.sha256(raw).hexdigest(),stagedUtcNs=stage_ns)
+    if mode not in ('approved','paused') or product_values(raw)['PRODUCT_TARGET_RELEASE_MODE']!=mode or type(stage_ns) is not int or stage_ns<=0:raise ValueError()
+    return dict(hardeningMergeSha=pin['hardeningMergeSha'],qaRun=pin['qaRun'],releaseSha=pin['releaseSha'],mode=mode,configSha256=hashlib.sha256(raw).hexdigest(),productConfigSha256=product_digest(raw),stagedUtcNs=stage_ns)
 def load_stage_receipt(pin,raw=None):
     # Root-only metadata receipt, never a config copy or backup. Existing
     # records must have the exact schema, hardening identity and source hash.
     d=receipt_dir()
     o=json.loads(read_protected(d/'receipt.json',0,True).bytes)
-    if set(o)!={'hardeningMergeSha','qaRun','releaseSha','mode','configSha256','stagedUtcNs'} or o['hardeningMergeSha']!=pin['hardeningMergeSha'] or o['qaRun']!=pin['qaRun'] or not sha(o['releaseSha']) or o['mode'] not in ('approved','paused') or not re.fullmatch('[a-f0-9]{64}',o['configSha256']) or type(o['stagedUtcNs']) is not int or not 0<o['stagedUtcNs']<=time.time_ns():raise ValueError()
-    if raw is not None and hashlib.sha256(raw).hexdigest()!=o['configSha256']:raise ValueError()
+    if set(o)!={'hardeningMergeSha','qaRun','releaseSha','mode','configSha256','productConfigSha256','stagedUtcNs'} or o['hardeningMergeSha']!=pin['hardeningMergeSha'] or o['qaRun']!=pin['qaRun'] or not sha(o['releaseSha']) or o['mode'] not in ('approved','paused') or not re.fullmatch('[a-f0-9]{64}',o['configSha256']) or not re.fullmatch('[a-f0-9]{64}',o['productConfigSha256']) or type(o['stagedUtcNs']) is not int or not 0<o['stagedUtcNs']<=time.time_ns():raise ValueError()
+    if raw is not None and (hashlib.sha256(raw).hexdigest()!=o['configSha256'] or product_digest(raw)!=o['productConfigSha256']):raise ValueError()
     return o
 def persist_stage_receipt(pin,raw,mode,stage_ns):
     d=receipt_dir();path=d/'receipt.json'
@@ -269,12 +285,16 @@ def service_main_pid():
     r=subprocess.run(['/usr/bin/systemctl','show','casher','-p','MainPID','--value'],capture_output=True,text=True,timeout=6)
     if r.returncode or not re.fullmatch('[1-9][0-9]*',r.stdout.strip()):raise ValueError()
     return int(r.stdout.strip())
-def actual_runtime_evidence(pin,e,tenant):
+def actual_runtime_evidence(pin,e,tenant,raw):
     # No signed session fabrication. Verify service start and built artifact
     # after protected staging, actual unauthenticated refusal and health.
     r=load_stage_receipt(pin)
     if e['mode']!=r['mode'] or not e['readersRetained']:raise ValueError()
     expected=changes(e,tenant,'activate',True);expected['PRODUCT_TARGET_RELEASE_MODE']=e['mode']
+    full_hash_matches=hashlib.sha256(raw).hexdigest()==r['configSha256']
+    # Sanctioned deploy may add an unrelated generated secret. Prove exact
+    # prior canonical staged product values, not just a similar scope/mode.
+    if product_values(raw)!=expected or product_digest(raw)!=r['productConfigSha256']:raise ValueError()
     pid=service_main_pid();proc=Path('/proc')/str(pid)
     uid=pwd.getpwnam('casher').pw_uid
     if proc.stat().st_uid!=uid:raise ValueError()
@@ -304,7 +324,7 @@ def actual_runtime_evidence(pin,e,tenant):
         c=subprocess.run(['/usr/bin/curl','--silent','--show-error','--max-time','8','--output','/dev/null','--write-out','%{http_code}',url],capture_output=True,text=True,timeout=10)
         if c.returncode or c.stdout not in ('401','403'):raise ValueError()
     if pid!=service_main_pid():raise ValueError()
-    return dict(status='CASHER_PRODUCT_CONFIG_DEPLOYED_READ_ONLY_VERIFIED',releaseSha=pin['releaseSha'],qaRun=pin['qaRun'],mode=e['mode'],canonicalBranchesVerified=True,readersRetained=True,healthReady=True,runtimeStartAfterConfig=True,buildAfterConfig=True,explicitRuntimeEnvKeysMatched=len(seen),explicitRuntimeEnvComplete=len(seen)==len(expected),unauthenticatedBothBranchesDenied=True,signedProductionCapabilityVerified=False)
+    return dict(status='CASHER_PRODUCT_CONFIG_DEPLOYED_READ_ONLY_VERIFIED',releaseSha=pin['releaseSha'],qaRun=pin['qaRun'],mode=e['mode'],canonicalBranchesVerified=True,readersRetained=True,healthReady=True,exactStagedProductConfigVerified=True,fullConfigHashMatches=full_hash_matches,runtimeStartAfterConfig=True,buildAfterConfig=True,explicitRuntimeEnvKeysMatched=len(seen),explicitRuntimeEnvComplete=len(seen)==len(expected),unauthenticatedBothBranchesDenied=True,signedProductionCapabilityVerified=False)
 def remote(op,release,qa,pin):
     validate_pin(pin,release,qa)
     if op not in ('activate','pause','verify'):raise ValueError()
@@ -314,11 +334,13 @@ def remote(op,release,qa,pin):
     if op=='verify':
         e,tenant,snapshots=preflight(uid)
         changes(e,tenant,'activate',True)
-        proof=actual_runtime_evidence(pin,e,tenant)
+        proof=actual_runtime_evidence(pin,e,tenant,snapshots['.env.local'].bytes)
         unchanged(snapshots,uid);verify_main(release)
         print(json.dumps(proof,sort_keys=True),flush=True)
         return
     receipt_dir(create=True)
+    try:load_stage_receipt(pin)
+    except FileNotFoundError:pass
     fallback=False
     try:
         e,tenant,snapshots=preflight(uid)
@@ -341,6 +363,8 @@ def remote(op,release,qa,pin):
     else:unchanged(snapshots,uid)
     stage('VPS-FINAL_RECHECK_VERIFIED')
     print('CASHER_PRODUCT_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY',flush=True)
+    # Verify complete canonical product flag set before publishing bytes.
+    stage_receipt(pin,new,'approved' if op=='activate' else 'paused',time.time_ns())
     changed=atomic_change(APP/'.env.local',old,new,uid)
     persist_stage_receipt(pin,new,'approved' if op=='activate' else 'paused',time.time_ns())
     print(json.dumps(dict(status='CASHER_PRODUCT_CONFIG_STAGED_REDEPLOY_REQUIRED',operation=op,releaseSha=release,qaRun=qa,changed=changed,scopedHardeningVerified=True,unrelatedConfigPreserved=True,readersRetained=True,needsSanctionedDeploy=True),sort_keys=True),flush=True)
@@ -376,7 +400,7 @@ def live():
                     if op=='verify':
                         n=v.get('explicitRuntimeEnvKeysMatched')
                         expected=dict(status='CASHER_PRODUCT_CONFIG_DEPLOYED_READ_ONLY_VERIFIED',releaseSha=release,qaRun=qa,mode=v.get('mode'),canonicalBranchesVerified=True,readersRetained=True,healthReady=True,runtimeStartAfterConfig=True,buildAfterConfig=True,explicitRuntimeEnvKeysMatched=n,explicitRuntimeEnvComplete=n==len(ALLOWED),unauthenticatedBothBranchesDenied=True,signedProductionCapabilityVerified=False)
-                        if type(n) is int and 0<=n<=len(ALLOWED) and v.get('mode') in ('approved','paused') and v==expected:proof=v
+                        if type(v.get('fullConfigHashMatches')) is bool and type(n) is int and 0<=n<=len(ALLOWED) and v.get('mode') in ('approved','paused') and v==expected:proof=v
                     elif type(v.get('changed')) is bool and v==expected:proof=v
                 except Exception:pass
         if r.returncode or proof is None:raise ValueError()

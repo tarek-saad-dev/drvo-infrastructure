@@ -90,14 +90,39 @@ class TestRelease(unittest.TestCase):
    with self.assertRaises(ValueError):r.verify_release(receipt_pin,'fixture-token','pause')
  def test_hash_bound_pause_only(self):
   p=dict(hardeningMergeSha='c'*40,qaRun=1234,releaseSha='b'*40)
-  raw=b'KEEP=1\nPRODUCT_TARGET_RELEASE_MODE=approved\nPRODUCT_TARGET_LEDGER_ENABLED=true\n'
+  raw=b'KEEP=1\n'+b''.join(k.encode()+b'='+v.encode()+b'\n' for k,v in r.changes(self.e,self.tenant,'activate',True).items())
   receipt=r.stage_receipt(p,raw,'approved',1234)
   paused=r.fallback_pause_bytes(raw,receipt,p)
   self.assertEqual(paused,raw.replace(b'MODE=approved',b'MODE=paused'))
   with self.assertRaises(ValueError):r.fallback_pause_bytes(raw+b'OTHER=2\n',receipt,p)
   with self.assertRaises(ValueError):r.fallback_pause_bytes(raw,receipt,p|{'qaRun':1235})
   raw2=raw+b'PRODUCT_TARGET_RELEASE_MODE=approved\n'
-  with self.assertRaises(ValueError):r.fallback_pause_bytes(raw2,r.stage_receipt(p,raw2,'approved',1234),p)
+  with self.assertRaises(ValueError):r.stage_receipt(p,raw2,'approved',1234)
+  self.assertEqual(r.product_digest(raw),r.product_digest(raw+b'UNRELATED=changed\n'))
+  self.assertNotEqual(r.product_digest(raw),r.product_digest(paused))
+ def test_verify_requires_current_exact_head_build_and_health(self):
+  from types import SimpleNamespace
+  release='b'*40;old='c'*40
+  with tempfile.TemporaryDirectory() as td:
+   app=pathlib.Path(td);(app/'.git').mkdir();(app/'.next').mkdir();(app/'.next/BUILD_ID').write_text('fixture')
+   calls=[]
+   def shell(args,input=None,timeout=45):
+    return ((release+'\n').encode() if args[1:] == ['rev-parse','HEAD'] else b'')
+   def process(args,**kwargs):
+    calls.append(args)
+    return SimpleNamespace(returncode=0,stdout='200' if args[0].endswith('curl') else 'casher' if 'User' in args else '')
+   with patch.object(r,'APP',app),patch.object(r.os,'geteuid',return_value=0),patch.object(r,'as_app',side_effect=shell),patch.object(r.subprocess,'run',side_effect=process):
+    r.runtime_ready(release,'verify',old)
+    self.assertTrue(any('is-active' in a for a in calls))
+    self.assertTrue(any('http://127.0.0.1:3000/api/health/ready' in a for a in calls))
+    def down(args,**kwargs):
+     if 'http://127.0.0.1:3000/api/health/ready' in args:return SimpleNamespace(returncode=0,stdout='503')
+     return process(args,**kwargs)
+    with patch.object(r.subprocess,'run',side_effect=down),self.assertRaises(ValueError):r.runtime_ready(release,'verify',old)
+    with patch.object(r,'as_app',return_value=(old+'\n').encode()),self.assertRaises(ValueError):r.runtime_ready(release,'verify',old)
+    (app/'.next/BUILD_ID').unlink()
+    with self.assertRaises(ValueError):r.runtime_ready(release,'verify',old)
 if __name__=='__main__': unittest.main()
+
 
 

@@ -49,8 +49,11 @@ trap finish EXIT
 
 tar -xzf - -C "$stage" --no-same-owner --no-same-permissions
 [[ -f "$stage/images.tar" && -f "$stage/deploy/compose.yml" ]]
+# Images this project owns now, so replaced ones can be removed by id once the new ones pass.
+owned() { docker image ls --no-trunc -q --filter "reference=new-instinct-*"; docker ps -a --no-trunc --filter label=com.docker.compose.project=new-instinct --format '{{.ID}}' | xargs -r docker inspect -f '{{.Image}}'; }
+before=$(owned | sort -u)
 docker load -q -i "$stage/images.tar" >/dev/null
-for i in agent desktop; do docker image inspect "new-instinct-$i:$sha" >/dev/null; done
+for i in agent desktop phone; do docker image inspect "new-instinct-$i:$sha" >/dev/null; done
 rm -f "$stage/images.tar"
 rm -rf -- "${root:?}/releases/$sha"
 mv "$stage/deploy" "$root/releases/$sha"
@@ -59,7 +62,7 @@ echo NEW_INSTINCT_IMAGES_LOADED
 
 install -d -m 0700 "$etc"
 bash "$root/releases/$sha/make-env.sh" "$etc"
-install -d -m 0750 -o new-instinct -g new-instinct "$state" "$state/data" "$state/workspace" "$state/desk"
+install -d -m 0750 -o new-instinct -g new-instinct "$state" "$state/data" "$state/workspace" "$state/desk" "$state/phone"
 
 switched=true
 up "$sha"
@@ -72,7 +75,15 @@ for d in "$root"/releases/*/; do
   old=$(basename "$d")
   [[ "$old" =~ ^[0-9a-f]{40}$ && "$old" != "$sha" && "$old" != "$previous" ]] || continue
   rm -rf -- "${root:?}/releases/$old"
-  docker image rm "new-instinct-agent:$old" "new-instinct-desktop:$old" >/dev/null 2>&1 || true
+  docker image rm "new-instinct-agent:$old" "new-instinct-desktop:$old" "new-instinct-phone:$old" >/dev/null 2>&1 || true
+done
+# Untagged leftovers. Matched by this project's own entrypoints, so no other project's image is touched;
+# docker refuses to remove one that is still in use.
+for id in $before $(docker image ls --no-trunc -q --filter dangling=true); do
+  [[ "$(docker image inspect -f '{{len .RepoTags}}' "$id" 2>/dev/null || echo 1)" == 0 ]] || continue
+  case "$(docker image inspect -f '{{json .Config.Entrypoint}}' "$id")" in
+    '["tini","-g","--","/opt/desktop/start.sh"]'|'["tini","-g","--","/opt/phone/start.sh"]'|'["/app/deploy/entrypoint.sh"]') docker image rm "$id" >/dev/null 2>&1 && echo NEW_INSTINCT_OLD_IMAGE_REMOVED || true ;;
+  esac
 done
 switched=false
 

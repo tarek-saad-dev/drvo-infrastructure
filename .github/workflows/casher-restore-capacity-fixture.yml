@@ -1,0 +1,31 @@
+name: Casher ephemeral restore capacity (no data)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/casher-restore-capacity-fixture.yml'
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Measure only available disposable restore resources
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:f37f7e7a69b4a2b009a838d72cc4327a8a54352e241e9cc245db95c85d166e3f'
+          docker pull "$image" >/dev/null
+          python3 - <<'PY'
+          import json, pathlib, re, shutil, subprocess
+          root=pathlib.Path(subprocess.check_output(['docker','info','--format','{{.DockerRootDir}}'],text=True).strip())
+          tmp=pathlib.Path('/tmp')
+          mem=re.search(r'^MemAvailable:\s+(\d+) kB$',pathlib.Path('/proc/meminfo').read_text(),re.M)
+          gib=1024**3
+          # Known live metadata allocation only; no production credentials/file.
+          allocation=14864*1024**2
+          same=root.stat().st_dev==tmp.stat().st_dev
+          df=shutil.disk_usage(root).free
+          tf=shutil.disk_usage(tmp).free
+          print(json.dumps(dict(scope='capacity-fixture-only',dockerFreeMiB=df//1024**2,tempFreeMiB=tf//1024**2,sameFilesystem=same,memoryAvailableMiB=int(mem[1])//1024 if mem else None,sourceAllocationMiB=allocation//1024**2,remainingDockerAfterAllocationAndReserveMiB=(df-allocation-2*gib)//1024**2,minimumMemoryPass=bool(mem and int(mem[1])>=6*1024**2)),sort_keys=True))
+          PY

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stage exact reviewed CUT product flags only. No deployment, restart, SQL write or backup."""
-import base64, hashlib, json, os, pwd, re, shlex, stat, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import base64, hashlib, json, os, pwd, re, shlex, stat, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from collections import namedtuple
 from pathlib import Path
 import casher_product_scope_preflight as p
@@ -12,7 +12,7 @@ RECEIPT_DIR=Path('/var/lib/drvo-casher-product-release')
 ALLOWED=set(p.PRODUCT_FLAGS)|{'CASHER_PRODUCT_TARGET_LEDGER_READ','PRODUCT_TARGET_RELEASE_MODE','PRODUCT_TARGET_RELEASE_SCOPES_JSON'}
 ASSIGN=re.compile(rb'^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=')
 Snapshot=namedtuple('Snapshot','bytes identity uid gid mode')
-STAGES={'OWNER_REQUEST_VERIFIED','EXACT_PIN_VERIFIED','CURRENT_MAIN_VERIFIED','HARDENING_PR_VERIFIED','SIGNED_QA_RUN_VERIFIED','SIGNED_QA_JOB_VERIFIED','QA_ONLY_DIFF_VERIFIED','HARDENING_TREE_VERIFIED','RECEIPT_DIFF_VERIFIED','LATEST_DEPLOY_VERIFIED','VPS-EXACT_RUNTIME_VERIFIED','VPS-CANONICAL_SCOPE_AND_PREREQS_VERIFIED','VPS-DOTENV_SEMANTICS_VERIFIED','VPS-FINAL_RECHECK_VERIFIED'}
+STAGES={'VPS-RUNTIME_CAPACITY_VERIFIED','VPS-RUNTIME_CHECKOUT_VERIFIED','VPS-RUNTIME_BUILD_VERIFIED','VPS-RUNTIME_SERVICE_VERIFIED','VPS-RUNTIME_HEALTH_VERIFIED','VPS-PROTECTED_CONFIG_FILES_VERIFIED','VPS-RECEIPT_DIR_VERIFIED','OWNER_REQUEST_VERIFIED','EXACT_PIN_VERIFIED','CURRENT_MAIN_VERIFIED','HARDENING_PR_VERIFIED','SIGNED_QA_RUN_VERIFIED','SIGNED_QA_JOB_VERIFIED','QA_ONLY_DIFF_VERIFIED','HARDENING_TREE_VERIFIED','RECEIPT_DIFF_VERIFIED','LATEST_DEPLOY_VERIFIED','VPS-EXACT_RUNTIME_VERIFIED','VPS-CANONICAL_SCOPE_AND_PREREQS_VERIFIED','VPS-DOTENV_SEMANTICS_VERIFIED','VPS-FINAL_RECHECK_VERIFIED'}
 def stage(s):
     if s not in STAGES:raise ValueError()
     print('CASHER_PRODUCT_CONFIG_STAGE='+s,flush=True)
@@ -165,23 +165,26 @@ def capacity_ready():
     free=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
     if not free or int(free[1])<2*1024**2 or os.getloadavg()[0]>2*max(1,os.cpu_count() or 1):raise ValueError()
 def runtime_ready(release,operation='activate',merged=None):
-    if operation=='activate':capacity_ready()
+    if operation=='activate':capacity_ready();stage('VPS-RUNTIME_CAPACITY_VERIFIED')
     if os.geteuid()!=0 or APP.resolve()!=APP or not APP.is_dir():raise ValueError()
     for name in (('.git','.next','.next/BUILD_ID') if operation in ('activate','verify') else ('.git',)):
         target=APP/name
         if target.is_symlink() or not target.exists():raise ValueError()
+    stage('VPS-RUNTIME_BUILD_VERIFIED')
     head=as_app(['/usr/bin/git','rev-parse','HEAD']).decode().strip()
     if head not in ((release,) if operation in ('activate','verify') else (release,merged)):raise ValueError()
-    as_app(['/usr/bin/git','diff','--quiet']);as_app(['/usr/bin/git','diff','--cached','--quiet'])
+    as_app(['/usr/bin/git','diff','--quiet']);as_app(['/usr/bin/git','diff','--cached','--quiet']);stage('VPS-RUNTIME_CHECKOUT_VERIFIED')
     def svc(arg):
         s=subprocess.run(['/usr/bin/systemctl',*arg],capture_output=True,text=True,timeout=6)
         if s.returncode:raise ValueError()
         return s.stdout.strip()
     if operation in ('activate','verify'):svc(['is-active','--quiet','casher'])
     if svc(['show','casher','-p','User','--value'])!='casher':raise ValueError()
+    stage('VPS-RUNTIME_SERVICE_VERIFIED')
     for url in (('http://127.0.0.1:3000/login','http://127.0.0.1:3000/api/health/ready') if operation in ('activate','verify') else ()):
         c=subprocess.run(['/usr/bin/curl','--silent','--show-error','--max-time','8','--output','/dev/null','--write-out','%{http_code}',url],capture_output=True,text=True,timeout=10)
         if c.returncode or c.stdout!='200':raise ValueError()
+    if operation in ('activate','verify'):stage('VPS-RUNTIME_HEALTH_VERIFIED')
 SEMANTIC=r"""
 const fs=require('fs'),dotenv=require('dotenv'), x=JSON.parse(fs.readFileSync(0,'utf8'));
 const before=dotenv.parse(Buffer.from(x.before,'base64')),after=dotenv.parse(Buffer.from(x.after,'base64'));
@@ -205,6 +208,7 @@ def preflight(uid):
         except FileNotFoundError:
             if name=='.env.local':raise ValueError()
             snapshots[name]=None
+    stage('VPS-PROTECTED_CONFIG_FILES_VERIFIED')
     # One exact same read-only query and policy from #150. Tenant kept only in
     # memory inside the VPS; all externally printed results are booleans.
     marker='process.stdout.write(JSON.stringify(result));'
@@ -338,7 +342,7 @@ def remote(op,release,qa,pin):
         unchanged(snapshots,uid);verify_main(release)
         print(json.dumps(proof,sort_keys=True),flush=True)
         return
-    receipt_dir(create=True)
+    receipt_dir(create=True);stage('VPS-RECEIPT_DIR_VERIFIED')
     try:load_stage_receipt(pin)
     except FileNotFoundError:pass
     fallback=False
@@ -368,6 +372,77 @@ def remote(op,release,qa,pin):
     changed=atomic_change(APP/'.env.local',old,new,uid)
     persist_stage_receipt(pin,new,'approved' if op=='activate' else 'paused',time.time_ns())
     print(json.dumps(dict(status='CASHER_PRODUCT_CONFIG_STAGED_REDEPLOY_REQUIRED',operation=op,releaseSha=release,qaRun=qa,changed=changed,scopedHardeningVerified=True,unrelatedConfigPreserved=True,readersRetained=True,needsSanctionedDeploy=True),sort_keys=True),flush=True)
+# Same one-session fail-closed transport as the reviewed recovery operator.
+# Remote code cannot reach any mutation until the runner has seen its marker
+# and explicitly acknowledges on this exact session. Never retry past marker.
+TRANSPORT_READY=b'CASHER_PRODUCT_CONFIG_REMOTE_READY_NO_MUTATION\n'
+TRANSPORT_ACK=b'CASHER_PRODUCT_CONFIG_ACK_FIXED_OPERATION\n'
+MAX_LINE=8192
+class PreflightConnectTimeout(ValueError):pass
+def transport_diag(stream,observed):
+    while True:
+        raw=stream.readline(MAX_LINE+1)
+        if not raw:return
+        if len(raw)>MAX_LINE:
+            while raw and not raw.endswith(b'\n'):raw=stream.readline(MAX_LINE+1)
+            continue
+        raw=raw.rstrip(b'\r\n')
+        if re.fullmatch(rb'ssh: connect to host [^\r\n]+ port [0-9]{1,5}: Connection timed out',raw):
+            observed.add('SSH_CONNECT_TIMEOUT')
+            print('CASHER_PRODUCT_CONFIG_SSH_CONNECT_TIMEOUT',flush=True)
+        elif raw==b'CASHER_PRODUCT_CONFIG_REFUSED':
+            print('CASHER_PRODUCT_CONFIG_REMOTE_REFUSED',flush=True)
+def remote_handshake(op,release,qa,pin):
+    validate_pin(pin,release,qa)
+    if op not in ('activate','pause','verify') or os.geteuid()!=0:raise ValueError()
+    # No config file read/write, directory creation, SQL, network mutation or
+    # process restart before ACK. EOF or unexpected frame is a refusal.
+    sys.stdout.buffer.write(TRANSPORT_READY);sys.stdout.buffer.flush()
+    if sys.stdin.buffer.readline(MAX_LINE+1)!=TRANSPORT_ACK:raise ValueError()
+    remote(op,release,qa,pin)
+def transport(ssh):
+    print('CASHER_PRODUCT_CONFIG_SSH_CONNECTING_NO_MUTATION',flush=True)
+    with subprocess.Popen(ssh,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
+        observed=set()
+        diag=threading.Thread(target=transport_diag,args=(proc.stderr,observed),daemon=True)
+        diag.start()
+        try:
+            marker=proc.stdout.readline(MAX_LINE+1)
+            if not marker:
+                # Only exact OpenSSH connect-timeout, exit255, EOF before
+                # marker and no ACK ever sent permits one retry.
+                try:rc=proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:raise ValueError()
+                diag.join(timeout=2)
+                if rc==255 and not diag.is_alive() and 'SSH_CONNECT_TIMEOUT' in observed:raise PreflightConnectTimeout()
+                raise ValueError()
+            if marker!=TRANSPORT_READY:raise ValueError()
+            print('CASHER_PRODUCT_CONFIG_REMOTE_MARKER_VERIFIED_ACK_NO_RETRY',flush=True)
+            proc.stdin.write(TRANSPORT_ACK);proc.stdin.flush();proc.stdin.close()
+            # Bound output and keep only known diagnostic/prevalidated proof
+            # lines for later handling. Unknown output is discarded.
+            lines=[];size=0
+            while True:
+                raw=proc.stdout.readline(MAX_LINE+1)
+                if not raw:break
+                if len(raw)>MAX_LINE:
+                    while raw and not raw.endswith(b'\n'):raw=proc.stdout.readline(MAX_LINE+1)
+                    continue
+                line=raw.rstrip(b'\r\n').decode('utf-8',errors='replace')
+                if line in ('CASHER_PRODUCT_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY','CASHER_PRODUCT_CONFIG_HASH_BOUND_PAUSE_ONLY') or (line.startswith('CASHER_PRODUCT_CONFIG_STAGE=') and line.split('=',1)[1] in STAGES) or re.fullmatch(r'CASHER_PRODUCT_CONFIG_API_HTTP=[45][0-9]{2}',line) or line.startswith('{'):
+                    size+=len(raw)
+                    if size>65536:raise ValueError()
+                    lines.append(line)
+            rc=proc.wait(timeout=10);diag.join(timeout=2)
+            return subprocess.CompletedProcess(ssh,rc,stdout='\n'.join(lines))
+        finally:
+            if proc.poll() is None:proc.kill();proc.wait(timeout=10)
+            diag.join(timeout=2)
+def run_session(ssh):
+    try:return transport(ssh)
+    except PreflightConnectTimeout:
+        print('CASHER_PRODUCT_CONFIG_ONE_PRE_MARKER_CONNECT_TIMEOUT_RETRY',flush=True)
+        return transport(ssh)
 def live():
     c={k:os.environ[v] for k,v in dict(repo='GITHUB_REPOSITORY',ref='GITHUB_REF',actor='GITHUB_ACTOR',trigger='GITHUB_TRIGGERING_ACTOR',event='GITHUB_EVENT_NAME',attempt='GITHUB_RUN_ATTEMPT',sha='GITHUB_SHA').items()}
     op,release,qa=request(json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()),c)
@@ -385,9 +460,9 @@ def live():
         source='import base64,sys,types;m=types.ModuleType("casher_product_scope_preflight");sys.modules[m.__name__]=m;exec(compile(base64.b64decode("'+enc(Path(__file__).with_name('casher_product_scope_preflight.py'))+'"),"preflight","exec"),m.__dict__);exec(compile(base64.b64decode("'+enc(Path(__file__))+'"),"scoped-release","exec"))'
         payload=base64.b64encode(json.dumps(pin).encode()).decode()
         command='admin python3 -B -c '+shlex.quote(source)+' --remote '+op+' '+release+' '+str(qa)+' '+payload
-        ssh=['ssh','-T','-F','/dev/null','-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+str(pins),'-o','ConnectTimeout=15','-i',str(key),'drvo-automation@'+host,command]
-        # No retry: a lost result may follow a successful atomic replacement.
-        r=subprocess.run(ssh,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=175)
+        ssh=['timeout','175s','ssh','-T','-F','/dev/null','-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+str(pins),'-o','ConnectTimeout=15','-i',str(key),'drvo-automation@'+host,command]
+        # One retry only for exact SSH timeout before the remote handshake.
+        r=run_session(ssh)
         proof=None
         for line in r.stdout.splitlines():
             if line in ('CASHER_PRODUCT_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY','CASHER_PRODUCT_CONFIG_HASH_BOUND_PAUSE_ONLY'):print(line,flush=True)
@@ -416,7 +491,7 @@ if __name__=='__main__':
                 verify_scope_proof(pin,os.environ.get('GH_TOKEN'))
                 verify_scope_proof(pin,None)
                 print('CASHER_PRODUCT_EXACT_PUBLIC_AND_AUTHENTICATED_PROOF_FIXTURE_PASS',flush=True)
-        elif len(sys.argv)==6 and sys.argv[1]=='--remote':remote(sys.argv[2],sys.argv[3],int(sys.argv[4]),json.loads(base64.b64decode(sys.argv[5],validate=True)))
+        elif len(sys.argv)==6 and sys.argv[1]=='--remote':remote_handshake(sys.argv[2],sys.argv[3],int(sys.argv[4]),json.loads(base64.b64decode(sys.argv[5],validate=True)))
         else:raise ValueError()
     except Exception:
         print('CASHER_PRODUCT_CONFIG_REFUSED',file=sys.stderr,flush=True)

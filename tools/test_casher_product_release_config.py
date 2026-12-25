@@ -76,5 +76,17 @@ class TestRelease(unittest.TestCase):
     old=responses[path];responses[path]=bad
     with self.subTest(path=path),self.assertRaises(ValueError):r.verify_release(pin,'fixture-token')
     responses[path]=old
+   # A failed doc-receipt deploy still allows safe pause, never fresh activation.
+   receipt='f'*40;failed={'head_branch':'main','head_sha':receipt,'status':'completed','conclusion':'failure','path':'.github/workflows/deploy-vps.yml'}
+   responses['/git/ref/heads/main']={'object':{'sha':receipt}}
+   docpath='docs/accounting/product-release-rollout-receipt.md'
+   responses['/compare/'+release+'...'+receipt]={'status':'ahead','behind_by':0,'files':[{'filename':docpath,'status':'added'}]}
+   dep='/actions/workflows/deploy-vps.yml/runs?branch=main&per_page=30'
+   responses[dep]['workflow_runs'].insert(0,failed)
+   receipt_pin=pin|{'releaseSha':receipt}
+   r.verify_release(receipt_pin,'fixture-token','pause')
+   with self.assertRaises(ValueError):r.verify_release(receipt_pin,'fixture-token','activate')
+   responses['/compare/'+release+'...'+receipt]['files'].append({'filename':'src/runtime.ts','status':'modified'})
+   with self.assertRaises(ValueError):r.verify_release(receipt_pin,'fixture-token','pause')
 if __name__=='__main__': unittest.main()
 

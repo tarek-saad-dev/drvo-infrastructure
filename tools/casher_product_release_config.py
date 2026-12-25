@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stage exact reviewed CUT product flags only. No deployment, restart, SQL write or backup."""
-import base64, json, os, pwd, re, shlex, stat, subprocess, sys, tempfile, urllib.request
+import base64, json, os, pwd, re, shlex, stat, subprocess, sys, tempfile, urllib.error, urllib.request
 from collections import namedtuple
 from pathlib import Path
 import casher_product_scope_preflight as p
@@ -11,6 +11,10 @@ PIN='docs/casher-product-release-config-pin.json'
 ALLOWED=set(p.PRODUCT_FLAGS)|{'CASHER_PRODUCT_TARGET_LEDGER_READ','PRODUCT_TARGET_RELEASE_MODE','PRODUCT_TARGET_RELEASE_SCOPES_JSON'}
 ASSIGN=re.compile(rb'^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=')
 Snapshot=namedtuple('Snapshot','bytes identity uid gid mode')
+STAGES={'OWNER_REQUEST_VERIFIED','EXACT_PIN_VERIFIED','CURRENT_MAIN_VERIFIED','HARDENING_PR_VERIFIED','SIGNED_QA_RUN_VERIFIED','SIGNED_QA_JOB_VERIFIED','QA_ONLY_DIFF_VERIFIED','HARDENING_TREE_VERIFIED','RECEIPT_DIFF_VERIFIED','LATEST_DEPLOY_VERIFIED','VPS-EXACT_RUNTIME_VERIFIED','VPS-CANONICAL_SCOPE_AND_PREREQS_VERIFIED','VPS-DOTENV_SEMANTICS_VERIFIED','VPS-FINAL_RECHECK_VERIFIED'}
+def stage(s):
+    if s not in STAGES:raise ValueError()
+    print('CASHER_PRODUCT_CONFIG_STAGE='+s,flush=True)
 def sha(v):return isinstance(v,str) and re.fullmatch('[a-f0-9]{40}',v) is not None
 def request(event,c):
     i=event.get('issue',{});m=event.get('comment',{})
@@ -98,29 +102,39 @@ def validate_pin(pin,release,qa):
 def api(path,token=None):
     h={'User-Agent':'casher-product-release-fixed','Accept':'application/vnd.github+json'}
     if token:h['Authorization']='Bearer '+token
-    with urllib.request.urlopen(urllib.request.Request('https://api.github.com/repos/'+CASHER+path,headers=h),timeout=15) as response:return json.loads(response.read(4*1024*1024))
+    try:
+        with urllib.request.urlopen(urllib.request.Request('https://api.github.com/repos/'+CASHER+path,headers=h),timeout=15) as response:return json.loads(response.read(4*1024*1024))
+    except urllib.error.HTTPError as e:
+        if 400<=e.code<=599:print('CASHER_PRODUCT_CONFIG_API_HTTP='+str(e.code),flush=True)
+        raise ValueError()
 def verify_main(release,token=None):
     if api('/git/ref/heads/main',token).get('object',{}).get('sha')!=release:raise ValueError()
 def verify_release(pin,token,operation='activate'):
-    release=pin['releaseSha'];merged=pin['hardeningMergeSha'];verify_main(release,token)
+    release=pin['releaseSha'];merged=pin['hardeningMergeSha'];verify_main(release,token);stage('CURRENT_MAIN_VERIFIED')
     pr=api('/pulls/'+str(pin['hardeningPr']),token)
     if pr.get('merged') is not True or pr.get('merge_commit_sha')!=merged or pr.get('head',{}).get('sha')!=pin['hardeningHead'] or pr.get('head',{}).get('repo',{}).get('full_name')!=CASHER or pr.get('base',{}).get('ref')!='main':raise ValueError()
+    stage('HARDENING_PR_VERIFIED')
     qa=api('/actions/runs/'+str(pin['qaRun']),token)
     if qa.get('id')!=pin['qaRun'] or qa.get('head_repository',{}).get('full_name')!=CASHER or qa.get('head_sha')!=pin['qaHead'] or qa.get('path','').split('@')[0]!=pin['qaWorkflow'] or qa.get('status')!='completed' or qa.get('conclusion')!='success' or qa.get('event')!='push' or qa.get('run_attempt')!=1:raise ValueError()
+    stage('SIGNED_QA_RUN_VERIFIED')
     jobs=api('/actions/runs/'+str(pin['qaRun'])+'/jobs?per_page=100',token).get('jobs',[])
     if not any(j.get('name')==pin['qaJob'] and j.get('conclusion')=='success' for j in jobs):raise ValueError()
+    stage('SIGNED_QA_JOB_VERIFIED')
     diff=api('/compare/'+pin['hardeningHead']+'...'+pin['qaHead'],token)
     if diff.get('status')!='ahead' or diff.get('behind_by')!=0 or sorted(f.get('filename') for f in diff.get('files',[]))!=sorted(pin['qaFiles']):raise ValueError()
+    stage('QA_ONLY_DIFF_VERIFIED')
     # Compare actual Git trees, not a path count or a merge message.
     source=api('/git/commits/'+pin['hardeningHead'],token).get('tree',{}).get('sha')
     deployed=api('/git/commits/'+merged,token).get('tree',{}).get('sha')
     if not sha(source) or deployed!=source:raise ValueError()
+    stage('HARDENING_TREE_VERIFIED')
     # A separately reviewed docs-only receipt can trigger the established
     # main push deployment when workflow_dispatch is unavailable. This one
     # literal non-runtime path is the only permitted post-hardening diff.
     if release!=merged:
         receipt=api('/compare/'+merged+'...'+release,token)
         if receipt.get('status')!='ahead' or receipt.get('behind_by')!=0 or len(receipt.get('files',[]))!=1 or receipt['files'][0].get('filename')!='docs/accounting/product-release-rollout-receipt.md' or receipt['files'][0].get('status') not in ('added','modified'):raise ValueError()
+    stage('RECEIPT_DIFF_VERIFIED')
     runs=api('/actions/workflows/deploy-vps.yml/runs?branch=main&per_page=30',token).get('workflow_runs',[])
     if any(r.get('head_branch')=='main' and r.get('status')!='completed' for r in runs):raise ValueError()
     latest=next((r for r in runs if r.get('head_branch')=='main'),None)
@@ -132,7 +146,7 @@ def verify_release(pin,token,operation='activate'):
         # proof hardening had successfully deployed before any activation.
         if not any(good(r) and r.get('head_sha') in (merged,release) for r in runs):raise ValueError()
     else:raise ValueError()
-    verify_main(release,token)
+    verify_main(release,token);stage('LATEST_DEPLOY_VERIFIED')
 def as_app(args,input=None,timeout=45):
     r=subprocess.run(['/usr/sbin/runuser','-u','casher','--','/usr/bin/env','-i','PATH=/usr/local/bin:/usr/bin:/bin','LANG=C.UTF-8','HOME=/home/casher',*args],cwd=APP,input=input,capture_output=True,timeout=timeout)
     if r.returncode:raise ValueError()
@@ -206,17 +220,20 @@ def remote(op,release,qa,pin):
     uid=pwd.getpwnam('casher').pw_uid
     # No administrator command from the event; exact fixed action only.
     runtime_ready(release,op,pin['hardeningMergeSha']);verify_main(release)
+    stage('VPS-EXACT_RUNTIME_VERIFIED')
     e,tenant,snapshots=preflight(uid)
-    d=changes(e,tenant,op,True);old=snapshots['.env.local']
-    new=edit_config(old.bytes,d);semantic_check(old.bytes,new,d)
+    d=changes(e,tenant,op,True);old=snapshots['.env.local'];stage('VPS-CANONICAL_SCOPE_AND_PREREQS_VERIFIED')
+    new=edit_config(old.bytes,d);semantic_check(old.bytes,new,d);stage('VPS-DOTENV_SEMANTICS_VERIFIED')
     verify_main(release);runtime_ready(release,op,pin['hardeningMergeSha']);unchanged(snapshots,uid)
+    stage('VPS-FINAL_RECHECK_VERIFIED')
     print('CASHER_PRODUCT_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY',flush=True)
     changed=atomic_change(APP/'.env.local',old,new,uid)
     print(json.dumps(dict(status='CASHER_PRODUCT_CONFIG_STAGED_REDEPLOY_REQUIRED',operation=op,releaseSha=release,qaRun=qa,changed=changed,scopedHardeningVerified=True,unrelatedConfigPreserved=True,readersRetained=True,needsSanctionedDeploy=True),sort_keys=True),flush=True)
 def live():
     c={k:os.environ[v] for k,v in dict(repo='GITHUB_REPOSITORY',ref='GITHUB_REF',actor='GITHUB_ACTOR',trigger='GITHUB_TRIGGERING_ACTOR',event='GITHUB_EVENT_NAME',attempt='GITHUB_RUN_ATTEMPT',sha='GITHUB_SHA').items()}
     op,release,qa=request(json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()),c)
-    pin=validate_pin(json.loads(Path(PIN).read_text()),release,qa)
+    stage('OWNER_REQUEST_VERIFIED')
+    pin=validate_pin(json.loads(Path(PIN).read_text()),release,qa);stage('EXACT_PIN_VERIFIED')
     verify_release(pin,os.environ.pop('GH_TOKEN',None),op)
     print('CASHER_PRODUCT_EXACT_HARDENED_DEPLOY_AND_QA_VERIFIED',flush=True)
     host=os.environ.pop('VPS_HOST');private=os.environ.pop('VPS_SSH_KEY');pinned=os.environ.pop('VPS_KNOWN_HOSTS')
@@ -235,6 +252,8 @@ def live():
         proof=None
         for line in r.stdout.splitlines():
             if line=='CASHER_PRODUCT_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY':print(line,flush=True)
+            elif line.startswith('CASHER_PRODUCT_CONFIG_STAGE=') and line.split('=',1)[1] in STAGES:print(line,flush=True)
+            elif re.fullmatch(r'CASHER_PRODUCT_CONFIG_API_HTTP=[45][0-9]{2}',line):print(line,flush=True)
             elif line.startswith('{'):
                 try:
                     v=json.loads(line)

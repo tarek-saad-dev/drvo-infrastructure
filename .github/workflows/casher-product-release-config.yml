@@ -1,0 +1,51 @@
+name: Casher scoped product release config
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/casher-product-release-config.yml'
+      - 'tools/casher_product_release_config.py'
+      - 'tools/test_casher_product_release_config.py'
+      - 'docs/casher-product-release-config-pin.json'
+      - 'tools/casher_product_scope_preflight.py'
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+jobs:
+  fixture:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          cd tools
+          python3 -B -m unittest -v test_casher_product_scope_preflight test_casher_product_release_config
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/casher_product_release_config.py --fixture-api
+  stage:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' && github.actor == 'tarek-saad-dev' && github.triggering_actor == 'tarek-saad-dev' &&
+      github.event.issue.number == 114 && github.event.issue.state == 'open' &&
+      !github.event.issue.pull_request && github.event.issue.user.login == 'tarek-saad-dev' &&
+      github.event.comment.author_association == 'OWNER' && github.event.comment.user.login == 'tarek-saad-dev' &&
+      startsWith(github.event.comment.body, 'drvo casher product config |')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: python3 -B tools/casher_product_release_config.py --live

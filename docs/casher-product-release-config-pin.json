@@ -1,0 +1,14 @@
+{
+  "releaseSha": "9e615307030c9bd3b87f44af047943f8ef625af2",
+  "hardeningPr": 824,
+  "hardeningHead": "ebfdc4e3d61cddfba51ccbc877c2278a648fc754",
+  "hardeningMergeSha": "9e615307030c9bd3b87f44af047943f8ef625af2",
+  "qaHead": "9a4e51f23d90e35cdb5739bf736d2dd9bf6c9652",
+  "qaRun": 51725421452,
+  "qaWorkflow": ".github/workflows/casher-signed-accounting-network-none.yml",
+  "qaJob": "signed-http",
+  "qaFiles": [
+    ".github/workflows/casher-signed-accounting-network-none.yml",
+    "scripts/test-fixtures/casher-signed-accounting-http.cjs"
+  ]
+}

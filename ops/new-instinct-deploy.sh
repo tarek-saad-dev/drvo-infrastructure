@@ -19,6 +19,21 @@ flock -n 9 || { echo NEW_INSTINCT_LOCK_BUSY; exit 1; }
 
 avail() { df -Pk /var/lib | awk 'NR==2 {print $4}'; }
 echo "DISK_AVAILABLE_KIB_BEFORE=$(avail)"
+if (( $(avail) <= 10485760 )); then
+  # Make room from this project's own superseded release only. The running one stays and is the rollback.
+  live=$(readlink "$root/current" 2>/dev/null || true); live=${live##*/}
+  if [[ "$live" =~ ^[0-9a-f]{40}$ ]]; then
+    for d in "$root"/releases/*/; do
+      old=$(basename "$d")
+      [[ "$old" =~ ^[0-9a-f]{40}$ && "$old" != "$live" ]] || continue
+      # Without --force docker keeps any image a container still uses.
+      docker image rm "new-instinct-agent:$old" "new-instinct-desktop:$old" "new-instinct-phone:$old" >/dev/null 2>&1 || true
+      rm -rf -- "${root:?}/releases/$old"
+      echo NEW_INSTINCT_SUPERSEDED_RELEASE_REMOVED
+    done
+  fi
+  echo "DISK_AVAILABLE_KIB_AFTER_OWN_CLEANUP=$(avail)"
+fi
 (( $(avail) > 10485760 )) || { echo NEW_INSTINCT_LOW_DISK; exit 1; }
 awk '/^MemAvailable:/ {print "MEM_AVAILABLE_KIB="$2; if($2<4194304) exit 1}' /proc/meminfo || { echo NEW_INSTINCT_LOW_MEMORY; exit 1; }
 if ss -H -ltn "sport = :$port" | grep . >/dev/null && ! docker ps --format '{{.Names}}' | grep -q '^new-instinct-agent-1$'; then echo NEW_INSTINCT_PORT_CONFLICT; exit 1; fi

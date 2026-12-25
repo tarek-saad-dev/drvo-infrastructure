@@ -200,12 +200,14 @@ history_sql="$(PYTHONPATH="$(dirname -- "${BASH_SOURCE[0]}")" python3 -B -c 'fro
 [[ "$(admin master <<< "$history_sql")" == 1 ]]
 echo 'ACTUAL_SQL17_EXACT_RETAINED_BACKUP_HISTORY=PASS'
 major="$(admin master <<< "SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion'));")"
+source_version="$(admin master <<< "SELECT CONVERT(varchar(40),SERVERPROPERTY('ProductVersion'));")"
+[[ "$source_version" =~ ^17\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
 tmp="$(mktemp -d)"
 # Keep source fixture cleanup trap; remove local backup using explicit cleanup even on failure.
 docker cp "$name:$backup" "$tmp/fixture.bak"
 docker stop "$name" >/dev/null
 rc=0
-python3 -B "$(dirname -- "${BASH_SOURCE[0]}")/casher_recovery_fixture.py" "$tmp/fixture.bak" "$major" || rc=$?
+python3 -B "$(dirname -- "${BASH_SOURCE[0]}")/casher_recovery_fixture.py" "$tmp/fixture.bak" "$major" "$source_version" || rc=$?
 rm -rf -- "$tmp"
 [[ "$rc" == 0 ]]
 echo 'PORTABLE_RECOVERY_SECOND_ISOLATED_INSTANCE=PASS'

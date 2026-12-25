@@ -3,7 +3,8 @@
 Only the fixed last132 target. No CLI SQL, paths, host, image, or credentials."""
 import datetime,hashlib,json,os,re,secrets,shutil,signal,stat,subprocess,sys,tempfile,time,uuid
 from pathlib import Path
-IMAGE='mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901'
+IMAGE='mcr.microsoft.com/mssql/server@sha256:f37f7e7a69b4a2b009a838d72cc4327a8a54352e241e9cc245db95c85d166e3f'
+# Official same CU11-GDR1, Ubuntu 22.04 variant; the source SQL is untouched.
 CLIENT='/opt/mssql-tools18/bin/sqlcmd'
 RECOVERY_DB='casher_accounting_recovery'
 BACKUP_CONTAINER='/var/opt/mssql/data/casher-restore.bak'
@@ -198,7 +199,7 @@ def startup_probe(live=True):
  user=run(['docker','image','inspect','--format','{{.Config.User}}',IMAGE])
  driver=driver if driver in ('overlay2','overlayfs','fuse-overlayfs','vfs','btrfs','zfs','devicemapper','aufs') else 'OTHER'
  user=user if re.fullmatch(r'(?:mssql|[0-9]{1,10})(?::[0-9]{1,10})?',user) else ('DEFAULT_ROOT' if not user else 'OTHER')
- print(json.dumps(dict(scope='isolated-image-runtime',storageDriver=driver,imageUser=user),sort_keys=True))
+ print(json.dumps(dict(scope='isolated-image-runtime',storageDriver=driver,imageUser=user,image=IMAGE),sort_keys=True))
  aliases={'x86_64':'amd64','aarch64':'arm64','amd64':'amd64','arm64':'arm64'}
  arch=aliases.get(host[1],'OTHER');image_arch=aliases.get(image[1],'OTHER')
  flags=set()
@@ -244,6 +245,8 @@ def restore_isolated(backup,source_major,expected_sha,live=False,expected_alloca
   volumes=isolated_engine_mounts(name)
   major=wait_engine(name,password)
   if major!=source_major:fail('restore engine differs from source')
+  version=sql_container(name,password,'master',"SELECT CONVERT(varchar(40),SERVERPROPERTY('ProductVersion'));")
+  if not re.fullmatch(r'17\.[0-9]+\.[0-9]+\.[0-9]+',version):fail('unknown SQL engine version')
   stage('RESTORE_COPY_AND_HASH')
   run(['docker','cp',str(backup),name+':'+BACKUP_CONTAINER],timeout=300)
   run(['docker','exec','-u','0',name,'chown','mssql:root',BACKUP_CONTAINER])
@@ -261,7 +264,7 @@ def restore_isolated(backup,source_major,expected_sha,live=False,expected_alloca
   sql_container(name,password,'master',"DBCC CHECKDB(N'"+RECOVERY_DB+"') WITH NO_INFOMSGS,ALL_ERRORMSGS;")
   stage('RESTORE_HISTORY_LINK')
   if sql_container(name,password,'master',"SELECT COUNT(*) FROM msdb.dbo.restorehistory r JOIN msdb.dbo.backupset b ON b.backup_set_id=r.backup_set_id WHERE r.destination_database_name=N'"+RECOVERY_DB+"' AND b.database_name=N'last132' AND b.is_copy_only=1 AND b.has_backup_checksums=1 AND b.is_damaged=0;")!='1':fail('restore linkage unverified')
-  return {'restoreDatabase':RECOVERY_DB,'restoreEngineMajor':major,'copyOnly':True,'checksumVerified':True,'restoreVerified':True,'integrityVerified':True}
+  return {'restoreDatabase':RECOVERY_DB,'restoreEngineMajor':major,'restoreEngineImage':IMAGE,'restoreEngineVersion':version,'copyOnly':True,'checksumVerified':True,'restoreVerified':True,'integrityVerified':True}
  finally:clean_engine(name,token,created,volumes)
 def protected(path,mode,directory=False):
  s=path.lstat()
@@ -556,9 +559,12 @@ def prepare(approval):
  if not ROOT.exists() and not ROOT.is_symlink():ROOT.mkdir(mode=0o700)
  protected(ROOT,0o700,True)
  docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
- capacity(docker_root,6*1024**3)
+ capacity(docker_root,8*1024**3)
+ mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
+ if not mem or int(mem[1])<6*1024**2:fail('insufficient isolated recovery memory reserve')
  try:run(['docker','image','inspect',IMAGE])
  except ValueError:run(['docker','pull',IMAGE],timeout=900)
+ capacity(docker_root,6*1024**3)
  # Docker accepts only the exact pinned registry image, no tag or external input.
  if IMAGE not in json.loads(run(['docker','image','inspect','--format','{{json .RepoDigests}}',IMAGE])):fail('image digest unverified')
  print(json.dumps(dict(status='PREPARED',image=IMAGE,approvalRef=approval)))

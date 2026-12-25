@@ -40,4 +40,8 @@ jobs:
         run: |
           docker pull mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
           docker image inspect --format '{{index .RepoDigests 0}}' mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
+      - name: Pull same-CU Ubuntu 22.04 restore image (disposable only)
+        run: |
+          docker pull mcr.microsoft.com/mssql/server@sha256:f37f7e7a69b4a2b009a838d72cc4327a8a54352e241e9cc245db95c85d166e3f
+          docker image inspect --format '{{index .RepoDigests 0}}' mcr.microsoft.com/mssql/server@sha256:f37f7e7a69b4a2b009a838d72cc4327a8a54352e241e9cc245db95c85d166e3f
       - run: bash -n tools/casher-plan-fixture.sh && bash tools/casher-plan-fixture.sh

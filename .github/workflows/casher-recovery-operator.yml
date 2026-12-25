@@ -6,7 +6,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [prepare, recovery, diagnose, storage, existing, resume]
+        options: [prepare, recovery, diagnose, storage, existing, resume, startup]
         required: true
       approved_infra_sha:
         type: string
@@ -116,6 +116,11 @@ jobs:
             prepare)
               [[ "$APPROVAL" == 'APPROVE CASHER RECOVERY PREPARE' ]]
               [[ -z "$DBA_LOGIN" && -z "$DBA_PASSWORD" && -z "$CANDIDATE_SHA$ACCOUNTING_MANIFEST_DIGEST$ACCOUNTING_PLAN_DIGEST$PLAN_APPROVAL_REF$REGISTRY_MANIFEST_DIGEST" ]]
+              extra_args=''
+              ;;
+            startup)
+              [[ "$APPROVAL" == 'APPROVE CASHER ISOLATED ENGINE STARTUP DIAGNOSTIC' ]]
+              [[ -z "$DBA_LOGIN$DBA_PASSWORD$CANDIDATE_SHA$ACCOUNTING_MANIFEST_DIGEST$ACCOUNTING_PLAN_DIGEST$PLAN_APPROVAL_REF$REGISTRY_MANIFEST_DIGEST$PRIOR_PLAN_INFRA_SHA$ORIGINAL_RECOVERY_APPROVAL_REF" ]]
               extra_args=''
               ;;
             existing)

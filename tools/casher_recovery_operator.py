@@ -65,6 +65,99 @@ def staged_pre_backup_capacity(backup_root,docker_root,allocation):
 def staged_post_backup_capacity(docker_root,backup_bytes,allocation):
  if not isinstance(allocation,int) or not 0<allocation<=MAX_BYTES or not isinstance(backup_bytes,int) or not 0<backup_bytes<=allocation+2*1024**3:fail('missing reviewed restore allocation or backup size')
  capacity(docker_root,backup_bytes+allocation+2*1024**3)
+# Startup diagnostics operate only before any backup is attached. Never
+# emit raw engine logs, runtime error text or environment.
+STARTUP_MARKERS={
+ 'MEMORY_LIMIT_OR_OOM':r'out of memory|oom.kill|cannot allocate memory|unable to allocate memory|requires a machine with at least|insufficient memory',
+ 'CPU_OR_ARCHITECTURE':r'illegal instruction|sigill|unsupported (cpu|architecture|platform)|cpu.*not supported|avx.*required',
+ 'EULA_OR_EDITION':r'eula.*(accept|invalid)|license agreement.*(accept|invalid)|invalid product id|unsupported edition',
+ 'PASSWORD_POLICY':r'password.*(validation failed|does not meet|complexity|policy)',
+ 'DISK_OR_PERMISSION':r'no space left|not enough space|permission denied|read.only file system|unable to open the physical file',
+ 'SYSTEM_DB_STARTUP':r"database 'master' cannot be opened|error: 17113|error: 17058|failed to initialize sql server",
+ 'NETWORK_INITIALIZATION':r'tdssniclient initialization failed|error: 17182',
+ 'RUNTIME_OR_CGROUP':r'cgroup.*(error|fail|unsupported|not permitted)|seccomp.*(error|fail)|operation not permitted|failed to create.*thread|resource temporarily unavailable',
+ 'FATAL_ENGINE_ERROR':r'fatal error|cannot continue running|segmentation fault|sigsegv',
+ 'ENGINE_READY_MARKER':r'ready for client connections',
+}
+def classify_startup(raw):
+ return [code for code,pattern in STARTUP_MARKERS.items() if re.search(pattern,raw,re.I)] or ['UNCLASSIFIED']
+def engine_state(name):
+ v=json.loads(run(['docker','inspect','--format','{{json .State}}',name]))
+ status=v.get('Status')
+ if status not in ('created','running','paused','restarting','removing','exited','dead'):status='unknown'
+ exit_code=v.get('ExitCode')
+ if type(exit_code) is not int or not 0<=exit_code<=255:exit_code=None
+ return dict(status=status,oomKilled=v.get('OOMKilled') is True,exitCode=exit_code),str(v.get('Error') or '')
+def startup_summary(name,reason):
+ try:
+  state,error=engine_state(name)
+  logs=subprocess.run(['docker','logs','--tail','150',name],capture_output=True,text=True,timeout=20)
+  markers=classify_startup(error+'\n'+logs.stdout+'\n'+logs.stderr) if logs.returncode==0 else ['LOG_UNAVAILABLE']
+  print(json.dumps(dict(scope='isolated-engine-startup',reason=reason,markers=markers,**state),sort_keys=True),flush=True)
+ except Exception:print('CASHER_STARTUP_SUMMARY_UNAVAILABLE',flush=True)
+def create_engine(name,token,password):
+ run(['docker','create','--name',name,'--label','drvo.casher.recovery='+token,'--network','none','--memory','4g','--cpus','2','-e','ACCEPT_EULA=Y','-e','MSSQL_PID=Developer','-e','MSSQL_MEMORY_LIMIT_MB=2048','-e','MSSQL_SA_PASSWORD',IMAGE],env=dict(os.environ,MSSQL_SA_PASSWORD=password))
+def isolated_engine_mounts(name):
+ if run(['docker','inspect','--format','{{.HostConfig.NetworkMode}}',name])!='none' or run(['docker','port',name]):fail('restore container not isolated')
+ mounts=json.loads(run(['docker','inspect','--format','{{json .Mounts}}',name]))
+ if any(m['Type']!='volume' for m in mounts):fail('unexpected restore mount')
+ return [m['Name'] for m in mounts]
+def wait_engine(name,password):
+ stage('RESTORE_ENGINE_STARTUP_WAIT')
+ deadline=time.monotonic()+360
+ while True:
+  state,_=engine_state(name)
+  if state['status']!='running' or state['oomKilled']:
+   stage('RESTORE_ENGINE_STOPPED_OR_OOM');startup_summary(name,'STOPPED_OR_OOM');fail('restore engine stopped')
+  try:return int(sql_container(name,password,'master',"SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion'));",timeout=12))
+  except (ValueError,subprocess.TimeoutExpired):
+   if time.monotonic()>deadline:
+    startup_summary(name,'STARTUP_TIMEOUT');fail('restore engine unavailable')
+   time.sleep(3)
+def clean_engine(name,token,created,volumes):
+ inspect=subprocess.run(['docker','container','inspect','--format','{{index .Config.Labels "drvo.casher.recovery"}}',name],capture_output=True,text=True,timeout=20)
+ if inspect.returncode==0:
+  if inspect.stdout.strip()!=token:fail('unexpected recovery container identity')
+  if not volumes:
+   mounts=json.loads(run(['docker','inspect','--format','{{json .Mounts}}',name]))
+   volumes=[m['Name'] for m in mounts if m['Type']=='volume']
+  run(['docker','rm','-fv',name],timeout=120)
+  if subprocess.run(['docker','container','inspect',name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:fail('restore cleanup failed')
+  for volume in volumes:
+   if subprocess.run(['docker','volume','inspect',volume],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:fail('restore volume cleanup failed')
+ elif created:fail('restore container inspection unavailable')
+def startup_probe(live=True):
+ stage('STARTUP_RESOURCE_PROOF')
+ if run(['docker','ps','-a','--filter','label=drvo.casher.recovery','--format','{{.ID}}']):fail('prior recovery container requires separate identity review')
+ run(['docker','image','inspect',IMAGE])
+ docker_root=Path(run(['docker','info','--format','{{.DockerRootDir}}']))
+ capacity(docker_root,6*1024**3)
+ mem=re.search(r'^MemAvailable:\s+(\d+) kB$',Path('/proc/meminfo').read_text(),re.M)
+ if not mem or int(mem[1])<(6 if live else 4)*1024**2:fail('insufficient isolated recovery memory')
+ host=run(['docker','info','--format','{{.OSType}}|{{.Architecture}}|{{.CgroupVersion}}']).split('|')
+ image=run(['docker','image','inspect','--format','{{.Os}}|{{.Architecture}}',IMAGE]).split('|')
+ if len(host)!=3 or len(image)!=2:fail('unknown engine platform')
+ aliases={'x86_64':'amd64','aarch64':'arm64','amd64':'amd64','arm64':'arm64'}
+ arch=aliases.get(host[1],'OTHER');image_arch=aliases.get(image[1],'OTHER')
+ flags=set()
+ for line in Path('/proc/cpuinfo').read_text().splitlines():
+  if line.startswith('flags') and ':' in line:flags.update(line.split(':',1)[1].split())
+ print(json.dumps(dict(scope='isolated-engine-platform',hostLinux=host[0]=='linux',imageLinux=image[0]=='linux',architectureMatch=arch==image_arch and arch!='OTHER',hostArchitecture=arch,cgroupVersion=host[2] if host[2] in ('1','2') else 'OTHER',cpuAVX='avx' in flags,cpuAVX2='avx2' in flags),sort_keys=True))
+ if host[0]!='linux' or image[0]!='linux' or arch!=image_arch or arch=='OTHER':fail('platform mismatch')
+ token=uuid.uuid4().hex;name='drvo-casher-recovery-'+token
+ password='Fixture!Aa9'+secrets.token_hex(24);created=False;volumes=[]
+ try:
+  stage('STARTUP_CONTAINER_CREATE');create_engine(name,token,password);created=True
+  stage('STARTUP_CONTAINER_START')
+  try:run(['docker','start',name])
+  except Exception:startup_summary(name,'START_FAILED');raise
+  volumes=isolated_engine_mounts(name)
+  if wait_engine(name,password)!=17:fail('unexpected SQL engine major')
+ finally:clean_engine(name,token,created,volumes)
+ print('CASHER_ISOLATED_ENGINE_STARTUP_VERIFIED_NO_BACKUP_ATTACHED')
+def startup(approval):
+ if os.geteuid()!=0 or not re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',approval):fail('trusted startup diagnostic approval required')
+ startup_probe()
 def restore_isolated(backup,source_major,expected_sha,live=False,expected_allocation=None):
  stage('RESTORE_RETAINED_FILE_HASH')
  if not backup.is_file() or backup.is_symlink() or digest(backup)!=expected_sha:fail('backup integrity mismatch')
@@ -81,23 +174,12 @@ def restore_isolated(backup,source_major,expected_sha,live=False,expected_alloca
  if not mem or int(mem[1])<(6 if live else 4)*1024**2:fail('insufficient isolated recovery memory')
  created=False;volumes=[]
  try:
-  stage('RESTORE_CONTAINER_CREATE')
-  run(['docker','create','--name',name,'--label','drvo.casher.recovery='+token,'--network','none','--memory','4g','--cpus','2','-e','ACCEPT_EULA=Y','-e','MSSQL_PID=Developer','-e','MSSQL_MEMORY_LIMIT_MB=2048','-e','MSSQL_SA_PASSWORD',IMAGE],env=dict(os.environ,MSSQL_SA_PASSWORD=password))
-  created=True;stage('RESTORE_CONTAINER_START');run(['docker','start',name])
-  if run(['docker','inspect','--format','{{.HostConfig.NetworkMode}}',name])!='none' or run(['docker','port',name]):fail('restore container not isolated')
-  mounts=json.loads(run(['docker','inspect','--format','{{json .Mounts}}',name]))
-  if any(m['Type']!='volume' for m in mounts):fail('unexpected restore mount')
-  volumes=[m['Name'] for m in mounts]
-  stage('RESTORE_ENGINE_STARTUP_WAIT')
-  deadline=time.monotonic()+360
-  while True:
-   state=run(['docker','inspect','--format','{{.State.Status}}|{{.State.OOMKilled}}',name])
-   if state!='running|false':
-    stage('RESTORE_ENGINE_STOPPED_OR_OOM');fail('restore engine stopped')
-   try: major=int(sql_container(name,password,'master',"SELECT CONVERT(int,SERVERPROPERTY('ProductMajorVersion'));",timeout=12));break
-   except (ValueError,subprocess.TimeoutExpired):
-    if time.monotonic()>deadline:fail('restore engine unavailable')
-    time.sleep(3)
+  stage('RESTORE_CONTAINER_CREATE');create_engine(name,token,password);created=True
+  stage('RESTORE_CONTAINER_START')
+  try:run(['docker','start',name])
+  except Exception:startup_summary(name,'START_FAILED');raise
+  volumes=isolated_engine_mounts(name)
+  major=wait_engine(name,password)
   if major!=source_major:fail('restore engine differs from source')
   stage('RESTORE_COPY_AND_HASH')
   run(['docker','cp',str(backup),name+':'+BACKUP_CONTAINER],timeout=300)
@@ -117,19 +199,7 @@ def restore_isolated(backup,source_major,expected_sha,live=False,expected_alloca
   stage('RESTORE_HISTORY_LINK')
   if sql_container(name,password,'master',"SELECT COUNT(*) FROM msdb.dbo.restorehistory r JOIN msdb.dbo.backupset b ON b.backup_set_id=r.backup_set_id WHERE r.destination_database_name=N'"+RECOVERY_DB+"' AND b.database_name=N'last132' AND b.is_copy_only=1 AND b.has_backup_checksums=1 AND b.is_damaged=0;")!='1':fail('restore linkage unverified')
   return {'restoreDatabase':RECOVERY_DB,'restoreEngineMajor':major,'copyOnly':True,'checksumVerified':True,'restoreVerified':True,'integrityVerified':True}
- finally:
-  # Handle interruptions between docker create and setting the created flag.
-  inspect=subprocess.run(['docker','container','inspect','--format','{{index .Config.Labels "drvo.casher.recovery"}}',name],capture_output=True,text=True,timeout=20)
-  if inspect.returncode==0:
-   if inspect.stdout.strip()!=token:fail('unexpected recovery container identity')
-   if not volumes:
-    mounts=json.loads(run(['docker','inspect','--format','{{json .Mounts}}',name]))
-    volumes=[m['Name'] for m in mounts if m['Type']=='volume']
-   run(['docker','rm','-fv',name],timeout=120)
-   if subprocess.run(['docker','container','inspect',name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:fail('restore cleanup failed')
-   for volume in volumes:
-    if subprocess.run(['docker','volume','inspect',volume],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:fail('restore volume cleanup failed')
-  elif created:fail('restore container inspection unavailable')
+ finally:clean_engine(name,token,created,volumes)
 def protected(path,mode,directory=False):
  s=path.lstat()
  if s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=mode or not (stat.S_ISDIR(s.st_mode) if directory else stat.S_ISREG(s.st_mode)):fail('unprotected operator configuration')
@@ -435,6 +505,7 @@ if __name__=='__main__':
  for signum in (signal.SIGHUP,signal.SIGTERM,signal.SIGINT):signal.signal(signum,interrupted)
  try:
   if len(sys.argv)==3 and sys.argv[1]=='prepare':prepare(sys.argv[2])
+  elif len(sys.argv)==3 and sys.argv[1]=='startup':startup(sys.argv[2])
   elif len(sys.argv)==9 and sys.argv[1]=='recovery':production(*sys.argv[2:])
   elif len(sys.argv)==10 and sys.argv[1]=='diagnose':diagnose(*sys.argv[2:])
   elif len(sys.argv)==10 and sys.argv[1]=='storage':prepare_storage(*sys.argv[2:])

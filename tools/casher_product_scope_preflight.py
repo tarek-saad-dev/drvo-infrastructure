@@ -28,6 +28,7 @@ SELECT
  AND OBJECT_ID(N'dbo.ProductTargetLedgerPosting',N'U') IS NOT NULL
  AND OBJECT_ID(N'dbo.ProductTargetPayoutAllocation',N'U') IS NOT NULL
  AND OBJECT_ID(N'dbo.ProductTargetEarningReversalProof',N'U') IS NOT NULL
+ AND OBJECT_ID(N'dbo.ProductTargetCorrectionLink',N'U') IS NOT NULL
  AND OBJECT_ID(N'dbo.ProductTargetClaimRollover',N'U') IS NOT NULL THEN 1 ELSE 0 END productSchema;
 """
 # Node runs strictly as the existing application OS user. Only the resulting
@@ -99,6 +100,8 @@ def approve(event,ctx):
 def remote():
     if os.geteuid()!=0:raise ValueError()
     if not subprocess.run(['/usr/bin/systemctl','is-active','--quiet','casher'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=6).returncode==0:raise ValueError()
+    service=subprocess.run(['/usr/bin/systemctl','show','casher','-p','User','--value'],capture_output=True,text=True,timeout=6)
+    if service.returncode or service.stdout.strip()!='casher':raise ValueError()
     r=subprocess.run(['/usr/sbin/runuser','-u','casher','--','/usr/bin/env','-i','PATH=/usr/bin:/bin','LANG=C.UTF-8','HOME=/home/casher','/usr/bin/node','-e',NODE],cwd=APP,input=json.dumps(SQL),text=True,capture_output=True,timeout=35)
     if r.returncode:raise ValueError()
     print(json.dumps(policy(json.loads(r.stdout)),sort_keys=True),flush=True)

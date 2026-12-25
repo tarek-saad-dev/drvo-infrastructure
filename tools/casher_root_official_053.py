@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fixed 053 adapter: exact official Casher entrypoint, root-protected receipt."""
-import base64, hashlib, json, os, re, shlex, shutil, stat, subprocess, tempfile, urllib.request, sys
+import base64, hashlib, json, os, re, shlex, shutil, stat, subprocess, tempfile, urllib.request, urllib.error, sys
 from pathlib import Path
 
 OWNER='tarek-saad-dev'
@@ -19,6 +19,8 @@ KEY='casher-accounting-additive-v1'
 APPROVAL='github-pr-816:'+TARGET
 ROOT=Path('/var/lib/drvo-casher-recovery')
 PREFIX='drvo casher accounting apply 053 | APPROVE EXACT ACCOUNTING MIGRATION 053 ONLY | '
+READ_PREFIX='drvo casher accounting read only 053 | APPROVE READ ONLY ACCOUNTING 053 RECHECK | '
+REGISTERED_ROWS='966334b1269f170c6c070755490fa30076a12dbb8f74a8d94f886744deb6fdf1'
 STAGES=frozenset(('ROOT_RECEIPT_VERIFIED','EXACT_SOURCE_TREE_VERIFIED','DEPENDENCIES_INSTALLED_NO_LIFECYCLE','EXISTING_LOCAL_MIGRATION_IDENTITY_PROVEN','PR_HEAD_AND_MAIN_RECHECKED','OFFICIAL_APPLY_INVOKED_NO_RETRY','OFFICIAL_REGISTRY_AND_IMMUTABLE_READINESS_VERIFIED','ROOT_WORKSPACE_CLEANED'))
 DB_KEYS=('LOCAL_DB_SERVER','DB_SERVER','LOCAL_DB_PORT','DB_PORT','LOCAL_DB_NAME','DB_DATABASE','DB_NAME','LOCAL_DB_USER','DB_USER','LOCAL_DB_PASSWORD','DB_PASSWORD','LOCAL_DB_ENCRYPT','LOCAL_DB_TRUST_CERT','DB_TRUST_SERVER_CERTIFICATE','HAWAI_DB_CLASS','BOOKING_V2_DB_CLASS','BOOKING_V2_FORCE_LOCAL_DB','BOOKING_V2_USE_TRUSTED_CONNECTION','DB_TRUSTED_CONNECTION','LOCAL_DB_TRUSTED_CONNECTION','BOOKING_V2_WRITE_TEST_OK')
 def exact_sha(s):return isinstance(s,str) and re.fullmatch('[a-f0-9]{40}',s) is not None
@@ -26,21 +28,37 @@ def stage(s):
     if s not in STAGES:raise ValueError()
     print('CASHER_ROOT_053_STAGE='+s,flush=True)
 
-def owner_request(event,c):
+def owner_request(event,c,readonly=False):
     if c.get('repo')!=INFRA or c.get('ref')!='refs/heads/main' or c.get('actor')!=OWNER or c.get('trigger')!=OWNER or c.get('event')!='issue_comment' or c.get('attempt')!='1' or not exact_sha(c.get('sha')):raise ValueError()
     issue=event.get('issue',{});comment=event.get('comment',{})
     if event.get('repository',{}).get('full_name')!=INFRA or event.get('action')!='created' or event.get('sender',{}).get('login')!=OWNER or issue.get('number')!=114 or issue.get('state')!='open' or issue.get('pull_request') is not None or issue.get('user',{}).get('login')!=OWNER or comment.get('author_association')!='OWNER' or comment.get('user',{}).get('login')!=OWNER or type(comment.get('id')) is not int or comment['id']<=0:raise ValueError()
-    if comment.get('body')!=PREFIX+c['sha']+' | '+TARGET+' | '+RESTORE:raise ValueError()
+    if comment.get('body')!=(READ_PREFIX if readonly else PREFIX)+c['sha']+' | '+TARGET+' | '+RESTORE:raise ValueError()
 
-def api(path):
-    with urllib.request.urlopen(urllib.request.Request('https://api.github.com/repos/'+REPO+path,headers={'User-Agent':'drvo-reviewed-casher-053','Accept':'application/vnd.github+json'}),timeout=15) as response:
-        return json.loads(response.read(2*1024*1024))
+def launch_stage(code):
+    print('CASHER_ROOT_053_LAUNCH='+code,flush=True)
+
+def api(path,token=None):
+    headers={'User-Agent':'drvo-reviewed-casher-053','Accept':'application/vnd.github+json'}
+    if token:headers['Authorization']='Bearer '+token
+    try:
+        with urllib.request.urlopen(urllib.request.Request('https://api.github.com/repos/'+REPO+path,headers=headers),timeout=15) as response:
+            return json.loads(response.read(2*1024*1024))
+    except urllib.error.HTTPError as error:
+        launch_stage('API_HTTP_'+str(error.code) if 400<=error.code<=599 else 'API_HTTP_REFUSED')
+        raise ValueError()
+    except Exception:
+        launch_stage('API_TRANSPORT_OR_RESPONSE_REFUSED');raise ValueError()
 
 def verify_pr(p,m):
-    if p.get('number')!=816 or p.get('state')!='open' or p.get('head',{}).get('sha')!=TARGET or p.get('head',{}).get('repo',{}).get('full_name')!=REPO or p.get('base',{}).get('ref')!='main' or p.get('base',{}).get('repo',{}).get('full_name')!=REPO or m.get('object',{}).get('sha')!=MAIN:raise ValueError()
+    checks={'NUMBER':p.get('number')==816,'OPEN':p.get('state')=='open','HEAD_SHA':p.get('head',{}).get('sha')==TARGET,'HEAD_REPO':p.get('head',{}).get('repo',{}).get('full_name')==REPO,'BASE_REF':p.get('base',{}).get('ref')=='main','BASE_REPO':p.get('base',{}).get('repo',{}).get('full_name')==REPO,'MAIN_SHA':m.get('object',{}).get('sha')==MAIN}
+    for key,ok in checks.items():
+        if not ok:
+            launch_stage('API_METADATA_'+key+'_MISMATCH');raise ValueError()
 
-def verify_live_pr():
-    verify_pr(api('/pulls/816'),api('/git/ref/heads/main'))
+def verify_live_pr(token=None):
+    p=api('/pulls/816',token);launch_stage('PR_API_READ')
+    m=api('/git/ref/heads/main',token);launch_stage('MAIN_API_READ')
+    verify_pr(p,m);launch_stage('PR_AND_MAIN_VERIFIED')
 
 def clean_env(home):
     return {'PATH':'/usr/local/bin:/usr/bin:/bin','HOME':str(home),'LANG':'C.UTF-8','GIT_CONFIG_NOSYSTEM':'1','GIT_CONFIG_GLOBAL':'/dev/null','GIT_TERMINAL_PROMPT':'0','npm_config_cache':str(home/'npm-cache'),'npm_config_update_notifier':'false','npm_config_ignore_scripts':'true','DOTENV_CONFIG_QUIET':'true'}
@@ -151,6 +169,24 @@ def parse_report(raw):
         except (ValueError,TypeError,AttributeError):continue
     raise ValueError()
 
+def readonly_remote(registry_encoded):
+    if os.geteuid()!=0:raise ValueError()
+    verify_receipt()
+    # Exact previously reviewed read-only PLAN helper, but never invoke its
+    # plan() function or overwrite any original protected PLAN receipt.
+    import casher_metadata_operator as meta
+    meta.protected(meta.ROOT,0o700,True)
+    meta.protected(meta.ACTIVE,0o600)
+    password=meta.ACTIVE.read_text().strip()
+    meta.reader(password)
+    state=json.loads(meta.query(meta.LOGIN,password,meta.DB,meta.STATE_SQL,True))
+    if meta.plan_digest(state,TARGET,BUNDLE)!=PLAN:raise ValueError()
+    doc=json.loads(base64.b64decode(registry_encoded,validate=True))
+    rows=json.loads(meta.query(meta.LOGIN,password,meta.DB,'DECLARE @rows nvarchar(max)=(SELECT MigrationId,MigrationKey,Checksum FROM dbo.DrvoSchemaMigration ORDER BY MigrationId FOR JSON PATH,INCLUDE_NULL_VALUES); SELECT @rows AS result;',True))
+    proof=meta.registry_evidence(doc,TARGET,REGISTRY,rows)
+    if proof.get('registeredRowsDigest')!=REGISTERED_ROWS:raise ValueError()
+    print(json.dumps(dict(status='CASHER_053_READ_ONLY_UNCHANGED',rootRecoveryReceiptVerified=True,accountingPlanDigest=PLAN,**proof),sort_keys=True),flush=True)
+
 def remote(expected_tree,infra_sha):
     if os.geteuid()!=0 or not exact_sha(expected_tree) or not exact_sha(infra_sha):raise ValueError()
     os.umask(0o077)
@@ -173,31 +209,49 @@ def remote(expected_tree,infra_sha):
     stage('ROOT_WORKSPACE_CLEANED')
     print(json.dumps(dict(status='CASHER_053_OFFICIAL_APPLY_VERIFIED',sourceSha=TARGET,sourceTree=tree,registryManifestDigest=REGISTRY,accountingManifestDigest=BUNDLE,accountingPlanDigest=PLAN,migrationId=53,migrationKey=KEY,checksum=CHECKSUM,applied=[KEY],pending=[],immutableReadinessVerified=True,backupReference=BACKUP,restoreVerifiedReference=RESTORE,infraSha=infra_sha),sort_keys=True),flush=True)
 
-def launch():
+def launch(readonly=False):
     c={k:os.environ[v] for k,v in dict(repo='GITHUB_REPOSITORY',ref='GITHUB_REF',actor='GITHUB_ACTOR',trigger='GITHUB_TRIGGERING_ACTOR',event='GITHUB_EVENT_NAME',attempt='GITHUB_RUN_ATTEMPT',sha='GITHUB_SHA').items()}
-    owner_request(json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()),c)
-    verify_live_pr()
+    launch_stage('ENTRY')
+    try:owner_request(json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()),c,readonly)
+    except Exception:launch_stage('OWNER_REQUEST_REFUSED');raise
+    launch_stage('OWNER_REQUEST_VERIFIED')
+    if not readonly:verify_live_pr(os.environ.pop('GH_TOKEN',None))
+    else:os.environ.pop('GH_TOKEN',None)
     host=os.environ.pop('VPS_HOST');private=os.environ.pop('VPS_SSH_KEY');known=os.environ.pop('VPS_KNOWN_HOSTS')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*',host) or not private or not known:raise ValueError()
+    launch_stage('PINNED_TRANSPORT_INPUT_PRESENT')
     os.umask(0o077)
     with tempfile.TemporaryDirectory() as d:
         folder=Path(d);work=folder/'source';work.mkdir();home=folder/'home';home.mkdir()
-        tree=source_checkout(work,clean_env(home))
+        tree=None
+        if not readonly:
+            tree=source_checkout(work,clean_env(home));launch_stage('RUNNER_EXACT_SOURCE_VERIFIED')
         key=folder/'key';kh=folder/'known_hosts';key.write_text(private+'\n');kh.write_text(known+'\n');key.chmod(0o600);kh.chmod(0o600)
         code=base64.b64encode(Path(__file__).read_bytes()).decode()
         remote_code='import base64;exec(compile(base64.b64decode("'+code+'"),"approved-root-053","exec"))'
-        command='admin python3 -B -c '+shlex.quote(remote_code)+' --remote '+tree+' '+c['sha']
+        if readonly:
+            tool_dir=Path(__file__).parent
+            helper=(tool_dir/'casher_metadata_provision_operator.py').read_text().replace('GUARD_SQL=None','GUARD_SQL='+repr((tool_dir/'casher_plan_metadata_guard.sql').read_text())).replace('STATE_SQL=None','STATE_SQL='+repr((tool_dir/'casher_plan_metadata_state.sql').read_text()))
+            encoded=base64.b64encode(helper.encode()).decode()
+            registry=base64.b64encode((tool_dir.parent/'docs/casher-registry-manifest.json').read_bytes()).decode()
+            remote_code='import base64,types,sys;m=types.ModuleType("casher_metadata_operator");sys.modules[m.__name__]=m;exec(compile(base64.b64decode("'+encoded+'"),"fixed-metadata-operator","exec"),m.__dict__);'+remote_code
+            command='admin python3 -B -c '+shlex.quote(remote_code)+' --remote-readonly '+registry
+        else:command='admin python3 -B -c '+shlex.quote(remote_code)+' --remote '+tree+' '+c['sha']
         ssh=['ssh','-T','-F','/dev/null','-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+str(kh),'-o','ConnectTimeout=15','-i',str(key),'drvo-automation@'+host,command]
         # No automatic retry: even a lost result can follow an actual APPLY.
+        launch_stage('SSH_ENTERING_READONLY' if readonly else 'SSH_ENTERING_OFFICIAL_ADAPTER_NO_RETRY')
         p=subprocess.run(ssh,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=2200)
+        if p.returncode:launch_stage('SSH_EXIT_'+str(p.returncode) if 0<p.returncode<=255 else 'SSH_EXIT_REFUSED')
         proof=None
         for line in p.stdout.decode(errors='replace').splitlines():
-            if line.startswith('CASHER_ROOT_053_STAGE=') and line.split('=',1)[1] in STAGES:print(line,flush=True)
+            if re.fullmatch(r'CASHER_ROOT_053_LAUNCH=(PR_API_READ|MAIN_API_READ|PR_AND_MAIN_VERIFIED|API_HTTP_[45][0-9]{2}|API_TRANSPORT_OR_RESPONSE_REFUSED|API_METADATA_[A-Z_]+_MISMATCH)',line):print(line,flush=True)
+            elif line.startswith('CASHER_ROOT_053_STAGE=') and line.split('=',1)[1] in STAGES:print(line,flush=True)
             elif line in ('CASHER_ROOT_053_OFFICIAL_GATE_FAILED','CASHER_ROOT_053_REFUSED'):print(line,flush=True)
             elif line.startswith('{'):
                 try:
                     obj=json.loads(line)
                     expected=dict(status='CASHER_053_OFFICIAL_APPLY_VERIFIED',sourceSha=TARGET,sourceTree=tree,registryManifestDigest=REGISTRY,accountingManifestDigest=BUNDLE,accountingPlanDigest=PLAN,migrationId=53,migrationKey=KEY,checksum=CHECKSUM,applied=[KEY],pending=[],immutableReadinessVerified=True,backupReference=BACKUP,restoreVerifiedReference=RESTORE,infraSha=c['sha'])
+                    if readonly:expected=dict(status='CASHER_053_READ_ONLY_UNCHANGED',rootRecoveryReceiptVerified=True,accountingPlanDigest=PLAN,registryManifestDigest=REGISTRY,pendingMigrationId=53,pendingMigrationKey=KEY,registeredRowsDigest=REGISTERED_ROWS)
                     if obj==expected:proof=obj
                 except Exception:pass
         if p.returncode or proof is None:raise ValueError()
@@ -208,6 +262,12 @@ def fixture():
     c=dict(repo=INFRA,ref='refs/heads/main',actor=OWNER,trigger=OWNER,event='issue_comment',attempt='1',sha=sha)
     e=dict(repository=dict(full_name=INFRA),action='created',sender=dict(login=OWNER),issue=dict(number=114,state='open',user=dict(login=OWNER)),comment=dict(id=1,author_association='OWNER',user=dict(login=OWNER),body=PREFIX+sha+' | '+TARGET+' | '+RESTORE))
     owner_request(e,c)
+    readonly={**e,'comment':{**e['comment'],'body':READ_PREFIX+sha+' | '+TARGET+' | '+RESTORE}}
+    owner_request(readonly,c,True)
+    try:owner_request(readonly,c);raise AssertionError()
+    except ValueError:pass
+    try:owner_request(e,c,True);raise AssertionError()
+    except ValueError:pass
     for key,value in [('actor','other'),('attempt','2'),('sha','b'*40)]:
         try:owner_request(e,{**c,key:value});raise AssertionError()
         except ValueError:pass
@@ -239,7 +299,12 @@ def fixture():
 if __name__=='__main__':
     try:
         if sys.argv[1:]==['--fixture']:fixture()
+        elif sys.argv[1:]==['--fixture-api']:
+            verify_live_pr(os.environ.get('GH_TOKEN'));print('ROOT_053_AUTHENTICATED_PR_API_FIXTURE=PASS')
+            verify_live_pr();print('ROOT_053_PUBLIC_PR_API_FIXTURE=PASS')
         elif sys.argv[1:]==['--launch']:launch()
+        elif sys.argv[1:]==['--launch-readonly']:launch(True)
+        elif len(sys.argv)==3 and sys.argv[1]=='--remote-readonly':readonly_remote(sys.argv[2])
         elif len(sys.argv)==4 and sys.argv[1]=='--remote':remote(*sys.argv[2:])
         else:raise ValueError()
     except Exception:

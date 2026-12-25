@@ -1,4 +1,4 @@
-import io,json,tempfile,unittest
+import io,json,os,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 import casher_external_restore as x
@@ -15,6 +15,20 @@ class ExternalRestore(unittest.TestCase):
    with self.assertRaises(ValueError):x.stream_to_file(io.BytesIO(b'ab'),Path(tmp)/'short',3,h['backupSha256'])
    with self.assertRaises(ValueError):x.stream_to_file(io.BytesIO(b'bad'),Path(tmp)/'wrong',3,h['backupSha256'])
   with self.assertRaises(ValueError):x.receive(io.BytesIO(b'x'*9000+b'\n'))
+ def test_retained_fd_rejects_symlink_replacement_and_mutation(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d)/'protected';p.write_bytes(b'abc');p.chmod(0o600)
+   prior=p.lstat()
+   with x.open_retained(p,prior,os.getuid(),os.getgid()) as fd:
+    self.assertEqual(fd.read(),b'abc')
+    p.write_bytes(b'bad')
+    with self.assertRaises(ValueError):x.verify_media_identity(p,fd.fileno(),prior,os.getuid(),os.getgid())
+   p.unlink();q=Path(d)/'other';q.write_bytes(b'different');q.chmod(0o600);p.symlink_to(q)
+   with self.assertRaises(OSError):
+    with x.open_retained(p,prior,os.getuid(),os.getgid()):pass
+   p.unlink();p.write_bytes(b'abc');p.chmod(0o600)
+   with self.assertRaises(ValueError):
+    with x.open_retained(p,prior,os.getuid(),os.getgid()):pass
  def test_proof_binding_and_cleanup(self):
   h=header();proof=dict(nonce=h['nonce'],backupSha256=h['backupSha256'],restoreDatabase=x.r.RECOVERY_DB,restoreEngineMajor=17,restoreEngineImage=x.r.IMAGE,restoreEngineVersion='17.0.5075.4',copyOnly=True,checksumVerified=True,restoreVerified=True,integrityVerified=True,runnerCleanupVerified=True)
   receipt=x.make_receipt(h,proof,x.validate_binding(ARGS))

@@ -48,6 +48,19 @@ def proof_ok(proof,h):
 def make_receipt(h,proof,binding):
  proof_ok(proof,h)
  return dict(scope='production-recovery',sourceDatabase='last132',sourceEngineMajor=17,backupId=h['backupId'],backupSha256=h['backupSha256'],registeredRowsDigest=h['registeredRowsDigest'],pendingMigrationId=53,pendingMigrationKey='casher-accounting-additive-v1',verifiedAtUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),restoreExecutionEnvironment='github-hosted-ephemeral',**binding,**{k:v for k,v in proof.items() if k not in ('nonce','backupSha256')})
+def media_stat_identity(st):
+ return tuple(getattr(st,k) for k in ('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns'))
+def verify_media_identity(path,fd,prior,uid,gid):
+ current=os.fstat(fd)
+ if not stat.S_ISREG(current.st_mode) or current.st_nlink!=1 or current.st_uid!=uid or current.st_gid!=gid or stat.S_IMODE(current.st_mode)!=0o600 or current.st_size<=0:raise ValueError('protected media invalid')
+ if media_stat_identity(prior)!=media_stat_identity(current) or media_stat_identity(path.lstat())!=media_stat_identity(current):raise ValueError('protected media identity changed')
+@contextlib.contextmanager
+def open_retained(path,prior,uid,gid):
+ fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+ try:
+  verify_media_identity(path,fd,prior,uid,gid)
+  with os.fdopen(fd,'rb',closefd=False) as backup:yield backup
+ finally:os.close(fd)
 def remote(args):
  binding=validate_binding(args);approval,infra,source,manifest,plan,plan_ref,registry,prior,original=args
  if os.geteuid()!=0:raise ValueError('root operator required')
@@ -66,26 +79,36 @@ def remote(args):
   r.verify_private_sql(q,child)
   path,receipt_path,age=r.retained_identity(child,source,plan,original,uid,gid)
   if q(r.retained_history_sql(path,age))!='1':raise ValueError('unverified retained history')
-  with path.open('rb') as backup:
+  prior_stat=path.lstat()
+  with open_retained(path,prior_stat,uid,gid) as backup:
    st=os.fstat(backup.fileno())
-   if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or st.st_uid!=uid or st.st_gid!=gid or stat.S_IMODE(st.st_mode)!=0o600:raise ValueError('protected media invalid')
    digest_obj=hashlib.sha256()
    for chunk in iter(lambda:backup.read(1024*1024),b''):digest_obj.update(chunk)
    digest=digest_obj.hexdigest()
+   verify_media_identity(path,backup.fileno(),prior_stat,uid,gid)
    h=dict(nonce=secrets.token_hex(32),backupId=path.name,backupSha256=digest,backupBytes=st.st_size,allocation=size,sourceEngineMajor=major,registeredRowsDigest=plan_proof['registeredRowsDigest'],**binding)
    header_ok(h,binding);send(out,h)
    if receive(inp)!={'nonce':h['nonce'],'receiveApproved':True}:raise ValueError('capacity authorization absent')
+   verify_media_identity(path,backup.fileno(),prior_stat,uid,gid)
    backup.seek(0)
+   sent_hash=hashlib.sha256()
    remaining=st.st_size
    while remaining:
     chunk=backup.read(min(1024*1024,remaining))
     if not chunk:raise ValueError('retained file truncated')
-    out.write(chunk);remaining-=len(chunk)
+    sent_hash.update(chunk);out.write(chunk);remaining-=len(chunk)
+   verify_media_identity(path,backup.fileno(),prior_stat,uid,gid)
+   if sent_hash.hexdigest()!=digest:raise ValueError('stream media changed')
    out.flush()
   proof=receive(inp);proof_ok(proof,h)
   # Reconfirm original unchanged media and exact plan immediately before receipt.
   final_path,final_receipt,age=r.retained_identity(child,source,plan,original,uid,gid)
-  if final_path!=path or final_receipt!=receipt_path or r.digest(path)!=digest or q(r.retained_history_sql(path,age))!='1' or r.verify_plan_receipt(prior,source,manifest,plan,plan_ref,registry)!=plan_proof:raise ValueError('retained identity changed')
+  if final_path!=path or final_receipt!=receipt_path or q(r.retained_history_sql(path,age))!='1' or r.verify_plan_receipt(prior,source,manifest,plan,plan_ref,registry)!=plan_proof:raise ValueError('retained identity changed')
+  final_hash=hashlib.sha256()
+  with open_retained(path,prior_stat,uid,gid) as check:
+   for chunk in iter(lambda:check.read(1024*1024),b''):final_hash.update(chunk)
+   verify_media_identity(path,check.fileno(),prior_stat,uid,gid)
+  if final_hash.hexdigest()!=digest:raise ValueError('retained media hash changed')
   receipt=make_receipt(h,proof,binding)
   with receipt_path.open('x') as f:
    os.chmod(receipt_path,0o600);json.dump(receipt,f,sort_keys=True,separators=(',',':'));f.flush();os.fsync(f.fileno())

@@ -110,7 +110,7 @@ def api(path,token=None):
         raise ValueError()
 def verify_main(release,token=None):
     if api('/git/ref/heads/main',token).get('object',{}).get('sha')!=release:raise ValueError()
-def verify_release(pin,token,operation='activate'):
+def verify_scope_proof(pin,token):
     release=pin['releaseSha'];merged=pin['hardeningMergeSha'];verify_main(release,token);stage('CURRENT_MAIN_VERIFIED')
     pr=api('/pulls/'+str(pin['hardeningPr']),token)
     if pr.get('merged') is not True or pr.get('merge_commit_sha')!=merged or pr.get('head',{}).get('sha')!=pin['hardeningHead'] or pr.get('head',{}).get('repo',{}).get('full_name')!=CASHER or pr.get('base',{}).get('ref')!='main':raise ValueError()
@@ -136,6 +136,10 @@ def verify_release(pin,token,operation='activate'):
         receipt=api('/compare/'+merged+'...'+release,token)
         if receipt.get('status')!='ahead' or receipt.get('behind_by')!=0 or len(receipt.get('files',[]))!=1 or receipt['files'][0].get('filename')!='docs/accounting/product-release-rollout-receipt.md' or receipt['files'][0].get('status') not in ('added','modified'):raise ValueError()
     stage('RECEIPT_DIFF_VERIFIED')
+    verify_main(release,token)
+def verify_release(pin,token,operation='activate'):
+    verify_scope_proof(pin,token)
+    release=pin['releaseSha'];merged=pin['hardeningMergeSha']
     runs=api('/actions/workflows/deploy-vps.yml/runs?branch=main&per_page=30',token).get('workflow_runs',[])
     if any(r.get('head_branch')=='main' and r.get('status')!='completed' for r in runs):raise ValueError()
     latest=next((r for r in runs if r.get('head_branch')=='main'),None)
@@ -215,11 +219,12 @@ def unchanged(snapshots,uid):
         try:new=read_protected(APP/name,uid,name=='.env.local')
         except FileNotFoundError:new=None
         if new!=old:raise ValueError()
-def receipt_dir():
+def receipt_dir(create=False):
     parent=RECEIPT_DIR.parent
     if parent.resolve()!=parent or parent.stat().st_uid!=0 or parent.stat().st_mode&0o022:raise ValueError()
-    try:RECEIPT_DIR.mkdir(mode=0o700)
-    except FileExistsError:pass
+    if create:
+        try:RECEIPT_DIR.mkdir(mode=0o700)
+        except FileExistsError:pass
     s=RECEIPT_DIR.lstat()
     if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=0o700:raise ValueError()
     return RECEIPT_DIR
@@ -244,7 +249,9 @@ def persist_stage_receipt(pin,raw,mode,stage_ns):
     if old is not None:
         atomic_change(path,old,data,0);return
     fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
-    try:os.write(fd,data);os.fsync(fd)
+    try:
+        if os.write(fd,data)!=len(data):raise ValueError()
+        os.fsync(fd)
     finally:os.close(fd)
     dirfd=os.open(d,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
     try:os.fsync(dirfd)
@@ -311,7 +318,7 @@ def remote(op,release,qa,pin):
         unchanged(snapshots,uid);verify_main(release)
         print(json.dumps(proof,sort_keys=True),flush=True)
         return
-    receipt_dir()
+    receipt_dir(create=True)
     fallback=False
     try:
         e,tenant,snapshots=preflight(uid)
@@ -382,8 +389,8 @@ if __name__=='__main__':
             if not pin:print('CASHER_PRODUCT_PIN_EMPTY_FAILS_CLOSED',flush=True)
             else:
                 validate_pin(pin,pin['releaseSha'],pin['qaRun'])
-                verify_release(pin,os.environ.get('GH_TOKEN'),'verify')
-                verify_release(pin,None,'verify')
+                verify_scope_proof(pin,os.environ.get('GH_TOKEN'))
+                verify_scope_proof(pin,None)
                 print('CASHER_PRODUCT_EXACT_PUBLIC_AND_AUTHENTICATED_PROOF_FIXTURE_PASS',flush=True)
         elif len(sys.argv)==6 and sys.argv[1]=='--remote':remote(sys.argv[2],sys.argv[3],int(sys.argv[4]),json.loads(base64.b64decode(sys.argv[5],validate=True)))
         else:raise ValueError()

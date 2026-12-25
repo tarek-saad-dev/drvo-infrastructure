@@ -46,7 +46,7 @@ async function attachAuthorizedBridge({db,registry,tenantId,telegram,whatsapp,ne
  let closing;
  const onTelegram=event=>{if(consent())void bridge.fromTelegram(event)};
  const onWhatsApp=event=>{if(!consent()||event?.type!=='notify')return;for(const message of event.messages||[])void bridge.fromWhatsApp(message)};
- const onConnection=event=>{if(event?.connection==='close')void close()};
+ const onConnection=event=>{if(event?.connection==='close'){console.log(`[connect:${tenantId.slice(0,8)}] wa-close status=${event?.lastDisconnect?.error?.output?.statusCode||'unknown'}`);void close()}};
  function close(){
   if(closing)return closing;
   // Do not release the per-account lock before queued operations settle.

@@ -26,6 +26,7 @@ function createRegistry({db,dir,maxTenants=5,requireConsent=false}){
   const allowed={has(sender){if(!active||typeof sender!=='string'||(requireConsent&&!db.pilotState(tenantId)?.consented))return false;try{const current=db.view(tenantId);return current.bot===whatsappNumber&&[current.owner,...current.senders].includes(sender?.split('@')[0])&&sender===phoneJid(sender.split('@')[0])}catch{return false}}};
   const routing=createRouting({allowlist:allowed,dir:tenantDir});
   const start=Math.floor(Date.now()/1000);
+  const shortId=tenantId.slice(0,8);
   const relay=createRelay({
     async sendTelegram(text,m){
      if(!allowed.has(m.sender))throw Error('sender-removed');
@@ -43,28 +44,36 @@ function createRegistry({db,dir,maxTenants=5,requireConsent=false}){
       sent=await sendTelegram(requestCaption(tag,text));
      }
      routing.remember(tag,sent?.id);
+     console.log(`[connect:${shortId}] wa->tg sent kind=${m.kind||'text'} tgMsgId=${sent?.id||'none'}`);
     },
     async sendWhatsApp(text,m){
      const route=routing.resolve(m.replyId,m.kind==='media'?m.media?.message:text);
-     if(!route||!allowed.has(route.sender))return;
+     if(!route||!allowed.has(route.sender)){console.log(`[connect:${shortId}] tg->wa dropped reason=${!route?'no-route':'sender-not-allowed'} replyId=${m.replyId||'none'}`);return}
      if(m.kind==='media'){
       if(!sendWhatsAppMedia)return;
       try{await sendWhatsAppMedia(m.media,route.sender,route.text,allowed)}
       catch(e){if(allowed.has(route.sender)){const note=e?.message==='media-size-unsupported'?'تعذر نقل المرفق: أكبر من 32 ميجابايت أو حجمه غير معروف.':'تعذر تأكيد استلام المرفق من تيليجرام.';await sendWhatsApp(route.sender,note).catch(()=>{})}throw e}
       routing.remember(route.tag,m.id);
+      console.log(`[connect:${shortId}] tg->wa sent kind=media`);
       return;
      }
      if(!route.text)return;
      await sendWhatsApp(route.sender,route.text);
      routing.remember(route.tag,m.id);
-    }
+     console.log(`[connect:${shortId}] tg->wa sent kind=text`);
+    },
+    onError:code=>console.error(`[connect:${shortId}] relay-error=${code}`)
   });
   accounts.add(tg);accounts.add(wa);live.set(tenantId,true);
   return {
    fromWhatsApp(message){
     if(!active)return Promise.resolve('ignored');
     const m=incoming(message,allowed,start);
-    if(!m)return Promise.resolve('ignored');
+    if(!m){
+     const k=message?.key||{};
+     if(!k.fromMe)console.log(`[connect:${shortId}] wa-ignored jidType=${k.remoteJid?.endsWith('@lid')?'lid':k.remoteJid?.endsWith('@s.whatsapp.net')?'pn':'other'} hasAlt=${Boolean(k.remoteJidAlt)} tsOk=${Number(message?.messageTimestamp)>=start}`);
+     return Promise.resolve('ignored');
+    }
     if(m.kind==='voice'&&!sendTelegramVoice)return Promise.resolve('ignored');
     if(m.kind==='media'&&!sendTelegramMedia)return Promise.resolve('ignored');
     return track(relay.fromWhatsApp(m));

@@ -94,6 +94,13 @@ case "$action" in
     ' "$db_path" "$approvals"
     ;;
 
+  logs)
+    echo "=== SERVICE STATUS ==="
+    systemctl status "$service" --no-pager -l | head -n 25 || true
+    echo "=== RECENT LOGS ==="
+    journalctl -u "$service" -n 80 --no-pager || true
+    ;;
+
   *)
     echo "INVALID_ACTION" >&2
     exit 1

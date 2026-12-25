@@ -16,6 +16,7 @@ on:
           - invite
           - approve
           - status
+          - logs
       arg:
         description: 'Argument (sha256 digest for invite, login username for approve)'
         required: false
@@ -114,6 +115,14 @@ jobs:
                 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
                 -o ConnectTimeout=10 -i "$tmp/key" \
                 "drvo-automation@$VPS_HOST" "admin set -- status; $remote"
+              ;;
+            logs)
+              bash -n ops/connect-live-admin.sh
+              remote=$(cat ops/connect-live-admin.sh)
+              timeout 120 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+                -o ConnectTimeout=10 -i "$tmp/key" \
+                "drvo-automation@$VPS_HOST" "admin set -- logs; $remote"
               ;;
             *)
               exit 1

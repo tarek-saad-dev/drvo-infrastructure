@@ -39,7 +39,8 @@ jobs:
       - run: |
           docker build -q -t "new-instinct-agent:$SHA" -f deploy/Dockerfile.agent .
           docker build -q -t "new-instinct-desktop:$SHA" desktop
-          docker save -o images.tar "new-instinct-agent:$SHA" "new-instinct-desktop:$SHA"
+          docker build -q -t "new-instinct-phone:$SHA" phone
+          docker save -o images.tar "new-instinct-agent:$SHA" "new-instinct-desktop:$SHA" "new-instinct-phone:$SHA"
           tar -czf bundle.tgz images.tar deploy
           ls -lh bundle.tgz
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -6,7 +6,7 @@ const {phoneJid,createRelay,tgText}=require('../instinct-bridge/relay.cjs');
 const {incoming,createRouting,requestCaption}=require('../instinct-bridge/number-routing.cjs');
 const numeric=x=>typeof x==='string'&&/^[1-9][0-9]{0,20}$/.test(x);
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
-function createRegistry({db,dir,maxTenants=5,requireConsent=false}){
+function createRegistry({db,dir,maxTenants=5,requireConsent=false,fallbackToSinglePending=false}){
  if(!path.isAbsolute(dir))throw Error('private-dir-required');
  fs.mkdirSync(dir,{recursive:true,mode:0o700});
  if(!fs.lstatSync(dir).isDirectory()||(fs.statSync(dir).mode&0o077))throw Error('private-dir-required');
@@ -27,10 +27,41 @@ function createRegistry({db,dir,maxTenants=5,requireConsent=false}){
   const routing=createRouting({allowlist:allowed,dir:tenantDir});
   const start=Math.floor(Date.now()/1000);
   const shortId=tenantId.slice(0,8);
+  const recentTags=new Map();
+  let lastRequest=null;
+  const tagRe=/\[DRVO:[0-9a-f]{32}\]/g;
+  function resolveRoute(replyId,rawText){
+   const text=String(rawText||'');
+   const exact=routing.resolve(replyId,text);
+   if(exact)return exact;
+   // Handle tags wrapped in markdown (e.g. **[DRVO:...]**) or placed later in the reply.
+   const tags=[...new Set(text.match(tagRe)||[])];
+   if(tags.length===1&&recentTags.has(tags[0])){
+    const sender=recentTags.get(tags[0]);
+    if(allowed.has(sender))return {sender,tag:tags[0],text:text.replaceAll(tags[0],'').trim()};
+   }
+   if(tags.length>0)return null;
+   if(!fallbackToSinglePending)return null;
+   try{
+    const current=db.view(tenantId);
+    const allSenders=[current.owner,...current.senders].filter(Boolean);
+    if(allSenders.length===1){
+     const onlySender=phoneJid(allSenders[0]);
+     if(allowed.has(onlySender))return {sender:onlySender,tag:lastRequest?.tag||null,text:text.trim()};
+    }
+    if(lastRequest&&Date.now()-lastRequest.at<10*60*1000&&allowed.has(lastRequest.sender)){
+     return {sender:lastRequest.sender,tag:lastRequest.tag,text:text.trim()};
+    }
+   }catch{}
+   return null;
+  }
   const relay=createRelay({
     async sendTelegram(text,m){
      if(!allowed.has(m.sender))throw Error('sender-removed');
      const tag=routing.begin(m.sender);
+     recentTags.set(tag,m.sender);
+     if(recentTags.size>256)recentTags.delete(recentTags.keys().next().value);
+     lastRequest={sender:m.sender,tag,at:Date.now()};
      let sent;
      if(m.kind==='voice'){
       if(!sendTelegramVoice)return;
@@ -47,19 +78,19 @@ function createRegistry({db,dir,maxTenants=5,requireConsent=false}){
      console.log(`[connect:${shortId}] wa->tg sent kind=${m.kind||'text'} tgMsgId=${sent?.id||'none'}`);
     },
     async sendWhatsApp(text,m){
-     const route=routing.resolve(m.replyId,m.kind==='media'?m.media?.message:text);
+     const route=resolveRoute(m.replyId,m.kind==='media'?m.media?.message:text);
      if(!route||!allowed.has(route.sender)){console.log(`[connect:${shortId}] tg->wa dropped reason=${!route?'no-route':'sender-not-allowed'} replyId=${m.replyId||'none'}`);return}
      if(m.kind==='media'){
       if(!sendWhatsAppMedia)return;
       try{await sendWhatsAppMedia(m.media,route.sender,route.text,allowed)}
       catch(e){if(allowed.has(route.sender)){const note=e?.message==='media-size-unsupported'?'تعذر نقل المرفق: أكبر من 32 ميجابايت أو حجمه غير معروف.':'تعذر تأكيد استلام المرفق من تيليجرام.';await sendWhatsApp(route.sender,note).catch(()=>{})}throw e}
-      routing.remember(route.tag,m.id);
+      if(route.tag)routing.remember(route.tag,m.id);
       console.log(`[connect:${shortId}] tg->wa sent kind=media`);
       return;
      }
      if(!route.text)return;
      await sendWhatsApp(route.sender,route.text);
-     routing.remember(route.tag,m.id);
+     if(route.tag)routing.remember(route.tag,m.id);
      console.log(`[connect:${shortId}] tg->wa sent kind=text`);
     },
     onError:code=>console.error(`[connect:${shortId}] relay-error=${code}`)

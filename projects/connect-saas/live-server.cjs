@@ -52,7 +52,7 @@ function createLiveConnectServer({
     throw err;
   }
 
-  const registry = createRegistry({ db, dir: routingDir, maxTenants: maxActive, requireConsent: true });
+  const registry = createRegistry({ db, dir: routingDir, maxTenants: maxActive, requireConsent: true, fallbackToSinglePending: true });
 
   const pairing = createPairingManager({
     db,

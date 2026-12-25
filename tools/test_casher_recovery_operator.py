@@ -114,6 +114,17 @@ class RecoveryContract(unittest.TestCase):
   self.assertNotIn('fixed_backup_sql',source)
   self.assertNotIn('BACKUP DATABASE',source)
   self.assertIn('restore_isolated',source)
+ def test_startup_classification_static_no_raw(self):
+  raw='private-path secret SQL process failed: Cannot allocate memory; illegal instruction; Permission denied'
+  markers=r.classify_startup(raw)
+  self.assertIn('MEMORY_LIMIT_OR_OOM',markers);self.assertIn('CPU_OR_ARCHITECTURE',markers);self.assertIn('DISK_OR_PERMISSION',markers)
+  self.assertNotIn('private-path',str(markers));self.assertNotIn('secret',str(markers))
+  self.assertEqual(r.classify_startup('unrecognized private content'),['UNCLASSIFIED'])
+ def test_startup_probe_no_backup_attachment(self):
+  import inspect
+  source=inspect.getsource(r.startup_probe)
+  self.assertNotIn('backup.stat',source);self.assertNotIn('docker cp',source);self.assertNotIn('restore_sql',source);self.assertNotIn('fixed_backup_sql',source)
+  self.assertIn('create_engine',source);self.assertIn('wait_engine',source)
  def test_digest(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'test';p.write_bytes(b'abc');self.assertEqual(r.digest(p),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')

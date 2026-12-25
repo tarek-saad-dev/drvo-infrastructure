@@ -44,6 +44,9 @@ class Gate(unittest.TestCase):
   extra=('b'*40,'c'*64,'e'*64,'owner-plan-fixture','d'*64,'3f464a0813960cf81b303394da4087e12a4cdcd8','casher-20261225-owner-approved-one-new-backup')
   self.assertEqual(parse('recovery',event(command('recovery','resume',extra)),ctx(),PIN)['operation'],'resume')
   with self.assertRaises(ValueError):parse('recovery',event(command('recovery','resume',extra[:-1]+('other-approval',))),ctx(),PIN)
+ def test_startup_diagnostic_has_no_candidate_or_backup_inputs(self):
+  self.assertEqual(parse('recovery',event(command('recovery','startup')),ctx(),PIN)['operation'],'startup')
+  with self.assertRaises(ValueError):parse('recovery',event(command('recovery','startup',('extra',))),ctx(),PIN)
  def test_manual_dispatch_preserved_and_validated(self):
   c=ctx();c['event_name']='workflow_dispatch'
   e={'repository':{'full_name':REPO},'sender':{'login':OWNER},'inputs':{'operation':'plan','approved_infra_sha':SHA,'approval':PHRASES['plan'],'approval_ref':REF,'candidate_sha':'b'*40,'approved_manifest_digest':'c'*64,'approved_registry_manifest_digest':'d'*64}}

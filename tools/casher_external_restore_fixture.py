@@ -9,6 +9,7 @@ if len(sys.argv)!=3:raise SystemExit(1)
 path=Path(sys.argv[2])
 if sys.argv[1]=='peer':
  inp=sys.stdin.buffer;out=sys.stdout.buffer
+ x.send(out,x.PREFLIGHT)
  assert x.line(inp)==b'fixture_login' and x.line(inp)==b'fixture_password'
  h=dict(**x.validate_binding(ARGS),nonce='f'*64,backupId='casher-accounting-'+'1'*32+'.bak',backupSha256=x.r.digest(path),backupBytes=path.stat().st_size,allocation=1024**3,sourceEngineMajor=17,registeredRowsDigest='2'*64)
  x.send(out,h);assert x.receive(inp)=={'nonce':h['nonce'],'receiveApproved':True}

@@ -1,0 +1,47 @@
+name: Casher retained media read-only proof — disposable SQL
+on:
+  pull_request:
+    paths:
+      - 'tools/casher_retained_media_*'
+      - 'tools/test_casher_retained_media_verify.py'
+      - '.github/workflows/casher-retained-media-*.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools -p test_casher_retained_media_verify.py
+      - name: Actual native VERIFYONLY on synthetic isolated media
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+          name="casher-media-fixture-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -fv "$name" >/dev/null 2>&1 || true' EXIT
+          image=$(PYTHONPATH=tools python3 -B -c 'import casher_recovery_operator as r;print(r.IMAGE)')
+          [[ "$image" =~ ^mcr.microsoft.com/mssql/server@sha256:[a-f0-9]{64}$ ]]
+          export MSSQL_SA_PASSWORD="Fixture!Aa9$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run -d --name "$name" --network none --memory 4g --cpus 2 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"
+          cmd() { docker exec -i -e SQLCMDPASSWORD "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -C -b -l 3 "$@"; }
+          ok=0; for i in $(seq 1 90); do if cmd -Q 'SELECT 1' >/dev/null 2>&1; then ok=1; break; fi; sleep 2; done
+          test "$ok" = 1
+          docker exec -u 0 "$name" mkdir -p -m 700 /var/opt/mssql/backup/drvo-casher-private
+          docker exec -u 0 "$name" chown mssql:root /var/opt/mssql/backup/drvo-casher-private
+          cmd -Q 'CREATE DATABASE last132'
+          cmd -d last132 -Q 'CREATE TABLE dbo.Fixture(ID int PRIMARY KEY); INSERT dbo.Fixture VALUES(1);'
+          export FIXTURE_MEDIA=/var/opt/mssql/backup/drvo-casher-private/casher-accounting-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bak
+          cmd -Q "BACKUP DATABASE [last132] TO DISK=N'$FIXTURE_MEDIA' WITH COPY_ONLY,CHECKSUM"
+          before=$(docker exec "$name" sha256sum "$FIXTURE_MEDIA")
+          PYTHONPATH=tools python3 -B -c 'import os;from pathlib import Path;from casher_retained_media_verify import media_sql;print(media_sql(Path(os.environ["FIXTURE_MEDIA"])))' | cmd -d master
+          after=$(docker exec "$name" sha256sum "$FIXTURE_MEDIA")
+          [[ "$before" == "$after" ]]
+          cmd -d master -Q "IF DB_ID(N'casher_accounting_recovery') IS NOT NULL THROW 51999,'Unexpected restore DB',1; IF (SELECT COUNT(*) FROM last132.dbo.Fixture)<>1 THROW 51999,'Fixture mutation',1;"
+          echo 'DISPOSABLE_NATIVE_VERIFYONLY_PASS'

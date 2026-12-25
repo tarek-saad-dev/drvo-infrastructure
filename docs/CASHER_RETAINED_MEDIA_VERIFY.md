@@ -1,0 +1,4 @@
+# Retained backup media-only check (review-only)
+One fixed owner issue command, not a fresh backup or database restore:
+`drvo casher media verify | APPROVE CASHER RETAINED BACKUP VERIFYONLY | INFRA_MAIN_SHA | APPROVAL_REF | CANDIDATE_SHA | BUNDLE_MANIFEST | ACTUAL_PLAN_DIGEST | PLAN_APPROVAL_REF | REGISTRY_MANIFEST | 3f464a0813960cf81b303394da4087e12a4cdcd8 | casher-20261225-owner-approved-one-new-backup`.
+The dedicated owner-authenticated issue #114 operation validates protected original plan/intent, native file and exact SQL backup history. It executes only native SQL Server RESTORE VERIFYONLY WITH CHECKSUM against retained file; no LOADHISTORY, backup, isolated restore, source writes, or recovery receipt. It logs sanitized success/failure only; complete isolated restore and approved APPLY remain mandatory. No production action on merge. Existing recovery scripts untouched; if the scoped admin transport refuses the new fixed operation, stop, do not bypass.

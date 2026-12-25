@@ -1,0 +1,76 @@
+name: Casher explicit owner-approved ephemeral retained backup restore
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+jobs:
+  authorize:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' && github.actor == 'tarek-saad-dev' && github.triggering_actor == 'tarek-saad-dev' &&
+      github.event.issue.number == 114 && github.event.issue.state == 'open' &&
+      !github.event.issue.pull_request && github.event.issue.user.login == 'tarek-saad-dev' &&
+      github.event.comment.author_association == 'OWNER' && github.event.comment.user.login == 'tarek-saad-dev' &&
+      startsWith(github.event.comment.body, 'drvo casher external restore')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      infra: ${{ steps.request.outputs.infra }}
+      approval_ref: ${{ steps.request.outputs.approval_ref }}
+      source: ${{ steps.request.outputs.source }}
+      manifest: ${{ steps.request.outputs.manifest }}
+      plan: ${{ steps.request.outputs.plan }}
+      plan_ref: ${{ steps.request.outputs.plan_ref }}
+      registry: ${{ steps.request.outputs.registry }}
+      prior: ${{ steps.request.outputs.prior }}
+      original: ${{ steps.request.outputs.original }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -B tools/casher_external_restore_request.py
+        id: request
+  restore:
+    needs: authorize
+    if: needs.authorize.result == 'success' && needs.authorize.outputs.infra != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Pull pinned alternate SQL17 image before receiving any data
+        run: docker pull mcr.microsoft.com/mssql/server@sha256:f37f7e7a69b4a2b009a838d72cc4327a8a54352e241e9cc245db95c85d166e3f
+      - name: Fixed single-session retained backup transfer and isolated restore
+        shell: bash
+        env:
+          INFRA: ${{ needs.authorize.outputs.infra }}
+          REF: ${{ needs.authorize.outputs.approval_ref }}
+          SOURCE: ${{ needs.authorize.outputs.source }}
+          MANIFEST: ${{ needs.authorize.outputs.manifest }}
+          PLAN: ${{ needs.authorize.outputs.plan }}
+          PLAN_REF: ${{ needs.authorize.outputs.plan_ref }}
+          REGISTRY: ${{ needs.authorize.outputs.registry }}
+          PRIOR: ${{ needs.authorize.outputs.prior }}
+          ORIGINAL: ${{ needs.authorize.outputs.original }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          DBA_LOGIN: ${{ secrets.SQL_SERVER_USER }}
+          DBA_PASSWORD: ${{ secrets.SQL_SERVER_PASSWORD }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          umask 077
+          [[ "$INFRA" == "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$INFRA" && -z "$(git status --porcelain --untracked-files=all)" ]]
+          [[ "$REF" =~ ^[A-Za-z0-9_.:/-]{8,180}$ && "$PLAN_REF" =~ ^[A-Za-z0-9_.:/-]{8,180}$ ]]
+          [[ "$SOURCE" =~ ^[a-f0-9]{40}$ && "$MANIFEST" =~ ^[a-f0-9]{64}$ && "$PLAN" =~ ^[a-f0-9]{64}$ && "$REGISTRY" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$PRIOR" == '3f464a0813960cf81b303394da4087e12a4cdcd8' && "$ORIGINAL" == 'casher-20261225-owner-approved-one-new-backup' ]]
+          [[ "$DBA_LOGIN" =~ ^[A-Za-z0-9_.-]{1,128}$ && -n "$DBA_PASSWORD" && "$DBA_PASSWORD" != *$'\n'* && "$DBA_PASSWORD" != *$'\r'* ]]
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          python3 -B tools/casher_external_restore.py launch "$REF" "$INFRA" "$SOURCE" "$MANIFEST" "$PLAN" "$PLAN_REF" "$REGISTRY" "$PRIOR" "$ORIGINAL"

@@ -11,6 +11,9 @@ on:
       - 'tools/casher-plan-parity-fixture.sh'
       - '.github/workflows/casher-metadata-operator.yml'
       - 'tools/casher_recovery_*'
+      - 'tools/casher_external_restore*'
+      - 'tools/test_casher_external_restore.py'
+      - '.github/workflows/casher-external-restore.yml'
       - 'tools/casher_existing_recovery_review.py'
       - 'tools/test_casher_existing_recovery_review.py'
       - 'tools/test_casher_recovery_operator.py'
@@ -31,6 +34,7 @@ jobs:
           persist-credentials: false
       - run: python3 -B -m unittest discover -s tools -p test_casher_plan_operator.py
       - run: python3 -B -m unittest discover -s tools -p test_casher_recovery_operator.py
+      - run: python3 -B -m unittest discover -s tools -p test_casher_external_restore.py
       - run: python3 -B -m unittest discover -s tools -p test_casher_recovery_workflow.py
       - run: python3 -B -m unittest discover -s tools -p test_casher_metadata_operator.py
       - run: python3 -B -m unittest discover -s tools -p test_casher_owner_request.py

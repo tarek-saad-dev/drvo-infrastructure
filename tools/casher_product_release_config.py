@@ -399,7 +399,7 @@ def live():
                     expected=dict(status='CASHER_PRODUCT_CONFIG_STAGED_REDEPLOY_REQUIRED',operation=op,releaseSha=release,qaRun=qa,changed=v.get('changed'),scopedHardeningVerified=True,unrelatedConfigPreserved=True,readersRetained=True,needsSanctionedDeploy=True)
                     if op=='verify':
                         n=v.get('explicitRuntimeEnvKeysMatched')
-                        expected=dict(status='CASHER_PRODUCT_CONFIG_DEPLOYED_READ_ONLY_VERIFIED',releaseSha=release,qaRun=qa,mode=v.get('mode'),canonicalBranchesVerified=True,readersRetained=True,healthReady=True,runtimeStartAfterConfig=True,buildAfterConfig=True,explicitRuntimeEnvKeysMatched=n,explicitRuntimeEnvComplete=n==len(ALLOWED),unauthenticatedBothBranchesDenied=True,signedProductionCapabilityVerified=False)
+                        expected=dict(status='CASHER_PRODUCT_CONFIG_DEPLOYED_READ_ONLY_VERIFIED',releaseSha=release,qaRun=qa,mode=v.get('mode'),canonicalBranchesVerified=True,readersRetained=True,healthReady=True,exactStagedProductConfigVerified=True,fullConfigHashMatches=v.get('fullConfigHashMatches'),runtimeStartAfterConfig=True,buildAfterConfig=True,explicitRuntimeEnvKeysMatched=n,explicitRuntimeEnvComplete=n==len(ALLOWED),unauthenticatedBothBranchesDenied=True,signedProductionCapabilityVerified=False)
                         if type(v.get('fullConfigHashMatches')) is bool and type(n) is int and 0<=n<=len(ALLOWED) and v.get('mode') in ('approved','paused') and v==expected:proof=v
                     elif type(v.get('changed')) is bool and v==expected:proof=v
                 except Exception:pass

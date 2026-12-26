@@ -20,8 +20,8 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 root=/opt/drvo
 service=drvo-central.service
 env_file=/etc/drvo/central.env
-old=abb0f5d7137c4a21a2a801ea139c317032d4c5a4
-sha=3fa5b997fdf5206a386d82bb7f4c021f226f65ff
+old=3fa5b997fdf5206a386d82bb7f4c021f226f65ff
+sha=90c6128c25643ff0f57899aabc6bee5a6e99f8b3
 
 exec 9>/run/lock/drvo-central-release.lock
 flock -n 9 || { echo CENTRAL_RELEASE_LOCK_BUSY; exit 1; }
@@ -136,6 +136,8 @@ if grep -q 'instinct=closed' <<< "$instinct"; then echo CENTRAL_INSTINCT_CLOSE_F
 # a request that carries the private view key. The open page must not carry either, and the
 # header it is served with must not even allow the script that view uses.
 if grep -q 'data-copy=' <<< "$instinct"; then echo CENTRAL_INSTINCT_COPY_SENTENCES=FAIL; exit 1; else echo CENTRAL_INSTINCT_NO_COPY_SENTENCES=PASS; fi
+if curl -4sS -D - -o /dev/null --max-time 10 'http://127.0.0.1:47421/?section=instinct' | grep -qi 'set-cookie:.*instinct_view'; then echo CENTRAL_INSTINCT_COOKIE_ON_PUBLIC=FAIL; exit 1; else echo CENTRAL_INSTINCT_NO_COOKIE_ON_PUBLIC=PASS; fi
+if curl -4fsS --max-time 10 -H 'Cookie: instinct_view=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' 'http://127.0.0.1:47421/?section=instinct' | grep -q 'data-copy='; then echo CENTRAL_INSTINCT_FORGED_COOKIE=FAIL; exit 1; else echo CENTRAL_INSTINCT_FORGED_COOKIE_REFUSED=PASS; fi
 if curl -4sS -D - -o /dev/null --max-time 10 'http://127.0.0.1:47421/?section=instinct' | grep -qi 'script-src'; then echo CENTRAL_INSTINCT_PUBLIC_SCRIPT_POLICY=FAIL; exit 1; else echo CENTRAL_INSTINCT_PUBLIC_NO_SCRIPT=PASS; fi
 if curl -4fsS --max-time 10 'http://127.0.0.1:47421/?section=instinct&k=wrong-key-wrong-key-wrong-key-wrong-key' | grep -q 'data-copy='; then echo CENTRAL_INSTINCT_WRONG_KEY_LEAK=FAIL; exit 1; else echo CENTRAL_INSTINCT_WRONG_KEY_REFUSED=PASS; fi
 code=$(status '/?instinct=actions')

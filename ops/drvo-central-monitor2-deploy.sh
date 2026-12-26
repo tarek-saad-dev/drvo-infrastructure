@@ -20,8 +20,8 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 root=/opt/drvo
 service=drvo-central.service
 env_file=/etc/drvo/central.env
-old=3fa5b997fdf5206a386d82bb7f4c021f226f65ff
-sha=90c6128c25643ff0f57899aabc6bee5a6e99f8b3
+old=90c6128c25643ff0f57899aabc6bee5a6e99f8b3
+sha=6d01e109054f16478e5d34b96559c35d2a7093ab
 
 exec 9>/run/lock/drvo-central-release.lock
 flock -n 9 || { echo CENTRAL_RELEASE_LOCK_BUSY; exit 1; }

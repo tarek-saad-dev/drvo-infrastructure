@@ -20,7 +20,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 root=/opt/drvo
 service=drvo-central.service
 env_file=/etc/drvo/central.env
-old=6d01e109054f16478e5d34b96559c35d2a7093ab
+old=24c41cdb3bf4438951d8354a1308d1cf3c6d1ead
 sha=24c41cdb3bf4438951d8354a1308d1cf3c6d1ead
 
 exec 9>/run/lock/drvo-central-release.lock
@@ -53,6 +53,17 @@ else
   echo CENTRAL_STATE_DIR_NOT_WRITABLE
   exit 1
 fi
+
+# The unit runs under a systemd sandbox that leaves /var read-only, so the page's own state file
+# (closed cards, his questions, the answers) failed with EROFS even though the service user could
+# write the directory. One drop-in opens exactly that directory and nothing else.
+dropin_dir=/etc/systemd/system/drvo-central.service.d
+dropin=$dropin_dir/10-instinct-state.conf
+install -d -m 0755 "$dropin_dir" || { echo CENTRAL_STATE_DROPIN_DIR_FAILED; exit 1; }
+printf '%s\n' '[Service]' 'ReadWritePaths=/var/lib/drvo-central' > "$dropin" || { echo CENTRAL_STATE_DROPIN_WRITE_FAILED; exit 1; }
+chmod 0644 "$dropin"
+systemctl daemon-reload || { echo CENTRAL_STATE_DROPIN_RELOAD_FAILED; exit 1; }
+echo CENTRAL_STATE_DROPIN=PASS
 
 # Fetch exactly the reviewed commit and stage a private copy of it before anything is switched.
 timeout 180s git -C "$root" fetch --quiet --no-tags origin "$sha" || { echo CENTRAL_FETCH_FAILED; exit 1; }
@@ -142,10 +153,18 @@ if curl -4sS -D - -o /dev/null --max-time 10 'http://127.0.0.1:47421/?section=in
 if curl -4fsS --max-time 10 'http://127.0.0.1:47421/?section=instinct&k=wrong-key-wrong-key-wrong-key-wrong-key' | grep -q 'data-copy='; then echo CENTRAL_INSTINCT_WRONG_KEY_LEAK=FAIL; exit 1; else echo CENTRAL_INSTINCT_WRONG_KEY_REFUSED=PASS; fi
 code=$(status '/?instinct=actions')
 if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_ACTIONS_DENIED=PASS; else echo CENTRAL_INSTINCT_ACTIONS_DENIED=FAIL; exit 1; fi
+# Everything that writes from the page needs the view key or the view cookie, and the questions
+# queue is for the Instinct credential only. Without them each one is a 401, never a write.
 code=$(curl -4sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST \
   -H 'content-type: application/x-www-form-urlencoded' --data 'id=k0000000000000000' \
   'http://127.0.0.1:47421/?instinct=closed' || true)
-if [[ "$code" == 303 ]]; then echo CENTRAL_INSTINCT_CLOSE_ACCEPTED=PASS; else echo CENTRAL_INSTINCT_CLOSE_ACCEPTED=FAIL; exit 1; fi
+if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_CLOSE_REFUSED=PASS; else echo CENTRAL_INSTINCT_CLOSE_REFUSED=FAIL; exit 1; fi
+code=$(curl -4sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST \
+  -H 'content-type: application/x-www-form-urlencoded' --data 'q=test' \
+  'http://127.0.0.1:47421/?instinct=ask' || true)
+if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_ASK_REFUSED=PASS; else echo CENTRAL_INSTINCT_ASK_REFUSED=FAIL; exit 1; fi
+code=$(status '/?instinct=questions')
+if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_QUESTIONS_REFUSED=PASS; else echo CENTRAL_INSTINCT_QUESTIONS_REFUSED=FAIL; exit 1; fi
 
 systemctl show "$service" -p MemoryCurrent -p TasksCurrent -p NRestarts
 df -Pk /opt | awk 'NR==2 {print "DISK_AVAILABLE_KIB_AFTER="$4}'

@@ -26,9 +26,19 @@ class ReadinessGate(unittest.TestCase):
  def test_fixed_response_and_off_can_be_ready(self):
   data=m.validate_response(result(),PIN);self.assertTrue(data['cancellationActivationReady']);self.assertFalse(data['cancellationActiveReady'])
   self.assertEqual(data['releaseSha'],PIN['releaseSha'])
-  for bad in [result(extra='private'),result(ok=False),result(version=True),result(localTarget=False),result(metadataVisible=False),result(cutTenantMapped=False),result(cutCanonicalBranches=False),result(bookingEntitled=False),result(memberSessionSchemaReady=False),
+  for bad in [result(extra='private'),result(ok=False),result(version=True),result(localTarget=False),result(metadataVisible=False),result(cutTenantMapped=False),result(cutCanonicalBranches=False),result(cutGleemMapped=False),result(cutCampMapped=False),result(cutCanonicalMappingsUnique=False),result(cutCanonicalPairVerified=False),result(bookingEntitled=False),result(memberSessionSchemaReady=False),
     result(cancellationActiveReady=True),result(cancellationEnabled=True,rescheduleActivationReady=False,rescheduleActiveReady=True),result(slotClaimsEnforced=False)]:
    with self.assertRaises(ValueError):m.validate_response(bad,PIN)
+ def test_pair_and_unexpected_mapping_consistency(self):
+  # Pair is sufficient only for signed cancellation hard-scoped to the pair.
+  extra=result(cutNoUnexpectedActiveMappings=False,cutCanonicalBranches=False,rescheduleActivationReady=False)
+  self.assertTrue(m.validate_response(extra,PIN)['cancellationActivationReady'])
+  with self.assertRaises(ValueError):m.validate_response(dict(extra,rescheduleActivationReady=True),PIN)
+  with self.assertRaises(ValueError):m.validate_response(dict(extra,cutCanonicalPairVerified=False),PIN)
+  for key in ('cutGleemMapped','cutCampMapped','cutCanonicalMappingsUnique'):
+   incomplete=result(**{key:False,'cutCanonicalPairVerified':False,'cutCanonicalBranches':False,'cancellationActivationReady':False,'rescheduleActivationReady':False})
+   self.assertFalse(m.validate_response(incomplete,PIN)['cancellationActivationReady'])
+   with self.assertRaises(ValueError):m.validate_response(dict(incomplete,cancellationActivationReady=True),PIN)
  def test_node_syntax_and_fixed_loopback_auth(self):
   subprocess.run(['node','--check'],input=m.NODE,text=True,check=True)
   self.assertIn("http://127.0.0.1:3000/api/internal/member-booking/readiness",m.NODE)

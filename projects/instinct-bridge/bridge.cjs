@@ -68,15 +68,30 @@ async function main() {
   const routeAllowlist={has:id=>allowlist.has(id)||messenger.allowed(id)};
   const routing=createRouting({allowlist:routeAllowlist,dir});
   let socket, ready=false, started=0, stopping=false;
-  let adminServer;
+  let adminServer, healthTimer=null, credentialOk=null;
   const adminKey=path.join(__dirname,'admin-key.sha256');
   if(!setup&&fs.existsSync(adminKey)){
     adminServer=createAdmin({allowlist,owner,tokenHash:fs.readFileSync(adminKey,'utf8').trim(),status:()=>ready,messenger,enqueue:m=>relay.fromWhatsApp(m)});
     adminServer.on('error',()=>{error('admin-listener-failed');void stop(1)});
     adminServer.listen(18440,'127.0.0.1',()=>console.log('[bridge] admin ready'));
   }
+  // Periodic read-only credential probe: a dead page token stays invisible until a send fails.
+  async function checkMessengerCredential(){
+    if(!messenger.status().configured)return;
+    try{
+      const health=await messenger.check();
+      if(health.ok===credentialOk)return;
+      credentialOk=health.ok;
+      if(health.ok)console.log('[bridge] messenger-credential-ok');
+      else{
+        const detail=health.code!=null?'-code-'+health.code+(health.subcode!=null?'-'+health.subcode:''):'';
+        error('messenger-credential-dead'+detail);
+      }
+    }catch{error('messenger-credential-check-failed');}
+  }
   async function stop(status=0) {
     if(stopping)return;stopping=true;ready=false;
+    if(healthTimer)clearInterval(healthTimer);
     try{adminServer?.close();}catch{}
     try{socket?.end(undefined);}catch{}
     try{await telegram.disconnect();}catch{}
@@ -215,6 +230,11 @@ async function main() {
         }
       }catch{error('whatsapp-connection-failed');await stop(1);}
     });
+  }
+  if(messenger.status().configured){
+    void checkMessengerCredential();
+    healthTimer=setInterval(()=>void checkMessengerCredential(),15*60*1000);
+    healthTimer.unref?.();
   }
   await connectWA();
 }

@@ -168,7 +168,7 @@ def runtime(pin,op):
  return uid,int(pid)
 def require_ready(data,pin):
  result=READY.validate_response(data,readiness_pin(pin))
- for k in ('localTarget','localSqlServer','databaseIdentityMatches','principalIdentityMatches','metadataVisible','cutAuthConfigured','cutTenantMapped','cutCanonicalBranches','bookingEntitled','memberSessionSchemaReady','cancellationSchemaReady','cancellationActivationReady'):
+ for k in ('localTarget','localSqlServer','databaseIdentityMatches','principalIdentityMatches','metadataVisible','cutAuthConfigured','cutTenantMapped','cutCanonicalPairVerified','bookingEntitled','memberSessionSchemaReady','cancellationSchemaReady','cancellationActivationReady'):
   if result[k] is not True:raise ValueError()
  if result['cancellationEnabled'] or result['cancellationActiveReady'] or result['rescheduleEnabled'] or result['rescheduleActiveReady']:raise ValueError()
  return result

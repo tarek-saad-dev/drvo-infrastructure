@@ -37,7 +37,9 @@ class FixedCancellationStage(unittest.TestCase):
   req.update(ok=True,version=1,cancellationEnabled=False,rescheduleEnabled=False,cancellationActiveReady=False,rescheduleActiveReady=False)
   with patch.object(m,'READY',ready):
    self.assertTrue(m.require_ready(req,PIN)['cancellationActivationReady'])
-   for k in ('cutCanonicalBranches','cutTenantMapped','bookingEntitled','memberSessionSchemaReady','localTarget','principalIdentityMatches','metadataVisible','cancellationSchemaReady','cancellationActivationReady'):
+   extra=dict(req,cutCanonicalBranches=False,cutNoUnexpectedActiveMappings=False,rescheduleActivationReady=False)
+   self.assertTrue(m.require_ready(extra,PIN)['cancellationActivationReady'])
+   for k in ('cutCanonicalPairVerified','cutGleemMapped','cutCampMapped','cutCanonicalMappingsUnique','cutTenantMapped','bookingEntitled','memberSessionSchemaReady','localTarget','principalIdentityMatches','metadataVisible','cancellationSchemaReady','cancellationActivationReady'):
     bad=dict(req);bad[k]=False
     with self.assertRaises(ValueError):m.require_ready(bad,PIN)
    for k in ('cancellationEnabled','rescheduleEnabled'):

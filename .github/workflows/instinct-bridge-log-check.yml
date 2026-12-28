@@ -110,9 +110,58 @@ jobs:
               else:
                   print('LAST_DELIVERED_AGE_S=none')
               print('LAST_RECORD_HAS_SENT_IDS=%s' % bool(isinstance(last, dict) and last.get('ids')))
+          messenger = load('messenger-private.json', None)
+          if messenger is None or not isinstance(messenger, dict):
+              print('MESSENGER_STATE=absent-or-unreadable')
+          else:
+              cfg = messenger.get('config') or {}
+              print('MESSENGER_CONFIGURED=%s' % bool(cfg))
+              print('MESSENGER_PAGE_ID=%s' % cfg.get('page'))
+              print('MESSENGER_HAS_TOKEN=%s' % bool(cfg.get('token')))
+              print('MESSENGER_HAS_SECRET=%s' % bool(cfg.get('secret')))
+              users = messenger.get('users') or {}
+              print('MESSENGER_PAIRED_USERS=%d' % len(users))
+              if users:
+                  newest = max(v for v in users.values() if isinstance(v, (int, float)))
+                  print('MESSENGER_LAST_INBOUND_AGE_H=%.1f' % max(0.0, (time.time() * 1000 - newest) / 3600000))
+              print('MESSENGER_SEEN_IDS=%d' % len(messenger.get('seen') or []))
+              pair = messenger.get('pair') or {}
+              print('MESSENGER_PAIR_PENDING=%s' % bool(pair.get('expires') and pair['expires'] > time.time() * 1000))
           PY
-          echo '--- bridge log, last 90 minutes, bridge codes only ---'
-          journalctl -u "$service" --since '-90 min' --no-pager -o cat | grep -E '^\[bridge\] ' | tail -60 || true
+          python3 - "$state" <<'PY2'
+          import json, pathlib, sys, urllib.error, urllib.request
+          p = pathlib.Path(sys.argv[1])
+          try:
+              cfg = (json.loads((p / 'messenger-private.json').read_text()) or {}).get('config') or {}
+          except Exception:
+              print('MESSENGER_PROBE=no-config')
+              raise SystemExit
+          token, page = cfg.get('token'), cfg.get('page')
+          if not token or not page:
+              print('MESSENGER_PROBE=no-credentials')
+              raise SystemExit
+          req = urllib.request.Request('https://graph.facebook.com/v25.0/%s?fields=id,name' % page,
+                                       headers={'Authorization': 'Bearer ' + token})
+          try:
+              with urllib.request.urlopen(req, timeout=10) as r:
+                  body = json.loads(r.read().decode('utf-8'))
+              print('MESSENGER_PROBE=ok')
+              print('MESSENGER_PAGE_NAME=%s' % body.get('name'))
+              print('MESSENGER_PAGE_ID_MATCH=%s' % (str(body.get('id')) == str(page)))
+          except urllib.error.HTTPError as e:
+              try:
+                  err = (json.loads(e.read().decode('utf-8')) or {}).get('error') or {}
+              except Exception:
+                  err = {}
+              print('MESSENGER_PROBE=http-%d' % e.code)
+              print('MESSENGER_ERROR_CODE=%s' % err.get('code'))
+              print('MESSENGER_ERROR_SUBCODE=%s' % err.get('error_subcode'))
+              print('MESSENGER_ERROR_TYPE=%s' % err.get('type'))
+          except Exception as e:
+              print('MESSENGER_PROBE=network-error:%s' % type(e).__name__)
+          PY2
+          echo '--- bridge log, last 24 hours, with times ---'
+          journalctl -u "$service" --since '-24 hours' --no-pager -o short-iso | grep -E '\[bridge\] ' | tail -80 || true
           echo '--- end of bridge log ---'
           REMOTE
           )

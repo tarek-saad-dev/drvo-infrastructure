@@ -6,7 +6,7 @@ const {execFileSync} = require('node:child_process');
 const {phoneJid,pn,waText,tgText,createRelay} = require('./relay.cjs');
 const {createAllowlist,createAdmin}=require('./admin.cjs');
 const {incoming,createRouting,requestCaption}=require('./number-routing.cjs');
-const {forwardVoice}=require('./voice.cjs');
+const {forwardVoice,forwardTelegramVoice}=require('./voice.cjs');
 const {createMessenger,isIdentity}=require('./messenger.cjs');
 const {messengerPrompt,messengerMediaPrompt,forwardMessengerMedia}=require('./messenger-intake.cjs');
 const {forwardWhatsAppMedia,forwardTelegramMedia}=require('./media.cjs');
@@ -133,15 +133,28 @@ async function main() {
     },
     sendWhatsApp:async (text,message)=>{
       if(!ready)throw Error('not-ready');
-      const route=routing.resolve(message.replyId,message.kind==='media'?message.media?.message:text);
+      const route=routing.resolveMessage(message);
       if(!route){console.log('[bridge] reply not forwarded: no reliable request correlation');return;}
       const target=route.sender;
       if(isIdentity(target)){
-        if(message.kind==='media')await messenger.send(target,'وصل مرفق من Instinct. نقله إلى Messenger لسه غير مفعّل.');
+        if(message.kind==='media'||message.kind==='voice')await messenger.send(target,'وصل مرفق من Instinct. نقله إلى Messenger لسه غير مفعّل.');
         else if(route.text)await messenger.send(target,route.text);
         routing.remember(route.tag,message.id);return;
       }
-      if(message.kind==='media'){
+      if(message.kind==='voice'){
+        try{
+          await forwardTelegramVoice({
+            message:message.media,target,
+            download:m=>telegram.downloadMedia(m,{}),
+            send:(_target,content)=>{if(!ready||!allowlist.has(target))throw Error('sender-removed');return socket.sendMessage(target,content)}
+          });
+          console.log('[bridge] voice forwarded to whatsapp');
+        }catch(e){
+          error('voice-delivery-uncertain');
+          if(ready&&allowlist.has(target))await socket.sendMessage(target,{text:e?.message==='voice-too-large'?'تعذر نقل الرسالة الصوتية: أكبر من 16 ميجابايت أو 15 دقيقة.':'تعذر تأكيد استلام الرسالة الصوتية من تيليجرام.'}).catch(()=>{});
+          throw e;
+        }
+      }else if(message.kind==='media'){
         try{
           await forwardTelegramMedia({
             message:message.media, target,captionOverride:route.text,

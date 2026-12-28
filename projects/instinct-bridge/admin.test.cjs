@@ -32,3 +32,21 @@ test('delayed out-of-order replies remain correlated across restart; ambiguous r
  a.equal(fs.statSync(path.join(dir,'routing-index.json')).mode&0o777,0o600);
  }finally{fs.rmSync(dir,{recursive:true})}
 });
+test('the admin page shows a dead Messenger credential and accepts a replacement token',async()=>{
+ const dir=temp();const l=createAllowlist({dir,owner,bot});const token='a'.repeat(64);const rotated=[];
+ const state={configured:true,page:'123456',verify:'v'.repeat(48),users:['messenger:123456:789012'],pair:null,health:{at:Date.now(),ok:false,status:401,code:190,subcode:467}};
+ const messenger={status:()=>state,pair:()=>{},remove:()=>{},configure:async()=>{throw Error('already-configured')},rotate:async c=>{rotated.push(c)},send:async()=>{},allowed:()=>true,webhook:async()=>{}};
+ const s=createAdmin({allowlist:l,owner,tokenHash:hash(token),status:()=>true,messenger});
+ await new Promise(r=>s.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+s.address().port;
+ const post=(p,data,cookie)=>fetch(url+p,{method:'POST',redirect:'manual',headers:{'Content-Type':'application/x-www-form-urlencoded',...(cookie?{cookie}:{})},body:new URLSearchParams(data)});
+ try{
+  const r=await post('/login',{token});const cookie=r.headers.get('set-cookie').split(';')[0];
+  const body=await(await fetch(url+'/',{headers:{cookie}})).text();
+  a.match(body,/بيانات الربط لا تعمل/);a.match(body,/كود 190\/467/);a.match(body,/messenger-rotate/);
+  const csrf=body.match(/name="csrf" value="([a-f0-9]+)"/)[1];
+  a.equal((await post('/messenger-rotate',{page:'123456',token:'n'.repeat(40),secret:'c'.repeat(32),csrf},cookie)).status,303);
+  a.equal(rotated.length,1);a.equal(rotated[0].token,'n'.repeat(40));
+  a.equal((await post('/messenger-rotate',{page:'123456',token:'n'.repeat(40),secret:'c'.repeat(32),csrf:'bad'},cookie)).status,403);
+  a.equal(rotated.length,1);
+ }finally{s.close();fs.rmSync(dir,{recursive:true})}
+});

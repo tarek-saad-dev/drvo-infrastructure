@@ -20,11 +20,18 @@ function createAdmin({allowlist,owner,tokenHash,status,messenger,enqueue,now=Dat
  function send(res,code,body){res.writeHead(code,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'nonce-"+nonce+"'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end(page(body))}
  function redirect(res,cookie){res.writeHead(303,{Location:PREFIX,'Cache-Control':'no-store',...(cookie?{'Set-Cookie':cookie}:{})});res.end()}
  function form(action,inner,cls=''){return '<form class="'+cls+'" method="post" action="'+PREFIX+action+'"><input type="hidden" name="csrf" value="'+csrf+'">'+inner+'</form>'}
+ function credentialState(h){
+  if(!h||h.ok==null)return '<p class="muted">لم يتم فحص بيانات الربط بعد.</p>';
+  const when=typeof h.at==='number'?new Date(h.at).toISOString().replace('T',' ').slice(0,16)+' UTC':'—';
+  if(h.ok===true)return '<p class="status">بيانات الربط تعمل. آخر فحص: '+esc(when)+'</p>';
+  const code=h.code!=null?'كود '+esc(h.code)+(h.subcode!=null?'/'+esc(h.subcode):''):'رمز غير صالح';
+  return '<p class="warning">بيانات الربط لا تعمل ('+code+'). الرسائل من Messenger لا تُرسل ولا تُستلم حتى يُستبدل رمز الصفحة. آخر فحص: '+esc(when)+'</p>';
+ }
  function messengerPanel(){
  if(!messenger)return '';
  const m=messenger.status();
  if(!m.configured)return '<section><h2>Messenger</h2><p class="muted">اربط صفحة Meta مخصصة لـ Instinct. لا ترسل بيانات الربط في المحادثة.</p>'+form('messenger-config','<label>Facebook Page ID</label><input name="page" required inputmode="numeric"><label>Page Access Token</label><input name="token" type="password" autocomplete="off" required><label>Meta App Secret</label><input name="secret" type="password" autocomplete="off" required><button>حفظ إعدادات Messenger</button>','add')+'</section>';
- return '<section><h2>Messenger</h2><p>Page ID: '+esc(m.page)+'</p><label>Callback URL</label><input readonly value="https://agents.drvotech.com/_drvo-instinct-admin/messenger-webhook"><label>Verify Token</label><input readonly value="'+esc(m.verify)+'"><p>بعد تفعيل Webhook للرسائل، أنشئ كود ربط لمستخدم موثوق وأرسله للصفحة من حسابه. الكود صالح لعشر دقائق.</p>'+form('messenger-pair','<button>إنشاء كود ربط</button>')+(m.pair?'<input readonly value="'+esc(m.pair)+'">':'')+'<p>المستخدمون المسموح لهم: '+m.users.length+'</p>'+m.users.map(id=>'<div class="entry"><span class="num">'+esc(id.split(':')[2])+'</span>'+form('messenger-remove','<input type="hidden" name="id" value="'+esc(id)+'"><button class="delete">حذف</button>')+'</div>').join('')+'</section>';
+ return '<section><h2>Messenger</h2><p>Page ID: '+esc(m.page)+'</p>'+credentialState(m.health)+'<label>Callback URL</label><input readonly value="https://agents.drvotech.com/_drvo-instinct-admin/messenger-webhook"><label>Verify Token</label><input readonly value="'+esc(m.verify)+'"><p>بعد تفعيل Webhook للرسائل، أنشئ كود ربط لمستخدم موثوق وأرسله للصفحة من حسابه. الكود صالح لعشر دقائق.</p>'+form('messenger-pair','<button>إنشاء كود ربط</button>')+(m.pair?'<input readonly value="'+esc(m.pair)+'">':'')+'<p>المستخدمون المسموح لهم: '+m.users.length+'</p>'+m.users.map(id=>'<div class="entry"><span class="num">'+esc(id.split(':')[2])+'</span>'+form('messenger-remove','<input type="hidden" name="id" value="'+esc(id)+'"><button class="delete">حذف</button>')+'</div>').join('')+'</section>'+'<section><h2>استبدال رمز الصفحة</h2><p class="warning">الصق رمز صفحة جديد من Meta. نفس الصفحة تبقى مربوطة بنفس المستخدمين؛ صفحة مختلفة تمسح الربط القديم. لا ترسل الرمز في أي محادثة.</p>'+form('messenger-rotate','<label>Facebook Page ID</label><input name="page" value="'+esc(m.page)+'" required inputmode="numeric"><label>Page Access Token</label><input name="token" type="password" autocomplete="off" required><label>Meta App Secret</label><input name="secret" type="password" autocomplete="off" required><button>حفظ الرمز الجديد</button>','add')+'</section>';
  }
  function dashboard(res,notice=''){
  const entries=allowlist.list().map(j=>'<div class="entry"><span class="num">+'+esc(j.split('@')[0])+'</span>'+(j===owner?'<span class="muted">الرقم الرئيسي</span>':form('remove','<input type="hidden" name="number" value="'+esc(j.split('@')[0])+'"><button class="delete">حذف</button>'))+'</div>').join('');
@@ -37,14 +44,14 @@ function createAdmin({allowlist,owner,tokenHash,status,messenger,enqueue,now=Dat
  const cookie=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('drvo_admin='))?.slice(11);
  const authed=session&&now()<expires&&equal(cookie,session);
  if(req.method==='GET'&&route==='/'){if(authed)return dashboard(res);return send(res,200,'<section><label>رمز الدخول الخاص</label><form method="post" action="'+PREFIX+'login"><input name="token" type="password" autocomplete="current-password" required><button style="margin-top:12px">دخول</button></form></section>')}
- if(req.method!=='POST'||!['/login','/add','/remove','/logout','/messenger-config','/messenger-pair','/messenger-remove'].includes(route)||!(req.headers['content-type']||'').startsWith('application/x-www-form-urlencoded'))return send(res,404,'<p>غير متاح.</p>');
+ if(req.method!=='POST'||!['/login','/add','/remove','/logout','/messenger-config','/messenger-rotate','/messenger-pair','/messenger-remove'].includes(route)||!(req.headers['content-type']||'').startsWith('application/x-www-form-urlencoded'))return send(res,404,'<p>غير متاح.</p>');
  const f=await parse(req);
  if(route==='/login'){if(now()>=reset){attempts=0;reset=now()+60000}if(attempts>=8)return send(res,429,'<p>حاول بعد دقيقة.</p>');if(!equal(hash(f.token||''),tokenHash)){attempts++;return send(res,403,'<p>رمز غير صحيح.</p>')}session=rand();csrf=rand();expires=now()+30*60*1000;return redirect(res,'drvo_admin='+session+'; Path='+PREFIX+'; HttpOnly; Secure; SameSite=Strict; Max-Age=1800')}
  if(!authed||!equal(f.csrf,csrf))return send(res,403,'<p>غير مصرح.</p>');
  if(route==='/logout'){session=null;return redirect(res,'drvo_admin=; Path='+PREFIX+'; HttpOnly; Secure; SameSite=Strict; Max-Age=0')}
  if(route.startsWith('/messenger-')){
   if(!messenger)return send(res,404,'<p>غير متاح.</p>');
-  try{if(route==='/messenger-config'){if(messenger.status().configured)throw Error('already-configured');await messenger.configure({page:f.page,token:f.token,secret:f.secret})}else if(route==='/messenger-pair')messenger.pair();else messenger.remove(f.id);return redirect(res)}catch{return dashboard(res,'تعذر تعديل Messenger. تحقق من إعدادات الصفحة والصلاحيات.')}
+  try{if(route==='/messenger-config'){if(messenger.status().configured)throw Error('already-configured');await messenger.configure({page:f.page,token:f.token,secret:f.secret})}else if(route==='/messenger-rotate'){await messenger.rotate({page:f.page,token:f.token,secret:f.secret})}else if(route==='/messenger-pair')messenger.pair();else messenger.remove(f.id);return redirect(res)}catch{return dashboard(res,'تعذر تعديل Messenger. تحقق من إعدادات الصفحة والصلاحيات.')}
  }
  try{if(route==='/add')allowlist.add(f.number);else allowlist.remove(f.number)}catch{return dashboard(res,'تعذر تنفيذ التغيير. تحقق من الرقم وأنه ليس رقم البوت أو الرقم الرئيسي.')}
  return redirect(res);

@@ -1,0 +1,83 @@
+import importlib.util,json,pathlib,subprocess,unittest,tempfile,os
+from unittest.mock import patch
+ROOT=pathlib.Path(__file__).resolve().parent.parent
+def module(name,path):
+ spec=importlib.util.spec_from_file_location(name,ROOT/'tools'/path);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
+m=module('stage','casher-member-cancellation-config-stage.py')
+ready=module('ready','casher-member-booking-runtime-readiness.py')
+SHA='a'*40
+PIN=dict(reviewedContractSource='b'*40,reviewedContractBlob='c'*40,releaseSha='d'*40,deployRunId=11,cancellationReleaseSha='e'*40)
+def event(op='activate'):
+ return {'repository':{'full_name':m.REPO},'sender':{'login':m.OWNER},'action':'created','issue':{'number':114,'state':'open','user':{'login':m.OWNER}},'comment':{'author_association':'OWNER','user':{'login':m.OWNER},'id':1,'body':'drvo casher member cancellation config | '+m.PHRASES[op]+' | '+SHA+' | '+PIN['releaseSha']}}
+def ctx():return dict(repo=m.REPO,ref='refs/heads/main',actor=m.OWNER,trigger=m.OWNER,event='issue_comment',attempt='1',sha=SHA)
+class FixedCancellationStage(unittest.TestCase):
+ def test_edit_is_exact_single_flag_and_preserves_other_bytes(self):
+  raw=b'// comment\r\nCUT_CLUB_MEMBER_RESCHEDULE_ENABLED=false\r\nUNRELATED=preserve\r\n'
+  new=m.edit_flag(raw,'true')
+  self.assertEqual(new,raw+b'CUT_CLUB_MEMBER_CANCELLATION_ENABLED=true\r\n')
+  self.assertEqual(m.edit_flag(new,'false'),raw+b'CUT_CLUB_MEMBER_CANCELLATION_ENABLED=false\r\n')
+  raw=b'KEY=example\nCUT_CLUB_MEMBER_CANCELLATION_ENABLED=false\nSESSION_SECRET=fixture'
+  self.assertEqual(m.edit_flag(raw,'true'),raw.replace(b'ENABLED=false',b'ENABLED=true'))
+ def test_reject_duplicate_malformed_already_on_and_unproven_pause(self):
+  k=m.KEY.encode()
+  for raw in [k+b'=false\n'+k+b'=false\n',b'export '+k+b'=false\n',k+b': false\n',k+b'=true\n',k+b'=maybe\n',k+b'\0']:
+   with self.assertRaises(ValueError):m.edit_flag(raw,'true')
+  with self.assertRaises(ValueError):m.edit_flag(k+b'=false\n','false')
+ def test_blank_pin_refuses_and_owner_exact_scope(self):
+  with self.assertRaises(ValueError):m.pin_ok({})
+  self.assertEqual(m.authorize(event(),ctx(),PIN),'activate')
+  self.assertEqual(m.authorize(event('pause'),ctx(),PIN),'pause')
+  for key,val in [('actor','other'),('trigger','other'),('ref','refs/heads/feature'),('attempt','2')]:
+   c=ctx();c[key]=val
+   with self.assertRaises(ValueError):m.authorize(event(),c,PIN)
+  e=event();e['comment']['body']+=' | arbitrary'
+  with self.assertRaises(ValueError):m.authorize(e,ctx(),PIN)
+ def test_activation_requires_canonical_cut_local_schema_and_other_flag_off(self):
+  req={k:True for k in ready.BOOLEAN_KEYS}
+  req.update(ok=True,version=1,cancellationEnabled=False,rescheduleEnabled=False,cancellationActiveReady=False,rescheduleActiveReady=False)
+  with patch.object(m,'READY',ready):
+   self.assertTrue(m.require_ready(req,PIN)['cancellationActivationReady'])
+   for k in ('cutCanonicalBranches','cutTenantMapped','bookingEntitled','localTarget','principalIdentityMatches','cancellationSchemaReady','cancellationActivationReady'):
+    bad=dict(req);bad[k]=False
+    with self.assertRaises(ValueError):m.require_ready(bad,PIN)
+   for k in ('cancellationEnabled','rescheduleEnabled'):
+    bad=dict(req);bad[k]=True;bad[k.replace('Enabled','ActiveReady')]=True
+    with self.assertRaises(ValueError):m.require_ready(bad,PIN)
+ def test_exact_deploy_and_no_active_workflow(self):
+  def api(path):
+   if path.endswith('/commits/main'):return {'sha':PIN['releaseSha']}
+   if '/compare/' in path:return {'status':'ahead'}
+   if '/contents/' in path:return {'sha':PIN['reviewedContractBlob']}
+   if path.endswith('/jobs'):return {'jobs':[{'name':'Deploy Production','status':'completed','conclusion':'success','steps':[{'name':'Deploy to VPS','conclusion':'success'},{'name':'Verify Production','conclusion':'success'}]}]}
+   if '/workflows/' in path:return {'workflow_runs':[{'id':11,'status':'completed'}]}
+   return {'head_sha':PIN['releaseSha'],'head_branch':'main','name':'Deploy Casher to VPS','status':'completed','conclusion':'success'}
+  m.verify_release(PIN,'activate',api)
+  for mode in ('activate','pause'):
+   def bad(path):return {'workflow_runs':[{'id':12,'status':'in_progress'}]} if '/workflows/' in path else api(path)
+   with self.assertRaises(ValueError):m.verify_release(PIN,mode,bad)
+ def test_exact_protected_atomic_fixture_and_changed_source_refusal(self):
+  with tempfile.TemporaryDirectory() as directory:
+   p=pathlib.Path(directory)/'.env.local';uid=os.getuid()
+   p.write_bytes(b'UNRELATED=fixture\nCUT_CLUB_MEMBER_CANCELLATION_ENABLED=false\n');p.chmod(0o600)
+   before=m.protected_file(p,uid,True);new=m.edit_flag(before[0],'true')
+   m.atomic_flag(p,before,new,uid)
+   self.assertEqual(p.read_bytes(),new);self.assertEqual(p.stat().st_mode&0o777,0o600)
+   self.assertEqual(p.stat().st_uid,uid)
+   with self.assertRaises(ValueError):m.atomic_flag(p,before,new,uid)
+   link=pathlib.Path(directory)/'link';link.symlink_to(p)
+   with self.assertRaises(OSError):m.protected_file(link,uid,True)
+ def test_pause_requires_exact_staged_digest(self):
+  raw=b'CUT_CLUB_MEMBER_CANCELLATION_ENABLED=true\n'
+  proof=dict(releaseSha=PIN['releaseSha'],beforeSha256='a'*64,stagedSha256=m.digest(raw),key=m.KEY,stagedValue='true')
+  with patch.object(m,'receipt_path',return_value=pathlib.Path('fixture')),patch.object(m,'protected_file',return_value=(json.dumps(proof).encode(),)):
+   m.verify_intent(PIN,raw)
+   with self.assertRaises(ValueError):m.verify_intent(PIN,raw+b'UNRELATED=drift')
+ def test_semantic_code_and_workflow_static(self):
+  subprocess.run(['node','--check'],input=m.SEMANTIC,text=True,check=True)
+  self.assertIn('after[target]!==x.value',m.SEMANTIC)
+  self.assertIn("proc.toString('utf8')",m.SEMANTIC)
+  wf=(ROOT/'.github/workflows/casher-member-cancellation-config-stage.yml').read_text()
+  for x in ("github.event_name == 'issue_comment'","github.ref == 'refs/heads/main'","github.actor == 'tarek-saad-dev'","github.triggering_actor == 'tarek-saad-dev'","github.event.issue.number == 114","github.event.comment.author_association == 'OWNER'"):
+   self.assertIn(x,wf)
+  self.assertNotIn('SQL_SERVER_PASSWORD',wf);self.assertNotIn('workflow_dispatch:',wf)
+if __name__=='__main__':unittest.main()

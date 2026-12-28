@@ -16,3 +16,6 @@ Independently checked equal source/release blobs:
 - `src/lib/booking/memberCutBranchScope.ts`: `7b84db180270571660cb0438e4038be58cd6f75a`
 - `src/lib/booking/memberBookingCancellationGuard.ts`: `19cf39a1bf37c57c364aee64634ef77540437f51`
 - `src/lib/booking/publicBookingCancellation.ts`: `7fbd70160aa150fa69ef8ec1163f1a572f06926f`
+
+
+Final deployment-lock release repin: Casher main `21f958940fbc06293303a95f043bd8adf96f307a`, official run 52241351902/job 161551320229 completed SUCCESS, including pre/post existing lock identity proof, sync, canonical deploy and Verify Production. Independently checked all five reviewed #931 source blobs remain byte-identical. No readiness code changes or live query. Immutable attestation only; actual caller rechecks current runtime identity.

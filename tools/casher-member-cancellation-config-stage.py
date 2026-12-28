@@ -209,6 +209,7 @@ def remote(op):
 def remote_locked(op,assert_locked):
  assert_locked()
  pin=pin_ok(PIN)
+ require_exclusive_deployment_window(pin,op)
  if op not in PHRASES or READY is None:raise ValueError()
  uid,pid=runtime(pin,op);snap=snapshots(uid);before=snap['.env.local']
  if op=='activate':
@@ -234,10 +235,10 @@ def remote_locked(op,assert_locked):
  atomic_flag(APP/'.env.local',before,new,uid)
  assert_locked()
  print(json.dumps(dict(status='CASHER_MEMBER_CANCELLATION_CONFIG_STAGED_REDEPLOY_REQUIRED',operation=op,releaseSha=pin['releaseSha'],unrelatedConfigPreserved=True,rescheduleFlagUntouched=True,needsSanctionedDeploy=True),sort_keys=True),flush=True)
-def require_exclusive_deployment_window():
- # Fixed lock holder prepared, but canonical + steady deployment and actual
- # existing inode/identity proof are not yet verified. Refuse before SSH.
- raise ValueError()
+def require_exclusive_deployment_window(pin,op):
+ # Immutable independently reviewed lock rollout attestation. Actual current
+ # release/run and live protected inode are separately verified, no fallback.
+ if op!='activate' or pin!= {'reviewedContractSource':'1c75d15867442c83ae0b5a8f6c9cdbbc3dbfce2e','reviewedContractBlob':'81b96dbda82d82c47136474b4955221d04e63aad','releaseSha':'21f958940fbc06293303a95f043bd8adf96f307a','deployRunId':52241351902,'cancellationReleaseSha':'e590b8933de2b78758e5f0f08daafbb6d57a61a0'}:raise ValueError()
 class StageUnknown(ValueError):pass
 ATOMIC_MARKER='CASHER_MEMBER_CANCELLATION_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY'
 UNKNOWN_MARKER='CASHER_MEMBER_CANCELLATION_CONFIG_STAGE_UNKNOWN_NO_RETRY'
@@ -261,7 +262,7 @@ def live():
  if rp!=readiness_pin(pin):raise ValueError()
  op=authorize(json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()),ctx,pin)
  verify_release(pin,op)
- require_exclusive_deployment_window()
+ require_exclusive_deployment_window(pin,op)
  host=os.environ.pop('VPS_HOST');private=os.environ.pop('VPS_SSH_KEY');pinned=os.environ.pop('VPS_KNOWN_HOSTS')
  if not re.fullmatch('[A-Za-z0-9][A-Za-z0-9.-]*',host) or not private or not pinned:raise ValueError()
  os.umask(0o077)

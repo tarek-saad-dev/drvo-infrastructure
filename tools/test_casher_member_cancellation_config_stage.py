@@ -58,11 +58,16 @@ class FixedCancellationStage(unittest.TestCase):
    for status in ('queued','in_progress','waiting','requested','pending'):
     def bad(path):return {'workflow_runs':[{'id':12,'status':status}]} if '/workflows/' in path else api(path)
     with self.assertRaises(ValueError):m.verify_release(PIN,mode,bad)
- def test_no_verified_cross_repository_exclusivity_refuses(self):
-  with self.assertRaises(ValueError):m.require_exclusive_deployment_window()
+ def test_exact_verified_lock_release_activate_only(self):
+  accepted={'reviewedContractSource':'1c75d15867442c83ae0b5a8f6c9cdbbc3dbfce2e','reviewedContractBlob':'81b96dbda82d82c47136474b4955221d04e63aad','releaseSha':'21f958940fbc06293303a95f043bd8adf96f307a','deployRunId':52241351902,'cancellationReleaseSha':'e590b8933de2b78758e5f0f08daafbb6d57a61a0'}
+  m.require_exclusive_deployment_window(accepted,'activate')
+  for key,value in (('releaseSha','d'*40),('deployRunId',1),('reviewedContractSource','b'*40),('cancellationReleaseSha','e'*40)):
+   with self.assertRaises(ValueError):m.require_exclusive_deployment_window(dict(accepted,**{key:value}),'activate')
+  with self.assertRaises(ValueError):m.require_exclusive_deployment_window(accepted,'pause')
   from inspect import getsource
   live=getsource(m.live)
-  self.assertLess(live.index('require_exclusive_deployment_window()'),live.index("os.environ.pop('VPS_HOST')"))
+  self.assertLess(live.index('require_exclusive_deployment_window(pin,op)'),live.index("os.environ.pop('VPS_HOST')"))
+  self.assertIn('require_exclusive_deployment_window(pin,op)',getsource(m.remote_locked))
  def test_exact_existing_lock_stat_and_real_contention(self):
   from types import SimpleNamespace
   valid=SimpleNamespace(st_mode=stat.S_IFREG|0o640,st_uid=0,st_gid=77,st_nlink=1)

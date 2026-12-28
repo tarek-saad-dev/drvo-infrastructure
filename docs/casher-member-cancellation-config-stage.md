@@ -19,3 +19,6 @@ Prepared shared lock holder matches the reviewed persistent root:casher deployme
 
 
 Transport outcome: after SSH starts, timeout, invalid/bounded output or failed final exact release/no-active-run check is explicitly UNKNOWN/NO_RETRY. A fixed atomic-entry marker can be preserved from a completed transport response; never emit partial/raw output or success on failed post-check. No automated retry or assumptions about staged state.
+
+
+**Superseding final release attestation:** parent independently verified phase1 official deployment 52240746367/job161549399257 and actual fixed canonical lock identity proof; phase2 official deploy 52241351902/job161551320229 SUCCESS, fixed output `Casher deployment lock verified.` at 06:40:53Z and `Casher canonical lock verified by deploy identity.` at 06:44:16Z, plus Verify Production. Current pinned exact Casher main 21f958940fbc06293303a95f043bd8adf96f307a and reviewed #931 26-key contract (all five source blobs unchanged). Replaces the historical HOLD only for exact owner-authorized ACTIVATE at this exact immutable pin; no PAUSE or different release is authorized by this final gate. Live fixed GitHub pre/post exact release proof and protected runtime shared lock are still mandatory. Separate reviewed recovery is needed for PAUSE after partial/failed activation. No stage execution in this PR.

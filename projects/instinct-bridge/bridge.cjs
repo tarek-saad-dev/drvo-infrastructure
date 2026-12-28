@@ -115,13 +115,15 @@ async function main() {
         }
       }else if(message.kind==='voice'){
         try{
+          let voiceKind='voice';
           sent=await forwardVoice({
             message:message.media,peer,captionPrefix:requestCaption(tag),
+            onKind:k=>{voiceKind=k},
             download:m=>downloadMediaMessage(m,'stream',{}, {logger:pino({level:'silent'}),reuploadRequest:socket.updateMediaMessage}),
             sendFile:(target,options)=>{if(!ready||!allowlist.has(message.sender))throw Error('sender-removed');return telegram.sendFile(target,options)},
             makeAudioAttribute:duration=>new Api.DocumentAttributeAudio({duration,voice:true})
           });
-          console.log('[bridge] voice forwarded');
+          console.log('[bridge] voice forwarded to telegram kind='+voiceKind);
         }catch(e){
           error('voice-delivery-uncertain');
           if(ready&&allowlist.has(message.sender)){
@@ -132,12 +134,14 @@ async function main() {
         }
       }else if(message.kind==='media'){
         try{
+          let mediaKind='document';
           sent=await forwardWhatsAppMedia({
             message:message.media,peer,captionPrefix:requestCaption(tag),
+            onKind:k=>{mediaKind=k},
             download:m=>downloadMediaMessage(m,'stream',{}, {logger:pino({level:'silent'}),reuploadRequest:socket.updateMediaMessage}),
             sendFile:(target,options)=>{if(!ready||!allowlist.has(message.sender))throw Error('sender-removed');return telegram.sendFile(target,options)}
           });
-          console.log('[bridge] media forwarded to telegram');
+          console.log('[bridge] media forwarded to telegram kind='+mediaKind);
         }catch(e){
           error('media-delivery-uncertain');
           if(ready&&allowlist.has(message.sender))await socket.sendMessage(message.sender,{text:e?.message==='media-size-unsupported'?'الملف أكبر من الحد الحالي (32 ميجابايت).':'تعذر تأكيد إرسال المرفق. حاول إرساله مرة أخرى.'}).catch(()=>{});

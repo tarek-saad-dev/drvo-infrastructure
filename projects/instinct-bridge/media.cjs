@@ -31,9 +31,9 @@ function describeTelegramMedia(m){
  if(md.className==='MessageMediaDocument'&&md.document){
   const d=md.document,attrs=d.attributes||[];
   if(attrs.some(x=>['DocumentAttributeSticker','DocumentAttributeAnimated','DocumentAttributeCustomEmoji'].includes(x.className)))return null;
-  const mime=mimeType(d.mimeType),voice=attrs.some(x=>x.className==='DocumentAttributeAudio'&&x.voice===true);
-  const kind=voice&&mime==='audio/ogg'?'voice':mime==='video/mp4'?'video':['image/jpeg','image/png','image/webp'].includes(mime)?'image':'document';
-  return {kind,name:safeName(attrs.find(x=>x.className==='DocumentAttributeFilename')?.fileName,kind==='video'?'video.mp4':kind==='image'?'image.jpg':kind==='voice'?'voice.ogg':'file'),mime,length:Number(d.size??0),caption:caption(m.message)};
+  const mime=mimeType(d.mimeType),audio=attrs.find(x=>x.className==='DocumentAttributeAudio'&&x.voice===true);
+  const kind=audio&&mime==='audio/ogg'?'voice':mime==='video/mp4'?'video':['image/jpeg','image/png','image/webp'].includes(mime)?'image':'document';
+  return {kind,name:safeName(attrs.find(x=>x.className==='DocumentAttributeFilename')?.fileName,kind==='video'?'video.mp4':kind==='image'?'image.jpg':kind==='voice'?'voice.ogg':'file'),mime,length:Number(d.size??0),...(kind==='voice'?{seconds:Number(audio.duration??0)}:{}),caption:caption(m.message)};
  }
  return null;
 }

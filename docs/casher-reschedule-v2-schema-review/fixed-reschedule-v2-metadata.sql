@@ -1,5 +1,5 @@
 -- Fixed owner-gated metadata catalog check. Draft cannot dispatch before review/merge.
--- Casher member edit contract source bda454f32a9a3911c62d9a6265ff850b3d1ac9a0.
+-- Casher member edit contract source 7ba45e3a05de373a1fd64677f5d99ac5d6ff0bab.
 -- Existing scoped metadata principal only; no application row query/change.
 SET NOCOUNT ON;
 IF DB_NAME()<>N'last132' OR ORIGINAL_LOGIN()<>N'drvo_casher_metadata_reader' OR USER_NAME()<>N'drvo_casher_metadata_reader' THROW 51610,'Reader identity mismatch',1;
@@ -265,7 +265,13 @@ IF EXISTS(SELECT 1 FROM sys.columns c WHERE c.object_id=OBJECT_ID(N'dbo.DrvoSche
      WHEN OBJECT_ID(N'dbo.TblEmpDayOff',N'U') IS NOT NULL
        AND NOT EXISTS(SELECT 1 FROM checked WHERE IsOptional=2 AND State<>N'OK') THEN N'present'
      WHEN OBJECT_ID(N'dbo.TblEmpDayOff') IS NULL
-       AND (HAS_PERMS_BY_NAME(DB_NAME(),N'DATABASE',N'VIEW DEFINITION')=1 OR HAS_PERMS_BY_NAME(N'dbo',N'SCHEMA',N'VIEW DEFINITION')=1) THEN N'absent'
+       AND (USER_NAME()=N'dbo' OR (
+       HAS_PERMS_BY_NAME(DB_NAME(),N'DATABASE',N'VIEW DEFINITION')=1
+       AND HAS_PERMS_BY_NAME(DB_NAME(),N'DATABASE',N'VIEW SECURITY DEFINITION')=1
+       AND NOT EXISTS(SELECT 1 FROM sys.database_permissions p
+          INNER JOIN sys.user_token tok ON tok.principal_id=p.grantee_principal_id
+          WHERE p.state=N'D' AND p.permission_name IN(N'VIEW DEFINITION',N'VIEW SECURITY DEFINITION',N'CONTROL',N'VIEW ANY DEFINITION'))
+     )) THEN N'absent'
      ELSE N'invalid' END AS legacyDayOffState
 )
 SELECT

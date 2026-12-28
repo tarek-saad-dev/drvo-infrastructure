@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Fixed CUT cancellation-only config staging. No deployment/restart/DB/backup. Parent verifies release after stage."""
-import hashlib,importlib.util,json,os,pwd,re,shlex,stat,subprocess,sys,tempfile,time,urllib.request
+import contextlib,fcntl,grp,hashlib,importlib.util,json,os,pwd,re,shlex,stat,subprocess,sys,tempfile,time,urllib.request
 from pathlib import Path
 OWNER='tarek-saad-dev'
 REPO=OWNER+'/drvo-infrastructure'
 APP=Path('/home/casher/app')
 KEY='CUT_CLUB_MEMBER_CANCELLATION_ENABLED'
 RECEIPTS=Path('/var/lib/drvo-casher-member-booking-config')
+LOCK_DIR='drvo-casher-config'
+LOCK_NAME='operation.lock'
 PIN=None
 PHRASES={'activate':'ACTIVATE CUT MEMBER CANCELLATION','pause':'PAUSE CUT MEMBER CANCELLATION'}
 READY=None
@@ -172,7 +174,40 @@ def require_ready(data,pin):
   if result[k] is not True:raise ValueError()
  if result['cancellationEnabled'] or result['cancellationActiveReady'] or result['rescheduleEnabled'] or result['rescheduleActiveReady']:raise ValueError()
  return result
+def verify_lock_stat(s,uid,gid,mode,kind):
+ if s.st_uid!=uid or s.st_gid!=gid or stat.S_IMODE(s.st_mode)!=mode or not (stat.S_ISDIR(s.st_mode) if kind=='dir' else stat.S_ISREG(s.st_mode) and s.st_nlink==1):raise ValueError()
+def protected_inode(s):return (s.st_dev,s.st_ino,s.st_mode,s.st_uid,s.st_gid,s.st_nlink)
+def acquire_flock(fd):
+ # Nonblocking refusal is bounded and never retries a competing deployment.
+ fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+@contextlib.contextmanager
+def shared_deployment_lock():
+ # Existing canonical deploy lock only. Never create, unlink, chmod or follow symlinks.
+ if os.geteuid()!=0:raise ValueError()
+ gid=grp.getgrnam('casher').gr_gid
+ fds=[];levels=[]
+ try:
+  root=os.open('/',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC);fds.append(root)
+  parent=root
+  for name,group,mode in (('var',0,0o755),('lib',0,0o755),(LOCK_DIR,gid,0o750)):
+   fd=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC,dir_fd=parent);fds.append(fd)
+   s=os.fstat(fd);verify_lock_stat(s,0,group,mode,'dir');levels.append((parent,name,fd,protected_inode(s),group,mode,'dir'));parent=fd
+  fd=os.open(LOCK_NAME,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=parent);fds.append(fd)
+  s=os.fstat(fd);verify_lock_stat(s,0,gid,0o640,'file');levels.append((parent,LOCK_NAME,fd,protected_inode(s),gid,0o640,'file'))
+  def still_same():
+   for parent,name,fd,before,group,mode,kind in levels:
+    current=os.fstat(fd);verify_lock_stat(current,0,group,mode,kind)
+    if protected_inode(current)!=before or protected_inode(os.stat(name,dir_fd=parent,follow_symlinks=False))!=before:raise ValueError()
+  acquire_flock(fd);still_same()
+  yield still_same
+  still_same()
+ finally:
+  for opened in reversed(fds):os.close(opened)
 def remote(op):
+ with shared_deployment_lock() as assert_locked:
+  remote_locked(op,assert_locked)
+def remote_locked(op,assert_locked):
+ assert_locked()
  pin=pin_ok(PIN)
  if op not in PHRASES or READY is None:raise ValueError()
  uid,pid=runtime(pin,op);snap=snapshots(uid);before=snap['.env.local']
@@ -193,13 +228,15 @@ def remote(op):
   if snapshots(uid)!=snap:raise ValueError()
  else:raise ValueError()
  if snapshots(uid)!=snap:raise ValueError()
+ assert_locked()
+ if runtime(pin,op)!=(uid,pid):raise ValueError()
  print('CASHER_MEMBER_CANCELLATION_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY',flush=True)
  atomic_flag(APP/'.env.local',before,new,uid)
+ assert_locked()
  print(json.dumps(dict(status='CASHER_MEMBER_CANCELLATION_CONFIG_STAGED_REDEPLOY_REQUIRED',operation=op,releaseSha=pin['releaseSha'],unrelatedConfigPreserved=True,rescheduleFlagUntouched=True,needsSanctionedDeploy=True),sort_keys=True),flush=True)
 def require_exclusive_deployment_window():
- # No verified shared host deployment lock exists in the sanctioned deploy
- # source. The DRVO group and Casher group are repository-local and cannot
- # prevent a deploy starting after the API observation. Refuse before SSH.
+ # Fixed lock holder prepared, but canonical + steady deployment and actual
+ # existing inode/identity proof are not yet verified. Refuse before SSH.
  raise ValueError()
 def live():
  ctx={k:os.environ[v] for k,v in dict(repo='GITHUB_REPOSITORY',ref='GITHUB_REF',actor='GITHUB_ACTOR',trigger='GITHUB_TRIGGERING_ACTOR',event='GITHUB_EVENT_NAME',attempt='GITHUB_RUN_ATTEMPT',sha='GITHUB_SHA').items()}

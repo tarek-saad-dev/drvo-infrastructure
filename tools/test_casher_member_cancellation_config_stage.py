@@ -1,4 +1,4 @@
-import importlib.util,json,pathlib,subprocess,unittest,tempfile,os
+import importlib.util,json,pathlib,subprocess,unittest,tempfile,os,stat
 from unittest.mock import patch
 ROOT=pathlib.Path(__file__).resolve().parent.parent
 def module(name,path):
@@ -63,6 +63,28 @@ class FixedCancellationStage(unittest.TestCase):
   from inspect import getsource
   live=getsource(m.live)
   self.assertLess(live.index('require_exclusive_deployment_window()'),live.index("os.environ.pop('VPS_HOST')"))
+ def test_exact_existing_lock_stat_and_real_contention(self):
+  from types import SimpleNamespace
+  valid=SimpleNamespace(st_mode=stat.S_IFREG|0o640,st_uid=0,st_gid=77,st_nlink=1)
+  m.verify_lock_stat(valid,0,77,0o640,'file')
+  for key,value in (('st_uid',1001),('st_gid',0),('st_mode',stat.S_IFREG|0o660),('st_mode',stat.S_IFLNK|0o640),('st_nlink',2)):
+   bad=vars(valid).copy();bad[key]=value
+   with self.assertRaises(ValueError):m.verify_lock_stat(SimpleNamespace(**bad),0,77,0o640,'file')
+  with tempfile.TemporaryDirectory() as directory:
+   p=pathlib.Path(directory)/'fixture.lock';p.write_bytes(b'')
+   a=os.open(p,os.O_RDONLY);b=os.open(p,os.O_RDONLY)
+   try:
+    m.acquire_flock(a)
+    with self.assertRaises(BlockingIOError):m.acquire_flock(b)
+    os.close(a);a=None
+    m.acquire_flock(b)
+   finally:
+    if a is not None:os.close(a)
+    os.close(b)
+  from inspect import getsource
+  self.assertIn("with shared_deployment_lock()",getsource(m.remote))
+  self.assertGreaterEqual(getsource(m.remote_locked).count("assert_locked()"),3)
+  self.assertNotIn("os.O_CREAT",getsource(m.shared_deployment_lock))
  def test_exact_protected_atomic_fixture_and_changed_source_refusal(self):
   with tempfile.TemporaryDirectory() as directory:
    p=pathlib.Path(directory)/'.env.local';uid=os.getuid()

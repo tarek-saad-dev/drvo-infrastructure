@@ -7,6 +7,7 @@ REPO=OWNER+'/drvo-infrastructure'
 PREFIX='drvo casher member booking runtime readiness | APPROVE READ ONLY MEMBER BOOKING RUNTIME READINESS | '
 APP=Path('/home/casher/app')
 # The reviewed infrastructure workflow embeds an exact reviewed deployment pin.
+# Immutable reviewed source/deploy attestation; not a live GitHub API check.
 # A blank/unreviewed pin refuses BEFORE SSH; no dynamic target.
 PIN=None
 BOOLEAN_KEYS=['localTarget','localSqlServer','databaseIdentityMatches','principalIdentityMatches','metadataVisible','cutAuthConfigured','cutTenantMapped','cutCanonicalBranches','bookingEntitled','memberSessionSchemaReady','cancellationEnabled','rescheduleEnabled','slotClaimsEnforced','cancellationSchemaReady','rescheduleSchemaReady','cancellationActivationReady','rescheduleActivationReady','cancellationActiveReady','rescheduleActiveReady']
@@ -18,7 +19,7 @@ def verify_pin(pin):
  return pin
 def validate_response(e,pin):
  if not isinstance(e,dict) or set(e)!=set(BOOLEAN_KEYS+['ok','version']) or e['ok'] is not True or type(e['version']) is not int or e['version']!=1 or any(type(e[k]) is not bool for k in BOOLEAN_KEYS):raise ValueError()
- scope=all(e[k] for k in ('localTarget','localSqlServer','databaseIdentityMatches','principalIdentityMatches','cutAuthConfigured','cutTenantMapped','cutCanonicalBranches','bookingEntitled','memberSessionSchemaReady'))
+ scope=all(e[k] for k in ('localTarget','localSqlServer','databaseIdentityMatches','principalIdentityMatches','metadataVisible','cutAuthConfigured','cutTenantMapped','cutCanonicalBranches','bookingEntitled','memberSessionSchemaReady'))
  if (e['cancellationActivationReady'] and not (scope and e['cancellationSchemaReady'])) or (e['rescheduleActivationReady'] and not (scope and e['rescheduleSchemaReady'] and e['slotClaimsEnforced'])):raise ValueError()
  if e['cancellationActiveReady']!=(e['cancellationActivationReady'] and e['cancellationEnabled']) or e['rescheduleActiveReady']!=(e['rescheduleActivationReady'] and e['rescheduleEnabled']):raise ValueError()
  return dict(status='CASHER_MEMBER_BOOKING_RUNTIME_READ_ONLY',releaseSha=pin['releaseSha'],reviewedContractSource=pin['reviewedContractSource'],**e)

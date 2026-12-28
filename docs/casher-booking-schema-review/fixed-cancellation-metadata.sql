@@ -1,5 +1,5 @@
 -- DRAFT ONLY: fixed catalog query for review; no dispatch/run route.
--- Source Casher #921 be152980632ba0b7e2507e5cf2230878cc7f619a.
+-- Source Casher #921 5e0c463418fb36094fa02837f351191a725c9373.
 -- Existing scoped principal only. No application data query or change.
 SET NOCOUNT ON;
 IF DB_NAME()<>N'last132' OR ORIGINAL_LOGIN()<>N'drvo_casher_metadata_reader' OR USER_NAME()<>N'drvo_casher_metadata_reader' THROW 51610,'Reader identity mismatch',1;
@@ -35,13 +35,13 @@ IF EXISTS(SELECT 1 FROM sys.columns c WHERE c.object_id=OBJECT_ID(N'dbo.DrvoSche
   (N'Bookings',N'CancelledAt',NULL,NULL,NULL,NULL,NULL),
   (N'Bookings',N'ConvertedInvID',NULL,NULL,NULL,NULL,NULL),
   (N'Bookings',N'ConvertedInvType',NULL,NULL,NULL,NULL,NULL),
-  (N'Bookings',N'PublicCancelledAtUtc',N'datetime2',NULL,0,1,0),
-  (N'Bookings',N'PublicCancellationReasonCode',N'nvarchar',128,NULL,1,0),
-  (N'Bookings',N'PublicCancellationReasonText',N'nvarchar',500,NULL,1,0),
-  (N'Bookings',N'PublicCancellationSource',N'nvarchar',80,NULL,1,0),
-  (N'Bookings',N'PublicCancellationRequestID',N'bigint',8,NULL,1,0),
-  (N'Bookings',N'UpdatedAt',N'datetime2',NULL,0,1,0),
-  (N'Bookings',N'CancelReason',N'nvarchar',1000,NULL,1,0),
+  (N'Bookings',N'PublicCancelledAtUtc',NULL,NULL,NULL,NULL,NULL),
+  (N'Bookings',N'PublicCancellationReasonCode',NULL,NULL,NULL,NULL,NULL),
+  (N'Bookings',N'PublicCancellationReasonText',NULL,NULL,NULL,NULL,NULL),
+  (N'Bookings',N'PublicCancellationSource',NULL,NULL,NULL,NULL,NULL),
+  (N'Bookings',N'PublicCancellationRequestID',NULL,NULL,NULL,NULL,NULL),
+  (N'Bookings',N'UpdatedAt',NULL,NULL,NULL,NULL,NULL),
+  (N'Bookings',N'CancelReason',NULL,NULL,NULL,NULL,NULL),
   (N'TblClient',N'ClientID',NULL,NULL,NULL,NULL,NULL),
   (N'TblClient',N'TenantId',NULL,NULL,NULL,NULL,NULL),
   (N'TblClient',N'Mobile',NULL,NULL,NULL,NULL,NULL),
@@ -64,15 +64,15 @@ IF EXISTS(SELECT 1 FROM sys.columns c WHERE c.object_id=OBJECT_ID(N'dbo.DrvoSche
   (N'TblBookingSlotClaim',N'HoldToken',NULL,NULL,NULL,NULL,NULL),
   (N'TblBookingSlotClaim',N'ExpiresAtUtc',NULL,NULL,NULL,NULL,NULL),
   (N'TblPublicBookingCancelRequest',N'CancelRequestID',N'bigint',8,NULL,0,1),
-  (N'TblPublicBookingCancelRequest',N'IdempotencyKey',N'nvarchar',256,NULL,0,0),
-  (N'TblPublicBookingCancelRequest',N'RequestFingerprint',N'char',64,NULL,0,0),
-  (N'TblPublicBookingCancelRequest',N'BookingCode',N'nvarchar',64,NULL,0,0),
-  (N'TblPublicBookingCancelRequest',N'Status',N'nvarchar',48,NULL,0,0),
-  (N'TblPublicBookingCancelRequest',N'ResponseJson',N'nvarchar',-1,NULL,1,0),
-  (N'TblPublicBookingCancelRequest',N'LastErrorCode',N'nvarchar',128,NULL,1,0),
-  (N'TblPublicBookingCancelRequest',N'NotificationSent',N'bit',1,NULL,0,0),
-  (N'TblPublicBookingCancelRequest',N'CreatedAt',N'datetime2',NULL,0,0,0),
-  (N'TblPublicBookingCancelRequest',N'CompletedAt',N'datetime2',NULL,0,1,0)
+  (N'TblPublicBookingCancelRequest',N'IdempotencyKey',N'nvarchar',256,NULL,0,NULL),
+  (N'TblPublicBookingCancelRequest',N'RequestFingerprint',N'char',64,NULL,0,NULL),
+  (N'TblPublicBookingCancelRequest',N'BookingCode',N'nvarchar',64,NULL,0,NULL),
+  (N'TblPublicBookingCancelRequest',N'Status',N'nvarchar',48,NULL,0,NULL),
+  (N'TblPublicBookingCancelRequest',N'ResponseJson',N'nvarchar',-1,NULL,1,NULL),
+  (N'TblPublicBookingCancelRequest',N'LastErrorCode',N'nvarchar',128,NULL,1,NULL),
+  (N'TblPublicBookingCancelRequest',N'NotificationSent',N'bit',1,NULL,0,NULL),
+  (N'TblPublicBookingCancelRequest',N'CreatedAt',N'datetime2',NULL,NULL,0,NULL),
+  (N'TblPublicBookingCancelRequest',N'CompletedAt',N'datetime2',NULL,NULL,1,NULL)
  ) AS v(TableName,ColumnName,TypeName,MaxLength,Scale,IsNullable,IsIdentity)
 ), checked AS (
  SELECT r.TableName,r.ColumnName,

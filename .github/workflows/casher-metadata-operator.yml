@@ -6,7 +6,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [provision, reconcile, plan]
+        options: [provision, reconcile, plan, booking-cancel-check]
         required: true
       approved_infra_sha:
         type: string
@@ -94,6 +94,9 @@ jobs:
             reconcile)
               [[ "$APPROVAL" == 'APPROVE CASHER METADATA RECONCILIATION' && -z "$CANDIDATE_SHA$MANIFEST$REGISTRY_MANIFEST" ]]
               ;;
+            booking-cancel-check)
+              [[ "$APPROVAL" == 'APPROVE CASHER READ ONLY BOOKING CANCELLATION SCHEMA' && -z "$CANDIDATE_SHA$MANIFEST$REGISTRY_MANIFEST" ]]
+              ;;
             plan)
               [[ "$APPROVAL" == 'APPROVE CASHER READ ONLY PLAN' && "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$MANIFEST" =~ ^[0-9a-f]{64}$ && "$REGISTRY_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
               temp=$(mktemp -d)
@@ -150,6 +153,10 @@ jobs:
               [[ -z "$DBA_LOGIN$DBA_PASSWORD" ]]
               args="reconcile $APPROVAL_REF"
               ;;
+            booking-cancel-check)
+              [[ -z "$DBA_LOGIN$DBA_PASSWORD$CANDIDATE_SHA$MANIFEST$REGISTRY_MANIFEST" ]]
+              args="booking-cancel-check $APPROVED_SHA $APPROVAL_REF"
+              ;;
             plan)
               [[ -z "$DBA_LOGIN$DBA_PASSWORD" && "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$MANIFEST" =~ ^[0-9a-f]{64}$ && "$REGISTRY_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
               registry_encoded=$(base64 -w0 docs/casher-registry-manifest.json)
@@ -169,7 +176,7 @@ jobs:
           import base64
           from pathlib import Path
           source=Path('tools/casher_metadata_provision_operator.py').read_text()
-          source=source.replace('GUARD_SQL=None','GUARD_SQL='+repr(Path('tools/casher_plan_metadata_guard.sql').read_text())).replace('STATE_SQL=None','STATE_SQL='+repr(Path('tools/casher_plan_metadata_state.sql').read_text()))
+          source=source.replace('GUARD_SQL=None','GUARD_SQL='+repr(Path('tools/casher_plan_metadata_guard.sql').read_text())).replace('STATE_SQL=None','STATE_SQL='+repr(Path('tools/casher_plan_metadata_state.sql').read_text())).replace('BOOKING_SQL=None','BOOKING_SQL='+repr(Path('docs/casher-booking-schema-review/fixed-cancellation-metadata.sql').read_text()))
           compile(source,'fixed_metadata_operator','exec')
           print(base64.b64encode(source.encode()).decode())
           PY

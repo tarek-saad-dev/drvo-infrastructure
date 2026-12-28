@@ -31,3 +31,29 @@ test('queued voice payload reaches the adapter and is deduplicated',async()=>{
  const relay=createRelay({sendTelegram:async(_text,m)=>{a.equal(m.kind,'voice');a.equal(m.media,input.media);count++},sendWhatsApp:async()=>{}});
  a.equal(await relay.fromWhatsApp(input),'sent');a.equal(await relay.fromWhatsApp(input),'duplicate');a.equal(count,1);
 });
+const {describeTelegramVoice,forwardTelegramVoice}=require('./voice.cjs');
+const {tgText}=require('./relay.cjs');
+const voiceDoc=(extra={},doc={})=>({isPrivate:true,message:{id:5,senderId:'99',chatId:'99',date:100,message:'',media:{className:'MessageMediaDocument',document:{size:bytes.length,mimeType:'audio/ogg',attributes:[{className:'DocumentAttributeAudio',voice:true,duration:7}],...doc}},...extra}});
+test('a Telegram voice note is recognised as voice, not plain media',()=>{
+ a.equal(tgText(voiceDoc(),99).kind,'voice');
+ a.equal(describeTelegramVoice(voiceDoc().message).seconds,7);
+ a.equal(describeTelegramVoice(voiceDoc({},{mimeType:'audio/mpeg'}).message),null);
+ a.equal(describeTelegramVoice(voiceDoc({},{attributes:[{className:'DocumentAttributeAudio',voice:false}]}).message),null);
+});
+test('forwards a Telegram voice note to WhatsApp as push-to-talk audio',async()=>{
+ let actual;
+ await forwardTelegramVoice({message:voiceDoc().message,target:jid,download:async()=>bytes,send:async(target,content)=>{actual={target,content}}});
+ a.equal(actual.target,jid);a.equal(actual.content.ptt,true);a.equal(actual.content.mimetype,'audio/ogg; codecs=opus');a.deepEqual(actual.content.audio,bytes);
+});
+test('a Telegram voice note that is not Ogg/Opus still arrives, as a document',async()=>{
+ let actual;
+ await forwardTelegramVoice({message:voiceDoc().message,target:jid,download:async()=>Buffer.from('not-opus-audio'),send:async(target,content)=>{actual={target,content}}});
+ a.equal(actual.content.ptt,undefined);a.deepEqual(actual.content.document,Buffer.from('not-opus-audio'));a.equal(actual.content.fileName,'voice.ogg');
+});
+test('Telegram voice notes over the limit never download or upload',async()=>{
+ const no=()=>{throw Error('must-not-call')};
+ await a.rejects(()=>forwardTelegramVoice({message:voiceDoc({},{size:MAX_VOICE_BYTES+1}).message,target:jid,download:no,send:no}),/voice-too-large/);
+ await a.rejects(()=>forwardTelegramVoice({message:voiceDoc({},{size:0}).message,target:jid,download:no,send:no}),/voice-too-large/);
+ await a.rejects(()=>forwardTelegramVoice({message:voiceDoc({},{attributes:[{className:'DocumentAttributeAudio',voice:true,duration:15*60+1}]}).message,target:jid,download:no,send:no}),/voice-too-large/);
+ await a.rejects(()=>forwardTelegramVoice({message:voiceDoc().message,target:jid,download:async()=>Buffer.alloc(MAX_VOICE_BYTES+1),send:no}),/voice-too-large/);
+});

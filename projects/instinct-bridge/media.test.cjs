@@ -30,7 +30,7 @@ test('Telegram to WhatsApp supports photo, MP4, docs, voice and reply correlatio
   [{className:'MessageMediaDocument',document:{size:buf.length,mimeType:'audio/ogg',attributes:[{className:'DocumentAttributeAudio',voice:true}]}},'audio','audio/ogg; codecs=opus']
  ];
  for(const [media,key,mime] of cases){
-  const event=tg(media,{replyTo:{replyToMsgId:7}});const p=tgText(event,99);a.equal(p.kind,'media');a.equal(p.replyId,'7');
+  const event=tg(media,{replyTo:{replyToMsgId:7}});const p=tgText(event,99);a.equal(p.kind,key==='audio'?'voice':'media');a.equal(p.replyId,'7');
   let out;await forwardTelegramMedia({message:p.media,download:async()=>buf,target:jid,send:async(j,c)=>{out={j,c}}});
   a.equal(out.j,jid);a.equal(out.c.mimetype,mime);a.deepEqual(out.c[key],buf);
   if(key==='document')a.equal(out.c.fileName,'report.pdf');

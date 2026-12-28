@@ -465,7 +465,9 @@ class FixedMoveMetadataPolicy(unittest.TestCase):
  def test_legacy_absence_separate_from_invalid(self):
   self.assertIn("OBJECT_ID(N'dbo.TblEmpDayOff',N'U') IS NOT NULL",SQL)
   self.assertIn("OBJECT_ID(N'dbo.TblEmpDayOff') IS NULL",SQL)
-  self.assertIn("HAS_PERMS_BY_NAME(N'dbo',N'SCHEMA',N'VIEW DEFINITION')=1",SQL)
+  self.assertIn("HAS_PERMS_BY_NAME(DB_NAME(),N'DATABASE',N'VIEW SECURITY DEFINITION')=1",SQL)
+  self.assertIn("p.state=N'D' AND p.permission_name IN(N'VIEW DEFINITION',N'VIEW SECURITY DEFINITION',N'CONTROL',N'VIEW ANY DEFINITION')",SQL)
+  self.assertNotIn("HAS_PERMS_BY_NAME(N'dbo',N'SCHEMA',N'VIEW DEFINITION')=1",SQL)
   self.assertIn("THEN N'absent'",SQL)
   self.assertIn("ELSE N'invalid'",SQL)
   self.assertNotIn("QueueTicketServices",SQL)

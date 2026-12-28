@@ -83,7 +83,10 @@ async function main() {
       if(health.ok===credentialOk)return;
       credentialOk=health.ok;
       if(health.ok)console.log('[bridge] messenger-credential-ok');
-      else error('messenger-credential-dead');
+      else{
+        const detail=health.code!=null?'-code-'+health.code+(health.subcode!=null?'-'+health.subcode:''):'';
+        error('messenger-credential-dead'+detail);
+      }
     }catch{error('messenger-credential-check-failed');}
   }
   async function stop(status=0) {

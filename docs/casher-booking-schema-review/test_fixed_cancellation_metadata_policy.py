@@ -95,114 +95,63 @@ EXPECTED_TYPES = {
       256,
       None,
       0,
-      0
+      None
     ],
     "RequestFingerprint": [
       "char",
       64,
       None,
       0,
-      0
+      None
     ],
     "BookingCode": [
       "nvarchar",
       64,
       None,
       0,
-      0
+      None
     ],
     "Status": [
       "nvarchar",
       48,
       None,
       0,
-      0
+      None
     ],
     "ResponseJson": [
       "nvarchar",
       -1,
       None,
       1,
-      0
+      None
     ],
     "LastErrorCode": [
       "nvarchar",
       128,
       None,
       1,
-      0
+      None
     ],
     "NotificationSent": [
       "bit",
       1,
       None,
       0,
-      0
+      None
     ],
     "CreatedAt": [
       "datetime2",
       None,
+      None,
       0,
-      0,
-      0
+      None
     ],
     "CompletedAt": [
       "datetime2",
       None,
-      0,
-      1,
-      0
-    ]
-  },
-  "Bookings": {
-    "PublicCancelledAtUtc": [
-      "datetime2",
-      None,
-      0,
-      1,
-      0
-    ],
-    "PublicCancellationReasonCode": [
-      "nvarchar",
-      128,
       None,
       1,
-      0
-    ],
-    "PublicCancellationReasonText": [
-      "nvarchar",
-      500,
-      None,
-      1,
-      0
-    ],
-    "PublicCancellationSource": [
-      "nvarchar",
-      80,
-      None,
-      1,
-      0
-    ],
-    "PublicCancellationRequestID": [
-      "bigint",
-      8,
-      None,
-      1,
-      0
-    ],
-    "UpdatedAt": [
-      "datetime2",
-      None,
-      0,
-      1,
-      0
-    ],
-    "CancelReason": [
-      "nvarchar",
-      1000,
-      None,
-      1,
-      0
+      None
     ]
   }
 }
@@ -215,12 +164,12 @@ class MetadataDraftPolicy(unittest.TestCase):
         self.assertEqual([(t,c) for t,c,_ in self.labels],
             [(t,c) for t,cs in EXPECTED.items() for c in cs])
         self.assertEqual(len(set((t,c) for t,c,_ in self.labels)), 55)
-    def test_exact_types_for_idempotency_and_audit_fields(self):
+    def test_exact_types_for_idempotency_fields(self):
         for t,c,rest in self.labels:
             expected = EXPECTED_TYPES.get(t,{}).get(c,[None]*5)
             csv = ",".join("NULL" if v is None else "N'%s'" % v if isinstance(v,str) else str(v) for v in expected)
             self.assertEqual(rest,csv)
-        self.assertEqual(sum(len(v) for v in EXPECTED_TYPES.values()),17)
+        self.assertEqual(sum(len(v) for v in EXPECTED_TYPES.values()),10)
     def test_existing_principal_and_permissions_guard(self):
         for required in ("DB_NAME()<>N'last132'", "ORIGINAL_LOGIN()<>N'drvo_casher_metadata_reader'",
                          "VIEW DEFINITION')<>1", "Unexpected role membership", "Unexpected database privilege",

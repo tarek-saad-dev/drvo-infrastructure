@@ -36,6 +36,7 @@ printf called > "$MARKER"
    self.assertNotIn('FixturePasswordOnly',r.stdout+r.stderr)
  def test_metadata_provision_reconcile_plan(self):
   for op,dbasecret in [('provision',True),('reconcile',False),('plan',False)]:self.exercise('metadata',op,dbasecret)
+ def test_metadata_booking_catalog_no_dba(self):self.exercise('metadata','booking-cancel-check',False)
  def test_recovery_prepare_backup(self):
   for op,dbasecret in [('prepare',False),('recovery',True)]:self.exercise('recovery',op,dbasecret)
 if __name__=='__main__':unittest.main()

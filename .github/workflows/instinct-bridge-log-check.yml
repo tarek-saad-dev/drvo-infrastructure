@@ -110,9 +110,26 @@ jobs:
               else:
                   print('LAST_DELIVERED_AGE_S=none')
               print('LAST_RECORD_HAS_SENT_IDS=%s' % bool(isinstance(last, dict) and last.get('ids')))
+          messenger = load('messenger-private.json', None)
+          if messenger is None or not isinstance(messenger, dict):
+              print('MESSENGER_STATE=absent-or-unreadable')
+          else:
+              cfg = messenger.get('config') or {}
+              print('MESSENGER_CONFIGURED=%s' % bool(cfg))
+              print('MESSENGER_PAGE_ID=%s' % cfg.get('page'))
+              print('MESSENGER_HAS_TOKEN=%s' % bool(cfg.get('token')))
+              print('MESSENGER_HAS_SECRET=%s' % bool(cfg.get('secret')))
+              users = messenger.get('users') or {}
+              print('MESSENGER_PAIRED_USERS=%d' % len(users))
+              if users:
+                  newest = max(v for v in users.values() if isinstance(v, (int, float)))
+                  print('MESSENGER_LAST_INBOUND_AGE_H=%.1f' % max(0.0, (time.time() * 1000 - newest) / 3600000))
+              print('MESSENGER_SEEN_IDS=%d' % len(messenger.get('seen') or []))
+              pair = messenger.get('pair') or {}
+              print('MESSENGER_PAIR_PENDING=%s' % bool(pair.get('expires') and pair['expires'] > time.time() * 1000))
           PY
-          echo '--- bridge log, last 90 minutes, bridge codes only ---'
-          journalctl -u "$service" --since '-90 min' --no-pager -o cat | grep -E '^\[bridge\] ' | tail -60 || true
+          echo '--- bridge log, last 7 days, bridge codes only ---'
+          journalctl -u "$service" --since '-7 days' --no-pager -o cat | grep -E '^\[bridge\] ' | tail -200 || true
           echo '--- end of bridge log ---'
           REMOTE
           )

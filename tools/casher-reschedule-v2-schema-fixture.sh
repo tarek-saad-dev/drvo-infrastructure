@@ -121,7 +121,52 @@ check false true true true TblEmpDayOff.OffDate MISSING legacyDayOffIssues inval
 admin last132 <<< 'ALTER TABLE dbo.TblEmpDayOff ADD OffDate datetime2 NULL;'
 check false true true true TblEmpDayOff.OffDate INCOMPATIBLE legacyDayOffIssues invalid
 admin last132 <<< 'DROP TABLE dbo.TblEmpDayOff;'
-admin last132 <<< 'CREATE VIEW dbo.TblEmpDayOff AS SELECT CAST(1 AS int) AS EmpID;'
+admin last132 <<< 
+check false true true true TblEmpDayOff.EmpID MISSING legacyDayOffIssues invalid
+admin last132 <<< 'DROP VIEW dbo.TblEmpDayOff;'
+check true true true true
+admin last132 <<< 'ALTER TABLE dbo.QueueTickets ALTER COLUMN DurationMinutes bigint NULL;'
+check false true true true QueueTickets.DurationMinutes INCOMPATIBLE
+admin last132 <<< 'ALTER TABLE dbo.QueueTickets ALTER COLUMN DurationMinutes int NULL;'
+admin last132 <<< 'ALTER TABLE dbo.TblBranchExceptionalHours DROP COLUMN EndDayOffset;'
+check true false true true TblBranchExceptionalHours.EndDayOffset MISSING exceptionalHoursIssues
+admin last132 <<< 'ALTER TABLE dbo.TblBranchExceptionalHours ADD EndDayOffset int NULL;'
+admin last132 <<< 'ALTER TABLE dbo.TblEmpDailyAdjustment DROP COLUMN BusinessDate;'
+check false true true true TblEmpDailyAdjustment.BusinessDate MISSING
+admin last132 <<< 'ALTER TABLE dbo.TblEmpDailyAdjustment ADD BusinessDate int NULL;'
+admin last132 <<< 'ALTER TABLE dbo.PlatformOutbox ALTER COLUMN IdempotencyKey nvarchar(255) NULL;'
+check false true true true PlatformOutbox.IdempotencyKey INCOMPATIBLE
+admin last132 <<< 'ALTER TABLE dbo.PlatformOutbox ALTER COLUMN IdempotencyKey nvarchar(256) NULL;'
+admin last132 <<< 'ALTER TABLE dbo.TblBookingSlotClaim ALTER COLUMN ClaimType nvarchar(15) NULL;'
+check false true true true TblBookingSlotClaim.ClaimType INCOMPATIBLE
+admin last132 <<< 'ALTER TABLE dbo.TblBookingSlotClaim ALTER COLUMN ClaimType nvarchar(16) NULL;'
+admin last132 <<< 'ALTER TABLE dbo.TblPublicBookingRescheduleRequest ALTER COLUMN RequestFingerprint varchar(64) NULL;'
+check false true true true TblPublicBookingRescheduleRequest.RequestFingerprint INCOMPATIBLE
+admin last132 <<< 'ALTER TABLE dbo.TblPublicBookingRescheduleRequest ALTER COLUMN RequestFingerprint char(64) NULL;'
+admin last132 <<< 'ALTER INDEX UX_FixtureClaim ON dbo.TblBookingSlotClaim DISABLE;'
+check false true false true
+admin last132 <<< 'DROP INDEX UX_FixtureClaim ON dbo.TblBookingSlotClaim; CREATE UNIQUE INDEX UX_FixtureClaim ON dbo.TblBookingSlotClaim(EmpID,AbsoluteSlotStartUtc,BranchID);'
+check false true false true
+admin last132 <<< 'DROP INDEX UX_FixtureClaim ON dbo.TblBookingSlotClaim; CREATE UNIQUE INDEX UX_FixtureClaim ON dbo.TblBookingSlotClaim(EmpID,AbsoluteSlotStartUtc);'
+admin last132 <<< 'DROP INDEX UX_FixtureReceipt ON dbo.TblPublicBookingRescheduleRequest; CREATE UNIQUE INDEX UX_FixtureReceipt ON dbo.TblPublicBookingRescheduleRequest(IdempotencyKey,Status);'
+check false true true false
+admin last132 <<< "SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF; DROP INDEX UX_FixtureReceipt ON dbo.TblPublicBookingRescheduleRequest; CREATE UNIQUE INDEX UX_FixtureReceipt ON dbo.TblPublicBookingRescheduleRequest(IdempotencyKey) WHERE Status=N'COMPLETED';"
+check false true true false
+admin last132 <<< 'DROP INDEX UX_FixtureReceipt ON dbo.TblPublicBookingRescheduleRequest; CREATE UNIQUE INDEX UX_FixtureReceipt ON dbo.TblPublicBookingRescheduleRequest(IdempotencyKey);'
+check true true true true
+# Existing least-privilege enforcement, not just catalog output.
+if reader <<< 'SELECT BookingID FROM dbo.Bookings;' >/dev/null 2>&1; then exit 1; fi
+admin last132 <<< 'GRANT SELECT ON OBJECT::dbo.Bookings(BookingID) TO drvo_casher_metadata_reader;'
+if reader < "$query" >/dev/null 2>&1; then exit 1; fi
+admin last132 <<< 'REVOKE SELECT ON OBJECT::dbo.Bookings(BookingID) FROM drvo_casher_metadata_reader;'
+admin last132 <<< 'REVOKE VIEW DEFINITION FROM drvo_casher_metadata_reader;'
+if reader < "$query" >/dev/null 2>&1; then exit 1; fi
+admin last132 <<< 'GRANT VIEW DEFINITION TO drvo_casher_metadata_reader;'
+if admin last132 < "$query" >/dev/null 2>&1; then exit 1; fi
+if sql drvo_casher_metadata_reader "$reader_password" wrong_fixture -y 0 -w 65535 < "$query" >/dev/null 2>&1; then exit 1; fi
+check true true true true
+echo 'ACTUAL_DISPOSABLE_RESCHEDULE_V2_CATALOG=PASS'
+GO\nCREATE VIEW dbo.TblEmpDayOff AS SELECT CAST(1 AS int) AS EmpID;'
 check false true true true TblEmpDayOff.EmpID MISSING legacyDayOffIssues invalid
 admin last132 <<< 'DROP VIEW dbo.TblEmpDayOff;'
 check true true true true

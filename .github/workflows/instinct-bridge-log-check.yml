@@ -1,0 +1,123 @@
+name: Instinct bridge read-only log check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/instinct-bridge-log-check.yml'
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Parse the embedded read-only script without production access
+        shell: bash
+        run: |
+          python3 - <<'CHECK'
+          from pathlib import Path
+          import subprocess
+          lines = Path('.github/workflows/instinct-bridge-log-check.yml').read_text().splitlines()
+          i = next(n for n, line in enumerate(lines) if line.strip() == "remote=$(cat <<'REMOTE'")
+          j = next(n for n in range(i + 1, len(lines)) if lines[n].strip() == 'REMOTE')
+          remote = '\n'.join(line[10:] for line in lines[i + 1:j]) + '\n'
+          subprocess.run(['bash', '-n'], input=remote, text=True, check=True)
+          for forbidden in ('systemctl stop', 'systemctl start', 'systemctl restart', 'rm -', 'mv ', 'chmod', 'chown', 'curl -X', 'git fetch'):
+              assert forbidden not in remote, forbidden
+          for required in ('journalctl', 'drvo-instinct-bridge.service', 'ACTIVE_SHA', 'ROUTING_RECORDS'):
+              assert required in remote, required
+          print('Read-only bridge log check scope: PASS')
+          CHECK
+  check:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'issue_comment' &&
+      github.event.issue.number == 35 &&
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo instinct bridge log check'
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Read the running bridge release and its own log lines
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          remote=$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          set +x
+          cd /
+          ((EUID==0 && $#==0))
+          export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+          service=drvo-instinct-bridge.service
+          release=/opt/drvo-instinct-bridge/release
+          state=/var/lib/drvo-instinct-bridge
+          [[ "$(systemctl show "$service" -p User --value)" == drvo-instinct ]]
+          [[ -f "$release/.release-sha" && ! -L "$release/.release-sha" ]]
+          printf 'ACTIVE_SHA=%s\n' "$(cat "$release/.release-sha")"
+          systemctl is-active --quiet "$service" && echo SERVICE_ACTIVE
+          printf 'ACTIVE_SINCE=%s\n' "$(systemctl show "$service" -p ActiveEnterTimestamp --value)"
+          python3 - "$state" <<'PY'
+          import json, pathlib, sys, time
+          p = pathlib.Path(sys.argv[1])
+          def load(name, default):
+              try:
+                  return json.loads((p / name).read_text())
+              except FileNotFoundError:
+                  return default
+              except Exception:
+                  return None
+          allow = load('allowed-numbers.json', [])
+          print('AUTHORIZED_NUMBERS=%s' % ('unreadable' if allow is None else len(allow) + 1))
+          routing = load('routing-index.json', [])
+          if routing is None:
+              print('ROUTING_RECORDS=unreadable')
+          else:
+              print('ROUTING_RECORDS=%d' % len(routing))
+              last = routing[-1] if routing else None
+              delivered = last.get('delivered') if isinstance(last, dict) else None
+              if isinstance(delivered, (int, float)):
+                  print('LAST_DELIVERED_AGE_S=%d' % max(0, int(time.time() * 1000 - delivered) // 1000))
+              else:
+                  print('LAST_DELIVERED_AGE_S=none')
+              print('LAST_RECORD_HAS_SENT_IDS=%s' % bool(isinstance(last, dict) and last.get('ids')))
+          PY
+          echo '--- bridge log, last 90 minutes, bridge codes only ---'
+          journalctl -u "$service" --since '-90 min' --no-pager -o cat | grep -E '^\[bridge\] ' | tail -60 || true
+          echo '--- end of bridge log ---'
+          REMOTE
+          )
+          bash -n <<< "$remote"
+          timeout 120 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"

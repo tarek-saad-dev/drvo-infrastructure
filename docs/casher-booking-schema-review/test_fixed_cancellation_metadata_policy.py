@@ -16,6 +16,7 @@ EXPECTED = {
     "Notes",
     "BookingDate",
     "StartTime",
+    "EndTime",
     "PublicWorkDate",
     "PublicDayOffset",
     "AbsoluteStartUtc",
@@ -30,6 +31,12 @@ EXPECTED = {
     "PublicCancellationRequestID",
     "UpdatedAt",
     "CancelReason"
+  ],
+  "TblinvServHead": [
+    "BranchID",
+    "ClientID",
+    "invDate",
+    "invType"
   ],
   "TblClient": [
     "ClientID",
@@ -163,7 +170,7 @@ class MetadataDraftPolicy(unittest.TestCase):
     def test_exact_fixed_set(self):
         self.assertEqual([(t,c) for t,c,_ in self.labels],
             [(t,c) for t,cs in EXPECTED.items() for c in cs])
-        self.assertEqual(len(set((t,c) for t,c,_ in self.labels)), 55)
+        self.assertEqual(len(set((t,c) for t,c,_ in self.labels)), 60)
     def test_exact_types_for_idempotency_fields(self):
         for t,c,rest in self.labels:
             expected = EXPECTED_TYPES.get(t,{}).get(c,[None]*5)

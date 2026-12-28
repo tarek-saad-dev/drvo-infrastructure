@@ -21,7 +21,8 @@ function tgText(event, botId, since = 0) {
   if (!event.isPrivate || m?.out || event.isGroup || !m?.id || !Number.isFinite(ts) || ts < since || String(m.senderId) !== String(botId) || String(m.chatId) !== String(botId)) return null;
   const replyId=m?.replyTo?.replyToMsgId;
   if(m.noforwards||m.media?.ttlSeconds)return null;
-  if(describeTelegramMedia(m))return {id:String(m.id),kind:'media',media:m,...(replyId!=null?{replyId:String(replyId)}:{})};
+  const media=describeTelegramMedia(m);
+  if(media)return {id:String(m.id),kind:media.kind==='voice'?'voice':'media',media:m,...(replyId!=null?{replyId:String(replyId)}:{})};
   return typeof m.message === 'string' && m.message.trim() ? {id:String(m.id), text:m.message,...(replyId!=null?{replyId:String(replyId)}:{})} : null;
 }
 function createRelay({sendTelegram, sendWhatsApp, maxPending=32, maxSeen=1024, onError=()=>{}}) {

@@ -16,3 +16,6 @@ Evidence: seven offline local tests passed, one actual-file synthetic fixture sk
 
 
 Prepared shared lock holder matches the reviewed persistent root:casher deployment contract: `/var/lib/drvo-casher-config/operation.lock`, existing `/var` and `/var/lib` root:root 0755, lock directory root:casher 0750 and single-link regular inode root:casher 0640. Open read-only descriptors using relative no-follow traversal, nonblocking exclusive flock, inode/ownership rechecks while held across actual readiness, protected snapshots, write and post-write verification; no create/chmod/unlink/fallback. Runner rechecks actual deployed release/no active workflow before and after. This does **not** remove pre-SSH HOLD: exact canonical and steady deploy plus actual existing inode/identity exclusion proof and final pin review remain required. Fixture exercises real same-file FD contention, malformed metadata and explicit hold.
+
+
+Transport outcome: after SSH starts, timeout, invalid/bounded output or failed final exact release/no-active-run check is explicitly UNKNOWN/NO_RETRY. A fixed atomic-entry marker can be preserved from a completed transport response; never emit partial/raw output or success on failed post-check. No automated retry or assumptions about staged state.

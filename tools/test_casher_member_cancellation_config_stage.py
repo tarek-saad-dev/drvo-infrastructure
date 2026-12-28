@@ -85,6 +85,25 @@ class FixedCancellationStage(unittest.TestCase):
   self.assertIn("with shared_deployment_lock()",getsource(m.remote))
   self.assertGreaterEqual(getsource(m.remote_locked).count("assert_locked()"),3)
   self.assertNotIn("os.O_CREAT",getsource(m.shared_deployment_lock))
+ def test_post_transport_release_and_unknown_no_retry(self):
+  from types import SimpleNamespace
+  from io import StringIO
+  from contextlib import redirect_stdout
+  outcome=dict(status='CASHER_MEMBER_CANCELLATION_CONFIG_STAGED_REDEPLOY_REQUIRED',operation='activate',releaseSha=PIN['releaseSha'],unrelatedConfigPreserved=True,rescheduleFlagUntouched=True,needsSanctionedDeploy=True)
+  response=SimpleNamespace(stdout=m.ATOMIC_MARKER+'\n'+json.dumps(outcome)+'\n',returncode=0)
+  with patch.object(m,'verify_release') as verify,redirect_stdout(StringIO()) as output:
+   m.finish_stage_transport(response,PIN,'activate')
+   verify.assert_called_once_with(PIN,'activate')
+   self.assertIn(outcome['status'],output.getvalue())
+  with patch.object(m,'verify_release',side_effect=ValueError()),redirect_stdout(StringIO()) as output:
+   with self.assertRaises(m.StageUnknown):m.finish_stage_transport(response,PIN,'activate')
+   self.assertEqual(output.getvalue(),m.ATOMIC_MARKER+'\n')
+  for bad in (SimpleNamespace(stdout='private',returncode=1),SimpleNamespace(stdout='x'*9000,returncode=0),SimpleNamespace(stdout=m.ATOMIC_MARKER+'\nprivate',returncode=0)):
+   with redirect_stdout(StringIO()) as output:
+    with self.assertRaises(m.StageUnknown):m.finish_stage_transport(bad,PIN,'activate')
+    self.assertNotIn('private',output.getvalue())
+  from inspect import getsource
+  self.assertIn('except (subprocess.TimeoutExpired,OSError):raise StageUnknown()',getsource(m.live))
  def test_exact_protected_atomic_fixture_and_changed_source_refusal(self):
   with tempfile.TemporaryDirectory() as directory:
    p=pathlib.Path(directory)/'.env.local';uid=os.getuid()

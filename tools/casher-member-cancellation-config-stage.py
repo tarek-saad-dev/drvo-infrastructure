@@ -238,6 +238,22 @@ def require_exclusive_deployment_window():
  # Fixed lock holder prepared, but canonical + steady deployment and actual
  # existing inode/identity proof are not yet verified. Refuse before SSH.
  raise ValueError()
+class StageUnknown(ValueError):pass
+ATOMIC_MARKER='CASHER_MEMBER_CANCELLATION_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY'
+UNKNOWN_MARKER='CASHER_MEMBER_CANCELLATION_CONFIG_STAGE_UNKNOWN_NO_RETRY'
+def finish_stage_transport(r,pin,op):
+ # Once SSH starts, any missing/inconsistent transport or postcondition
+ # is an unknown stage outcome. Never dump stdout/stderr or retry.
+ try:
+  if not isinstance(r.stdout,str) or len(r.stdout)>8192:raise ValueError()
+  lines=r.stdout.splitlines()
+  if ATOMIC_MARKER in lines:print(ATOMIC_MARKER,flush=True)
+  if r.returncode or len(lines)!=2 or lines[0]!=ATOMIC_MARKER:raise ValueError()
+  out=json.loads(lines[1]);expected=dict(status='CASHER_MEMBER_CANCELLATION_CONFIG_STAGED_REDEPLOY_REQUIRED',operation=op,releaseSha=pin['releaseSha'],unrelatedConfigPreserved=True,rescheduleFlagUntouched=True,needsSanctionedDeploy=True)
+  if out!=expected:raise ValueError()
+  verify_release(pin,op)
+  print(json.dumps(out,sort_keys=True),flush=True)
+ except Exception:raise StageUnknown() from None
 def live():
  ctx={k:os.environ[v] for k,v in dict(repo='GITHUB_REPOSITORY',ref='GITHUB_REF',actor='GITHUB_ACTOR',trigger='GITHUB_TRIGGERING_ACTOR',event='GITHUB_EVENT_NAME',attempt='GITHUB_RUN_ATTEMPT',sha='GITHUB_SHA').items()}
  pin=pin_ok(json.loads(Path('docs/casher-member-cancellation-config-pin.json').read_text()))
@@ -257,21 +273,18 @@ def live():
   compile(source,'fixed_member_cancellation_stage','exec')
   cmd='admin python3 -B -c '+shlex.quote(source)+' --remote '+op
   verify_release(pin,op)
-  r=subprocess.run(['ssh','-T','-F','/dev/null','-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+str(pins),'-o','ConnectTimeout=12','-i',str(key),'drvo-automation@'+host,cmd],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=120)
-  # Do not blindly retry. Preserve the atomic-entry marker even if subsequent
-  # transport/verification fails, never dump remote stderr or arbitrary output.
-  lines=r.stdout.splitlines()
-  marker='CASHER_MEMBER_CANCELLATION_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY'
-  if marker in lines:print(marker,flush=True)
-  if r.returncode or len(lines)!=2 or lines[0]!=marker:raise ValueError()
-  out=json.loads(lines[1]);expected=dict(status='CASHER_MEMBER_CANCELLATION_CONFIG_STAGED_REDEPLOY_REQUIRED',operation=op,releaseSha=pin['releaseSha'],unrelatedConfigPreserved=True,rescheduleFlagUntouched=True,needsSanctionedDeploy=True)
-  if out!=expected:raise ValueError()
-  print(json.dumps(out,sort_keys=True),flush=True)
+  try:
+   r=subprocess.run(['ssh','-T','-F','/dev/null','-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+str(pins),'-o','ConnectTimeout=12','-i',str(key),'drvo-automation@'+host,cmd],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=120)
+  except (subprocess.TimeoutExpired,OSError):raise StageUnknown() from None
+  finish_stage_transport(r,pin,op)
 if __name__=='__main__':
  try:
   if len(sys.argv)==3 and sys.argv[1]=='--remote':remote(sys.argv[2])
   elif sys.argv[1:]==['--live']:live()
   else:raise ValueError()
+ except StageUnknown:
+  print(UNKNOWN_MARKER,file=sys.stderr,flush=True)
+  raise SystemExit(1)
  except Exception:
   print('CASHER_MEMBER_CANCELLATION_CONFIG_STAGE_REFUSED',file=sys.stderr)
   raise SystemExit(1)

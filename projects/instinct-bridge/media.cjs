@@ -49,9 +49,10 @@ async function readMedia(stream,limit=MAX_MEDIA_BYTES,timeout=90000){
   return Buffer.concat(chunks,size);
  }finally{clearTimeout(timer);stream.destroy()}
 }
-async function forwardWhatsAppMedia({message,download,sendFile,peer,captionPrefix}){
+async function forwardWhatsAppMedia({message,download,sendFile,peer,captionPrefix,onKind=()=>{}}){
  const d=describeWhatsAppMedia(message);if(!d)throw Error('media-invalid');checkLength(d.length);
  const bytes=await readMedia(await download(message));
+ onKind(d.kind);
  return sendFile(peer,{file:new File([bytes],d.name,{type:d.mime}),forceDocument:d.kind==='document',supportsStreaming:d.kind==='video',caption:captionPrefix?[captionPrefix,d.caption].filter(Boolean).join("\n"):d.caption,parseMode:undefined,workers:1});
 }
 async function forwardTelegramMedia({message,download,send,target,captionOverride}){

@@ -81,7 +81,8 @@ jobs:
           export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
           timeout 90 python3 -I -B - <<'PY'
           import datetime as dt,json,collections,re,subprocess
-          patterns={'disconnect':r'disconnect|connection closed|connection lost|stream:error','logout':r'logged.?out|unauthorized|device_removed|not.authorized','limit':r'rate.limit|too.many|throttl|\b429\b','ban':r'\bbanned\b|temporarily.banned|spam|forbidden|\b403\b','retry':r'recovery_attempt|reconnect|retry','out':r'outbound|send.message|message.sent|send_failed|/send\b','in':r'inbound|incoming','pair':r'pairing','conflict':r'conflict|replaced','err':r'error|fail','ready':r'connected\b|ready'}
+          patterns={k:re.escape(k) for k in 'banned temporarily spam forbidden 403 401 405 428 440 515 503 408 429 logged_out disconnect connection.closed connection_closed connection closed recovery_attempt recovery_failed retry conflict logout device_removed stream:error stream:conflict unauthorized timed.out timeout bad.session restricted outbound observed skip outbound_observation_candidate send_failed sendmessage /send message.sent inbound captured v7-worker exited error accountkey account_key'.split()}
+          patterns.update({'fragment':'6899','http403':r'(status|code|reason|error).{0,16}\b403\b','event403':r'\b403\b','wa-observed':r'worker-outbound\] observed','wa-skip':r'worker-outbound\] skip','manual':r'manual|fromme','job':r'job|queue|campaign','transport':r'baileys|socket|stream','auth':r'auth|logged.?out','disconnect_reason':r'disconnect.{0,20}(reason|code)'})
           for unit in ['whatsapp-bot','drvowa','drvowa-ai-worker','drvowa-financial-worker']:
            c=collections.Counter()
            times=collections.defaultdict(list)
@@ -95,6 +96,8 @@ jobs:
             s=str(row.get('MESSAGE',''))[:4096].lower()
             labels=[k for k,v in patterns.items() if re.search(v,s)]
             if re.search(r'(?<!\d)\d{6,11}6899(?!\d)',s): labels+=['suffix']+['match_'+k for k in labels]
+            if unit=='whatsapp-bot' and '27-19:40'<=t<='27-20:00' and labels:
+             print('WA_FOCUS',t,labels)
             for k in labels:
              c[k]+=1
              times[k].append(t)

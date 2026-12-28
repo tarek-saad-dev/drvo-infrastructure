@@ -59,7 +59,7 @@ class SchemaOperator(unittest.TestCase):
    self.assertEqual(op.call_args.args[1],operator.os.O_RDONLY|operator.os.O_NOFOLLOW)
    result=json.loads(out.getvalue())
    self.assertTrue(result['ready']);self.assertEqual(result['infraSha'],SHA)
-   self.assertEqual(result['casherContractSha'],'5e0c463418fb36094fa02837f351191a725c9373')
+   self.assertEqual(result['casherContractSha'],'4e1ab6d906339e4f19d5535aa6b2f0204d4a3acc')
    self.assertNotIn('fixture-password',out.getvalue())
  def test_workflow_is_main_owner_only_and_no_admin_for_booking(self):
   wf=(ROOT/'.github/workflows/casher-metadata-operator.yml').read_text()

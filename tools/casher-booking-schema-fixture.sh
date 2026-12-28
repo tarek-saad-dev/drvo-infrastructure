@@ -56,7 +56,7 @@ CREATE DATABASE wrong_fixture;
 SQL
 admin last132 <<'SQL'
 CREATE TABLE dbo.DrvoSchemaMigration(MigrationId int PRIMARY KEY, MigrationKey nvarchar(64), Checksum char(64));
-CREATE TABLE dbo.[Bookings] ([BookingID] int NULL,[BookingCode] int NULL,[ClientID] int NULL,[BranchID] int NULL,[AssignedEmpID] int NULL,[Status] int NULL,[Source] int NULL,[Notes] int NULL,[BookingDate] int NULL,[StartTime] int NULL,[PublicWorkDate] int NULL,[PublicDayOffset] int NULL,[AbsoluteStartUtc] int NULL,[AbsoluteEndUtc] int NULL,[CancelledAt] int NULL,[ConvertedInvID] int NULL,[ConvertedInvType] int NULL,[PublicCancelledAtUtc] int NULL,[PublicCancellationReasonCode] int NULL,[PublicCancellationReasonText] int NULL,[PublicCancellationSource] int NULL,[PublicCancellationRequestID] int NULL,[UpdatedAt] int NULL,[CancelReason] int NULL);
+CREATE TABLE dbo.[Bookings] ([BookingID] int NULL,[BookingCode] int NULL,[ClientID] int NULL,[BranchID] int NULL,[AssignedEmpID] int NULL,[Status] int NULL,[Source] int NULL,[Notes] int NULL,[BookingDate] int NULL,[StartTime] int NULL,[EndTime] int NULL,[PublicWorkDate] int NULL,[PublicDayOffset] int NULL,[AbsoluteStartUtc] int NULL,[AbsoluteEndUtc] int NULL,[CancelledAt] int NULL,[ConvertedInvID] int NULL,[ConvertedInvType] int NULL,[PublicCancelledAtUtc] int NULL,[PublicCancellationReasonCode] int NULL,[PublicCancellationReasonText] int NULL,[PublicCancellationSource] int NULL,[PublicCancellationRequestID] int NULL,[UpdatedAt] int NULL,[CancelReason] int NULL);
 CREATE TABLE dbo.[TblClient] ([ClientID] int NULL,[TenantId] int NULL,[Mobile] int NULL);
 CREATE TABLE dbo.[Location] ([LegacyBranchId] int NULL,[TenantId] int NULL,[Status] int NULL);
 CREATE TABLE dbo.[BookingServices] ([BookingID] int NULL,[Price] int NULL,[Qty] int NULL);
@@ -66,6 +66,7 @@ CREATE TABLE dbo.[TblBookingCashierHandoff] ([BookingID] int NULL);
 CREATE TABLE dbo.[TblBookingAddonTransferRequest] ([BookingID] int NULL);
 CREATE TABLE dbo.[TblBookingSlotClaim] ([BookingID] int NULL,[ClaimID] int NULL,[EmpID] int NULL,[BranchID] int NULL,[AbsoluteSlotStartUtc] int NULL,[ClaimType] int NULL,[HoldToken] int NULL,[ExpiresAtUtc] int NULL);
 CREATE TABLE dbo.[TblPublicBookingCancelRequest] ([CancelRequestID] bigint IDENTITY(1,1) NOT NULL,[IdempotencyKey] nvarchar(128) NOT NULL,[RequestFingerprint] char(64) NOT NULL,[BookingCode] nvarchar(32) NOT NULL,[Status] nvarchar(24) NOT NULL,[ResponseJson] nvarchar(max) NULL,[LastErrorCode] nvarchar(64) NULL,[NotificationSent] bit NOT NULL,[CreatedAt] datetime2(0) NOT NULL,[CompletedAt] datetime2(0) NULL);
+CREATE TABLE dbo.[TblinvServHead] ([BranchID] int NULL,[ClientID] int NULL,[invDate] int NULL,[invType] int NULL);
 CREATE UNIQUE INDEX UX_FixtureCancelKey ON dbo.TblPublicBookingCancelRequest(IdempotencyKey);
 SQL
 # Match the existing narrowly scoped reader provisioning in a fresh fixture only.
@@ -92,6 +93,12 @@ print("CATALOG_EXPECTATION_PASS")
 ' "$expect" "$label" "$state"
 }
 check true
+admin last132 <<< 'ALTER TABLE dbo.TblinvServHead DROP COLUMN invType;'
+check false TblinvServHead.invType MISSING
+admin last132 <<< 'ALTER TABLE dbo.TblinvServHead ADD invType int NULL;'
+admin last132 <<< 'ALTER TABLE dbo.Bookings DROP COLUMN EndTime;'
+check false Bookings.EndTime MISSING
+admin last132 <<< 'ALTER TABLE dbo.Bookings ADD EndTime int NULL;'
 admin last132 <<< 'ALTER TABLE dbo.Bookings DROP COLUMN PublicWorkDate;'
 check false Bookings.PublicWorkDate MISSING
 admin last132 <<< 'ALTER TABLE dbo.Bookings ADD PublicWorkDate int NULL;'

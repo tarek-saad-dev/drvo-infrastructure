@@ -1,0 +1,27 @@
+name: Casher booking reschedule metadata disposable checks
+on:
+  pull_request:
+    paths:
+      - 'docs/casher-reschedule-schema-review/**'
+      - 'tools/casher-reschedule-schema-fixture.sh'
+      - 'tools/test_casher_reschedule_schema_operator.py'
+      - 'tools/casher_metadata_provision_operator.py'
+      - 'tools/casher_owner_request.py'
+      - '.github/workflows/casher-metadata-operator.yml'
+      - '.github/workflows/casher-reschedule-schema-fixture.yml'
+permissions:
+  contents: read
+jobs:
+  reschedule-catalog-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -B docs/casher-reschedule-schema-review/test_fixed_reschedule_metadata_policy.py
+      - run: python3 -B -m unittest discover -s tools -p test_casher_reschedule_schema_operator.py
+      - run: bash -n tools/casher-reschedule-schema-fixture.sh
+      - name: Pull pinned SQL Server image for disposable test
+        run: docker pull mcr.microsoft.com/mssql/server@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
+      - run: bash tools/casher-reschedule-schema-fixture.sh

@@ -10,23 +10,52 @@ const HOUR=3600000;
 function createMessenger({dir,now=Date.now,fetcher=fetch,onError=()=>{}}){
  const file=path.join(dir,'messenger-private.json');
  let state={config:null,users:{},pair:null,seen:[]};
+ let health={at:null,ok:null,status:null,code:null,subcode:null};
  if(fs.existsSync(file))state=JSON.parse(fs.readFileSync(file,'utf8'));
  function save(next){const temp=file+'.tmp';fs.writeFileSync(temp,JSON.stringify(next),{mode:0o600});fs.renameSync(temp,file);state=next}
  function allowed(id){return !!state.config&&isIdentity(id)&&id.split(':')[1]===state.config.page&&Object.hasOwn(state.users,id)}
  async function graph(url,token,opts={}){
   const response=await fetcher('https://graph.facebook.com/v25.0/'+url,{...opts,headers:{'Authorization':'Bearer '+token,...opts.headers},redirect:'error',signal:AbortSignal.timeout(15000)});
-  if(!response.ok)throw Error('messenger-api-error');
+  if(!response.ok){
+   const e=Error('messenger-api-error');e.status=response.status;
+   try{const body=await response.json();e.code=body?.error?.code??null;e.subcode=body?.error?.error_subcode??null}catch{}
+   throw e;
+  }
   return response.json();
  }
+ const validCredentials=({page,token,secret})=>digits(page)&&typeof token==='string'&&/^[A-Za-z0-9._-]{20,2048}$/.test(token)&&typeof secret==='string'&&/^[a-f0-9]{32}$/i.test(secret);
  async function configure({page,token,secret}){
-  if(!digits(page)||typeof token!=='string'||!/^[A-Za-z0-9._-]{20,2048}$/.test(token)||typeof secret!=='string'||!/^[a-f0-9]{32}$/i.test(secret))throw Error('messenger-config-invalid');
+  if(!validCredentials({page,token,secret}))throw Error('messenger-config-invalid');
   const me=await graph('me?fields=id',token);
   if(String(me.id)!==page)throw Error('messenger-page-mismatch');
   const verify=rand();
   save({config:{page,token,secret,verify},users:{},seen:[],pair:null});
+  health={at:null,ok:null,status:null,code:null,subcode:null};
+ }
+ // Replace a dead or rotated token without losing the webhook verify token or paired users.
+ async function rotate({page,token,secret}){
+  if(!state.config)throw Error('messenger-not-configured');
+  if(!validCredentials({page,token,secret}))throw Error('messenger-config-invalid');
+  const me=await graph('me?fields=id',token);
+  if(String(me.id)!==page)throw Error('messenger-page-mismatch');
+  const samePage=String(page)===String(state.config.page);
+  save({...state,config:{page:String(page),token,secret,verify:state.config.verify||rand()},users:samePage?state.users:{},seen:samePage?state.seen:[],pair:null});
+  health={at:null,ok:null,status:null,code:null,subcode:null};
+ }
+ // Read-only credential probe for the admin panel and the periodic heartbeat.
+ async function check(){
+  if(!state.config)return {configured:false,ok:null,at:null,status:null,code:null,subcode:null};
+  const config=state.config;
+  try{
+   const me=await graph(config.page+'?fields=id',config.token);
+   health={at:now(),ok:String(me?.id)===String(config.page),status:200,code:null,subcode:null};
+  }catch(e){
+   health={at:now(),ok:false,status:e?.status??null,code:e?.code??null,subcode:e?.subcode??null};
+  }
+  return {configured:true,...health};
  }
  function pair(){if(!state.config)throw Error('messenger-not-configured');const code='DRVO CONNECT '+rand();save({...state,pair:{code,expires:now()+10*60000}});return code}
- function status(){return {configured:!!state.config,page:state.config?.page,verify:state.config?.verify,users:Object.keys(state.users),pair:state.pair?.expires>now()?state.pair.code:null}}
+ function status(){return {configured:!!state.config,page:state.config?.page,verify:state.config?.verify,users:Object.keys(state.users),pair:state.pair?.expires>now()?state.pair.code:null,health}}
  function remove(id){if(!allowed(id))return;const users={...state.users};delete users[id];save({...state,users})}
  async function send(id,text){
   if(!allowed(id)||now()-state.users[id]>=24*HOUR)throw Error('messenger-window-or-permission');
@@ -74,6 +103,6 @@ function createMessenger({dir,now=Date.now,fetcher=fetch,onError=()=>{}}){
   }
   res.writeHead(200);res.end('EVENT_RECEIVED');for(const fn of pending)Promise.resolve().then(fn).catch(()=>onError('messenger-enqueue-failed'));
  }
- return {configure,pair,status,remove,allowed,send,webhook};
+ return {configure,rotate,check,pair,status,remove,allowed,send,webhook};
 }
 module.exports={createMessenger,isIdentity};

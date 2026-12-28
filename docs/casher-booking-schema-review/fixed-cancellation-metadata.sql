@@ -1,5 +1,5 @@
--- DRAFT ONLY: fixed catalog query for review; no dispatch/run route.
--- Source Casher #921 5e0c463418fb36094fa02837f351191a725c9373.
+-- Fixed owner-gated catalog query; PR draft must not be dispatched until reviewed and merged.
+-- Source Casher #921 4e1ab6d906339e4f19d5535aa6b2f0204d4a3acc.
 -- Existing scoped principal only. No application data query or change.
 SET NOCOUNT ON;
 IF DB_NAME()<>N'last132' OR ORIGINAL_LOGIN()<>N'drvo_casher_metadata_reader' OR USER_NAME()<>N'drvo_casher_metadata_reader' THROW 51610,'Reader identity mismatch',1;
@@ -28,6 +28,7 @@ IF EXISTS(SELECT 1 FROM sys.columns c WHERE c.object_id=OBJECT_ID(N'dbo.DrvoSche
   (N'Bookings',N'Notes',NULL,NULL,NULL,NULL,NULL),
   (N'Bookings',N'BookingDate',NULL,NULL,NULL,NULL,NULL),
   (N'Bookings',N'StartTime',NULL,NULL,NULL,NULL,NULL),
+  (N'Bookings',N'EndTime',NULL,NULL,NULL,NULL,NULL),
   (N'Bookings',N'PublicWorkDate',NULL,NULL,NULL,NULL,NULL),
   (N'Bookings',N'PublicDayOffset',NULL,NULL,NULL,NULL,NULL),
   (N'Bookings',N'AbsoluteStartUtc',NULL,NULL,NULL,NULL,NULL),
@@ -42,6 +43,10 @@ IF EXISTS(SELECT 1 FROM sys.columns c WHERE c.object_id=OBJECT_ID(N'dbo.DrvoSche
   (N'Bookings',N'PublicCancellationRequestID',NULL,NULL,NULL,NULL,NULL),
   (N'Bookings',N'UpdatedAt',NULL,NULL,NULL,NULL,NULL),
   (N'Bookings',N'CancelReason',NULL,NULL,NULL,NULL,NULL),
+  (N'TblinvServHead',N'BranchID',NULL,NULL,NULL,NULL,NULL),
+  (N'TblinvServHead',N'ClientID',NULL,NULL,NULL,NULL,NULL),
+  (N'TblinvServHead',N'invDate',NULL,NULL,NULL,NULL,NULL),
+  (N'TblinvServHead',N'invType',NULL,NULL,NULL,NULL,NULL),
   (N'TblClient',N'ClientID',NULL,NULL,NULL,NULL,NULL),
   (N'TblClient',N'TenantId',NULL,NULL,NULL,NULL,NULL),
   (N'TblClient',N'Mobile',NULL,NULL,NULL,NULL,NULL),

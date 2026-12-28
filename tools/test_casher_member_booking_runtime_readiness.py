@@ -26,7 +26,7 @@ class ReadinessGate(unittest.TestCase):
  def test_fixed_response_and_off_can_be_ready(self):
   data=m.validate_response(result(),PIN);self.assertTrue(data['cancellationActivationReady']);self.assertFalse(data['cancellationActiveReady'])
   self.assertEqual(data['releaseSha'],PIN['releaseSha'])
-  for bad in [result(extra='private'),result(ok=False),result(version=True),result(localTarget=False),result(cutTenantMapped=False),result(bookingEntitled=False),
+  for bad in [result(extra='private'),result(ok=False),result(version=True),result(localTarget=False),result(cutTenantMapped=False),result(cutCanonicalBranches=False),result(bookingEntitled=False),
     result(cancellationActiveReady=True),result(cancellationEnabled=True,rescheduleActivationReady=False,rescheduleActiveReady=True),result(slotClaimsEnforced=False)]:
    with self.assertRaises(ValueError):m.validate_response(bad,PIN)
  def test_node_syntax_and_fixed_loopback_auth(self):

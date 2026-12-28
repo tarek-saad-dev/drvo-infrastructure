@@ -11,11 +11,17 @@ function describeTelegramVoice(message){
  const d=describeTelegramMedia(message);
  return d&&d.kind==='voice'?d:null;
 }
+// Any WhatsApp audio is audio, push-to-talk or not, and an audio document is audio too.
+// Dropping the ones that are not ptt is what made forwarded voice notes disappear.
 function describeVoice(message){
- const audio=message?.message?.audioMessage;
- if(!audio||audio.ptt!==true||audio.viewOnce===true)return null;
+ const direct=message?.message?.audioMessage;
+ const doc=message?.message?.documentWithCaptionMessage?.message?.documentMessage??message?.message?.documentMessage;
+ const audio=direct??doc;
+ if(!audio||audio.viewOnce===true)return null;
+ const mime=typeof audio.mimetype==='string'?audio.mimetype.toLowerCase():'';
+ if(!direct&&!(mime.startsWith('audio/')||mime==='video/ogg'))return null;
  const seconds=Number(audio.seconds??0),length=Number(audio.fileLength??0);
- return {seconds,length};
+ return {ptt:direct?audio.ptt===true:false,seconds,length,mime:mime||'audio/ogg',name:audio.fileName};
 }
 async function readVoice(stream,max=MAX_VOICE_BYTES,timeout=60000){
  const chunks=[];let size=0;
@@ -27,21 +33,24 @@ async function readVoice(stream,max=MAX_VOICE_BYTES,timeout=60000){
    chunks.push(buf);
   }
   const data=Buffer.concat(chunks,size);
-  if(!isOggOpus(data))throw Error('voice-format-unsupported');
+  if(!data.length)throw Error('voice-empty');
   return data;
  }finally{clearTimeout(timer);stream.destroy();}
 }
-async function forwardVoice({message,download,sendFile,peer,makeAudioAttribute,captionPrefix}){
+async function forwardVoice({message,download,sendFile,peer,makeAudioAttribute,captionPrefix,onKind=()=>{}}){
  const d=describeVoice(message);
  if(!d)throw Error('voice-invalid');
  if(!Number.isFinite(d.length)||d.length<0||d.length>MAX_VOICE_BYTES||
     !Number.isFinite(d.seconds)||d.seconds<0||d.seconds>MAX_VOICE_SECONDS)throw Error('voice-too-large');
  const stream=await download(message);
  const bytes=await readVoice(stream);
- // A named in-memory Ogg File preserves the original Opus audio. No disk or STT.
- const file=new File([bytes],'voice.ogg',{type:'audio/ogg'});
- const attributes=makeAudioAttribute?[makeAudioAttribute(Math.floor(d.seconds))]:undefined;
- return sendFile(peer,{file,voiceNote:true,forceDocument:false,workers:1,...(captionPrefix?{caption:captionPrefix,parseMode:undefined}:{}),...(attributes?{attributes}:{})});
+ // A named in-memory File is uploaded fresh: Telegram never sees a forward of his original.
+ const voice=d.ptt&&isOggOpus(bytes);
+ const name=voice?'voice.ogg':(typeof d.name==='string'&&d.name?d.name:(d.mime==='audio/mpeg'?'audio.mp3':'audio.ogg'));
+ const file=new File([bytes],name,{type:d.mime});
+ const attributes=voice&&makeAudioAttribute?[makeAudioAttribute(Math.floor(d.seconds))]:undefined;
+ onKind(voice?'voice':'audio');
+ return sendFile(peer,{file,voiceNote:voice,forceDocument:false,workers:1,...(captionPrefix?{caption:captionPrefix,parseMode:undefined}:{}),...(attributes?{attributes}:{})});
 }
 async function forwardTelegramVoice({message,download,send,target}){
  const d=describeTelegramVoice(message);

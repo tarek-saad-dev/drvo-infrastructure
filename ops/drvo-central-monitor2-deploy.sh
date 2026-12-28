@@ -20,8 +20,8 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 root=/opt/drvo
 service=drvo-central.service
 env_file=/etc/drvo/central.env
-old=24c41cdb3bf4438951d8354a1308d1cf3c6d1ead
-sha=fd0ab5bc1fb56c35ac6776175cc1a709faef6cc9
+old=fd0ab5bc1fb56c35ac6776175cc1a709faef6cc9
+sha=b43f2a4a7029f0133b2974576569e063500647f1
 
 exec 9>/run/lock/drvo-central-release.lock
 flock -n 9 || { echo CENTRAL_RELEASE_LOCK_BUSY; exit 1; }
@@ -73,7 +73,8 @@ trap '[[ -n "${stage:-}" ]] && rm -rf -- "$stage"' EXIT
 git -C "$root" archive "$sha" | tar -x -C "$stage"
 node --check "$stage/central/server.mjs"
 node --check "$stage/central/instinct.mjs"
-( cd "$stage" && node --test tests/central/heartbeat.test.mjs tests/central/landing.test.mjs tests/central/task-actions.test.mjs tests/central/instinct.test.mjs )
+node --check "$stage/central/ideas.mjs"
+( cd "$stage" && node --test tests/central/heartbeat.test.mjs tests/central/landing.test.mjs tests/central/task-actions.test.mjs tests/central/instinct.test.mjs tests/central/ideas.test.mjs )
 echo CENTRAL_CANDIDATE_TESTS=PASS
 
 token() { ( set +u; . "$env_file" >/dev/null 2>&1; printf '%s' "${DRVO_VIEW_TOKEN:-}" ); }
@@ -165,6 +166,21 @@ code=$(curl -4sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST \
 if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_ASK_REFUSED=PASS; else echo CENTRAL_INSTINCT_ASK_REFUSED=FAIL; exit 1; fi
 code=$(status '/?instinct=questions')
 if [[ "$code" == 401 ]]; then echo CENTRAL_INSTINCT_QUESTIONS_REFUSED=PASS; else echo CENTRAL_INSTINCT_QUESTIONS_REFUSED=FAIL; exit 1; fi
+
+# The ideas page. Same private boundary as the monitor page: without the key it is a locked page
+# that carries no rows at all, the push takes the Instinct credential and nothing else, and the
+# search renders on the server, so one request proves it.
+ideas=$(curl -4fsS --max-time 10 'http://127.0.0.1:47421/?section=ideas' || true)
+if grep -q 'أفكار DRVO' <<< "$ideas"; then echo CENTRAL_IDEAS_PAGE=PASS; else echo CENTRAL_IDEAS_PAGE=FAIL; exit 1; fi
+if grep -q 'class="idea"' <<< "$ideas"; then echo CENTRAL_IDEAS_PUBLIC_ROWS=FAIL; exit 1; else echo CENTRAL_IDEAS_NO_PUBLIC_ROWS=PASS; fi
+code=$(printf 'header = "content-type: application/json"\ndata = "{\"generated_at\":\"2026-01-01T00:00:00Z\",\"rows\":[]}"\n' | curl -4sS --config - \
+  -o /dev/null -w '%{http_code}' --max-time 10 -X POST 'http://127.0.0.1:47421/?ideas=push' || true)
+if [[ "$code" == 401 ]]; then echo CENTRAL_IDEAS_PUSH_DENIED=PASS; else echo CENTRAL_IDEAS_PUSH_DENIED=FAIL; exit 1; fi
+code=$(printf 'user = "workspace:%s"\n' "$(token)" | curl -4sS --config - -o /dev/null -w '%{http_code}' --max-time 10 \
+  -X POST -H 'content-type: application/json' --data '{"generated_at":"2026-01-01T00:00:00Z","rows":[]}' 'http://127.0.0.1:47421/?ideas=push' || true)
+if [[ "$code" == 401 ]]; then echo CENTRAL_IDEAS_WORKSPACE_KEY_REFUSED=PASS; else echo CENTRAL_IDEAS_WORKSPACE_KEY_REFUSED=FAIL; exit 1; fi
+code=$(status '/?ideas=state')
+if [[ "$code" == 401 ]]; then echo CENTRAL_IDEAS_STATE_DENIED=PASS; else echo CENTRAL_IDEAS_STATE_DENIED=FAIL; exit 1; fi
 
 systemctl show "$service" -p MemoryCurrent -p TasksCurrent -p NRestarts
 df -Pk /opt | awk 'NR==2 {print "DISK_AVAILABLE_KIB_AFTER="$4}'

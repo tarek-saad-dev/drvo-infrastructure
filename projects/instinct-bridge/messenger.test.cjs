@@ -30,3 +30,23 @@ test('Messenger signed webhook, private pairing, duplicate blocking, restart and
  m.remove(inputs[0].sender);a.equal(r.resolve(101,'reply'),null);
  }finally{server.close();fs.rmSync(dir,{recursive:true})}
 });
+test('a dead page token is reported and a new one replaces it without unpairing',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'drvo-ms-rotate-'));const page='123456',other='654321',psid='789012',secret='b'.repeat(32),token='x'.repeat(40),time=Date.now();
+ try{
+  fs.writeFileSync(path.join(dir,'messenger-private.json'),JSON.stringify({config:{page,token,secret,verify:'v'.repeat(48)},users:{['messenger:'+page+':'+psid]:time},seen:['m1'],pair:null}),{mode:0o600});
+  let dead=true;
+  const m=createMessenger({dir,now:()=>time,fetcher:async()=>dead?{ok:false,status:401,json:async()=>({error:{code:190,error_subcode:467,type:'OAuthException'}})}:{ok:true,json:async()=>({id:page})}});
+  a.deepEqual(await m.check(),{configured:true,at:time,ok:false,status:401,code:190,subcode:467});
+  a.equal(m.status().health.ok,false);
+  dead=false;
+  a.equal((await m.check()).ok,true);
+  await m.rotate({page,token:'y'.repeat(40),secret});
+  const after=m.status();
+  a.equal(after.health.ok,null);
+  a.deepEqual(after.users,['messenger:'+page+':'+psid]);
+  a.equal(after.verify,'v'.repeat(48));
+  await a.rejects(()=>m.rotate({page:other,token:'z'.repeat(40),secret}),/messenger-page-mismatch/);
+  await a.rejects(()=>m.rotate({page,token:'short',secret}),/messenger-config-invalid/);
+  a.equal(fs.statSync(path.join(dir,'messenger-private.json')).mode&0o777,0o600);
+ }finally{fs.rmSync(dir,{recursive:true})}
+});

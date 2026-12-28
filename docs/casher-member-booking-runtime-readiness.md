@@ -1,6 +1,6 @@
 # Member booking in-process readiness caller (DRAFT)
 
-Existing owner-only private DRVO route and pinned host transport, no new grant, credential, broad shell path, migration, backup, configuration change or real booking. Blank deployment pin refuses **before SSH**. This successor intentionally carries a blank pin until reviewed Casher #931's exact source and actual sanctioned deployment are verified. Prior deployed #928 pin is superseded only on this draft; main stays unchanged. Immutable reviewed source/deploy attestation is not live GitHub verification; the caller independently checks actual service/release identity as below.
+Existing owner-only private DRVO route and pinned host transport, no new grant, credential, broad shell path, migration, backup, configuration change or real booking. Blank deployment pin refuses **before SSH**. This successor pin is immutable attestation of reviewed #931 source 1c75d158 and exact deployed Casher fa8ca177. Official run 52237681371/job 161539688190 completed SUCCESS including Deploy to VPS and Verify Production. Prior deployed #928 pin is superseded only on this draft; main stays unchanged. Immutable reviewed source/deploy attestation is not live GitHub verification; the caller independently checks actual service/release identity as below.
 
 Caller only invokes fixed loopback GET /api/internal/member-booking/readiness (no query/body, no redirects, bounded time/body) as existing application OS user. Reads protected server-local configured BFF shared key in-process and uses Authorization header only; never logs key, raw response, config values or session data. Existing Casher BFF identity mechanism preserves scope; actual route must query the current local in-process pool (not merely recreate configured credentials) and return exact fixed 26-field version 1 boolean projection with canonical CUT tenant + exact GLEEM/CAMP_CAESAR branch proof, active booking entitlement, local target/database/principal, actual signed member session/account schema metadata readiness, cancellation/reschedule schema and activation/active readiness. No fabricated signed customer session. No caller SQL, no business rows.
 
@@ -8,4 +8,11 @@ The operator checks exact pinned clean tracked checkout, build, live service own
 
 Cancellation activation is separate, explicit owner-approved, fixed single-flag staged config operation with separate sanctioned redeploy and read-only verification. No activation is included. If current release or service differs from reviewed immutable pin, the caller refuses; do not reuse on another release without new review. Fresh hosted policy fixture is required after pinning.
 
-Superseding contract: #931 exact candidate `1c75d15867442c83ae0b5a8f6c9cdbbc3dbfce2e`, draft until exact tests, review and production deployment. New fixed fields: cutGleemMapped, cutCampMapped, cutCanonicalMappingsUnique, cutNoUnexpectedActiveMappings, cutCanonicalPairVerified. No raw identifiers, business records or new operations.
+Superseding contract: #931 exact candidate `1c75d15867442c83ae0b5a8f6c9cdbbc3dbfce2e`, exact scoped review and CI passed; official production deployment completed successfully. New fixed fields: cutGleemMapped, cutCampMapped, cutCanonicalMappingsUnique, cutNoUnexpectedActiveMappings, cutCanonicalPairVerified. No raw identifiers, business records or new operations.
+
+Independently checked equal source/release blobs:
+- `src/app/api/internal/member-booking/readiness/route.ts`: `81b96dbda82d82c47136474b4955221d04e63aad`
+- `src/lib/booking/memberBookingReadiness.ts`: `a781f831696ac15094a199fd5e2e6b2f2fcd3b23`
+- `src/lib/booking/memberCutBranchScope.ts`: `7b84db180270571660cb0438e4038be58cd6f75a`
+- `src/lib/booking/memberBookingCancellationGuard.ts`: `19cf39a1bf37c57c364aee64634ef77540437f51`
+- `src/lib/booking/publicBookingCancellation.ts`: `7fbd70160aa150fa69ef8ec1163f1a572f06926f`

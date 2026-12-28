@@ -1,0 +1,21 @@
+# Casher member cancellation: production metadata review proposal (not an executable operator)
+
+**DRAFT — no production operation or deployment is authorized or triggered by this folder.** No workflow is added, no credentials, grants or backups change, and the accounting PLAN operator is unchanged. This is a narrowly fixed catalog query for independent technical review only. Do not run it from a PR, against production, or through arbitrary remote shell/SQL. Do not use app/DBA credentials.
+
+## Scope and provenance
+
+Casher PR [#921](https://github.com/tarek-saad-dev/casher/pull/921), snapshot `be152980632ba0b7e2507e5cf2230878cc7f619a`, introduces a signed cancellation admission gate with existing-table-only behavior. `src/lib/booking/memberBookingCancellationGuard.ts` defines the 55 required table/column labels. `src/lib/booking/publicBookingCancelIdempotency.ts` defines the ten idempotency fields and seven booking cancellation audit columns; their exact base SQL types, byte widths (not Unicode character count), scale, nullability and identity flags are included here where applicable. All other dependencies have presence checks only at this revision; this is not a proof of full schema compatibility. Re-pin against the final reviewed Casher head and update the fixed contract if the application changes.
+
+Existing official `.github/workflows/casher-metadata-operator.yml` accepts only provision/reconcile/accounting PLAN. The accounting state SQL focuses on ledger/product/correction metadata. The separate official 053 read-only recheck has a different accounting scope. Neither may be repurposed to pass arbitrary booking SQL or claimed as evidence of booking schema readiness.
+
+The already approved scoped reader design in `docs/CASHER_ACCOUNTING_PLAN_OPERATOR_DESIGN.md` requires the exact Casher database and principal with CONNECT and VIEW DEFINITION (plus separately documented restricted registry-column grant). The fixed SQL retains the existing metadata guard with only the unrelated pre-APPLY accounting receipt refusal removed; it does not query the receipt or the registry rows. The proposal does not provision a new principal, alter grants, use an admin login, read booking/customer/ledger/benefit rows, or output any private record, credential, object ID, index name, or definition.
+
+## Future acceptance gate (not implemented here)
+
+A separately reviewed and approved **fixed operation** must bind the actual private main SHA and exact fixed query, verify the established principal's current effective scoped permissions using the existing operator's protected credential channel, fail closed on target/role/grant mismatch, and report only `ready`, `uniqueKeyReady` and bounded fixed-name missing/incompatible labels. It must not reuse the candidate repository's executable code, accept raw SQL or a caller-selected database, or broaden the existing root dispatcher. The result is point-in-time preflight evidence only, not mutation authorization or a booking lifecycle test. Readiness must be false on missing metadata, type mismatch or no enabled, non-filtered, non-hypothetical unique index with sole key IdempotencyKey. SQL runtime behavior should be validated in a disposable synthetic SQL fixture (including wrong types/lengths, missing dependencies, filtered/disabled/multi-column index, granted business SELECT and wrong database/principal); do not substitute static assertions for those tests.
+
+No operation or invocation mechanism is included intentionally. Do not merge or execute this proposal as a live check. Parent/delivery owner must independently review this draft and obtain any exact operational authorization that is required before implementation of a reviewed, bounded operator on the existing least-privilege path.
+
+## Verification performed
+
+8 static tests passed locally with the exact SQL content and test module (in-memory injection in a read-only sandbox; no file writes). Tests enforce the fixed 55 labels and 17 typed fields, existing principal guard, catalog-only sources, no mutation syntax, nonfiltered enabled singleton unique key, bounded projection and no accounting receipt gate. No SQL Server connection or real SQL execution. No production schema evidence yet.

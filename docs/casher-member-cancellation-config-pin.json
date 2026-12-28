@@ -1,7 +1,7 @@
 {
-  "reviewedContractSource": "",
-  "reviewedContractBlob": "",
-  "releaseSha": "",
-  "deployRunId": 0,
-  "cancellationReleaseSha": ""
+  "reviewedContractSource": "d001cb1279a48674d8e95b1b6f01a90d72b8e435",
+  "reviewedContractBlob": "81b96dbda82d82c47136474b4955221d04e63aad",
+  "releaseSha": "e750020cda806f4c726fb76001e149b71d149f7e",
+  "deployRunId": 52234125627,
+  "cancellationReleaseSha": "e590b8933de2b78758e5f0f08daafbb6d57a61a0"
 }

@@ -37,7 +37,7 @@ class FixedCancellationStage(unittest.TestCase):
   req.update(ok=True,version=1,cancellationEnabled=False,rescheduleEnabled=False,cancellationActiveReady=False,rescheduleActiveReady=False)
   with patch.object(m,'READY',ready):
    self.assertTrue(m.require_ready(req,PIN)['cancellationActivationReady'])
-   for k in ('cutCanonicalBranches','cutTenantMapped','bookingEntitled','memberSessionSchemaReady','localTarget','principalIdentityMatches','cancellationSchemaReady','cancellationActivationReady'):
+   for k in ('cutCanonicalBranches','cutTenantMapped','bookingEntitled','memberSessionSchemaReady','localTarget','principalIdentityMatches','metadataVisible','cancellationSchemaReady','cancellationActivationReady'):
     bad=dict(req);bad[k]=False
     with self.assertRaises(ValueError):m.require_ready(bad,PIN)
    for k in ('cancellationEnabled','rescheduleEnabled'):
@@ -53,8 +53,14 @@ class FixedCancellationStage(unittest.TestCase):
    return {'head_sha':PIN['releaseSha'],'head_branch':'main','name':'Deploy Casher to VPS','status':'completed','conclusion':'success'}
   m.verify_release(PIN,'activate',api)
   for mode in ('activate','pause'):
-   def bad(path):return {'workflow_runs':[{'id':12,'status':'in_progress'}]} if '/workflows/' in path else api(path)
-   with self.assertRaises(ValueError):m.verify_release(PIN,mode,bad)
+   for status in ('queued','in_progress','waiting','requested','pending'):
+    def bad(path):return {'workflow_runs':[{'id':12,'status':status}]} if '/workflows/' in path else api(path)
+    with self.assertRaises(ValueError):m.verify_release(PIN,mode,bad)
+ def test_no_verified_cross_repository_exclusivity_refuses(self):
+  with self.assertRaises(ValueError):m.require_exclusive_deployment_window()
+  from inspect import getsource
+  live=getsource(m.live)
+  self.assertLess(live.index('require_exclusive_deployment_window()'),live.index("os.environ.pop('VPS_HOST')"))
  def test_exact_protected_atomic_fixture_and_changed_source_refusal(self):
   with tempfile.TemporaryDirectory() as directory:
    p=pathlib.Path(directory)/'.env.local';uid=os.getuid()

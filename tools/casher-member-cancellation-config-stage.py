@@ -168,7 +168,7 @@ def runtime(pin,op):
  return uid,int(pid)
 def require_ready(data,pin):
  result=READY.validate_response(data,readiness_pin(pin))
- for k in ('localTarget','localSqlServer','databaseIdentityMatches','principalIdentityMatches','cutAuthConfigured','cutTenantMapped','cutCanonicalBranches','bookingEntitled','memberSessionSchemaReady','cancellationSchemaReady','cancellationActivationReady'):
+ for k in ('localTarget','localSqlServer','databaseIdentityMatches','principalIdentityMatches','metadataVisible','cutAuthConfigured','cutTenantMapped','cutCanonicalBranches','bookingEntitled','memberSessionSchemaReady','cancellationSchemaReady','cancellationActivationReady'):
   if result[k] is not True:raise ValueError()
  if result['cancellationEnabled'] or result['cancellationActiveReady'] or result['rescheduleEnabled'] or result['rescheduleActiveReady']:raise ValueError()
  return result
@@ -196,6 +196,11 @@ def remote(op):
  print('CASHER_MEMBER_CANCELLATION_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY',flush=True)
  atomic_flag(APP/'.env.local',before,new,uid)
  print(json.dumps(dict(status='CASHER_MEMBER_CANCELLATION_CONFIG_STAGED_REDEPLOY_REQUIRED',operation=op,releaseSha=pin['releaseSha'],unrelatedConfigPreserved=True,rescheduleFlagUntouched=True,needsSanctionedDeploy=True),sort_keys=True),flush=True)
+def require_exclusive_deployment_window():
+ # No verified shared host deployment lock exists in the sanctioned deploy
+ # source. The DRVO group and Casher group are repository-local and cannot
+ # prevent a deploy starting after the API observation. Refuse before SSH.
+ raise ValueError()
 def live():
  ctx={k:os.environ[v] for k,v in dict(repo='GITHUB_REPOSITORY',ref='GITHUB_REF',actor='GITHUB_ACTOR',trigger='GITHUB_TRIGGERING_ACTOR',event='GITHUB_EVENT_NAME',attempt='GITHUB_RUN_ATTEMPT',sha='GITHUB_SHA').items()}
  pin=pin_ok(json.loads(Path('docs/casher-member-cancellation-config-pin.json').read_text()))
@@ -203,6 +208,7 @@ def live():
  if rp!=readiness_pin(pin):raise ValueError()
  op=authorize(json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()),ctx,pin)
  verify_release(pin,op)
+ require_exclusive_deployment_window()
  host=os.environ.pop('VPS_HOST');private=os.environ.pop('VPS_SSH_KEY');pinned=os.environ.pop('VPS_KNOWN_HOSTS')
  if not re.fullmatch('[A-Za-z0-9][A-Za-z0-9.-]*',host) or not private or not pinned:raise ValueError()
  os.umask(0o077)

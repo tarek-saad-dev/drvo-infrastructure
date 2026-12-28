@@ -128,6 +128,12 @@ SQL
 check false true true true TblEmpDayOff.EmpID MISSING legacyDayOffIssues invalid
 admin last132 <<< 'DROP VIEW dbo.TblEmpDayOff;'
 check true true true true
+# A metadata-related DENY on a current token principal blocks absence even if
+# the object is genuinely absent and other database visibility is retained.
+admin last132 <<< 'DENY VIEW DEFINITION ON OBJECT::dbo.Bookings TO drvo_casher_metadata_reader;'
+check false true true true TblEmpDayOff.EmpID MISSING legacyDayOffIssues invalid
+admin last132 <<< 'REVOKE VIEW DEFINITION ON OBJECT::dbo.Bookings FROM drvo_casher_metadata_reader;'
+check true true true true
 admin last132 <<< 'ALTER TABLE dbo.QueueTickets ALTER COLUMN DurationMinutes bigint NULL;'
 check false true true true QueueTickets.DurationMinutes INCOMPATIBLE
 admin last132 <<< 'ALTER TABLE dbo.QueueTickets ALTER COLUMN DurationMinutes int NULL;'

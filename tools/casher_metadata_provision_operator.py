@@ -13,6 +13,9 @@ CORE_BLOB='dac0c9d5195bc7d57ef2a5caee8609aac74932e1'
 # These two strings are embedded by the reviewed infra workflow; no caller SQL.
 GUARD_SQL=None
 STATE_SQL=None
+BOOKING_SQL=None
+BOOKING_SOURCE='4e1ab6d906339e4f19d5535aa6b2f0204d4a3acc'
+BOOKING_FIELDS=frozenset(["Bookings.BookingID","Bookings.BookingCode","Bookings.ClientID","Bookings.BranchID","Bookings.AssignedEmpID","Bookings.Status","Bookings.Source","Bookings.Notes","Bookings.BookingDate","Bookings.StartTime","Bookings.EndTime","Bookings.PublicWorkDate","Bookings.PublicDayOffset","Bookings.AbsoluteStartUtc","Bookings.AbsoluteEndUtc","Bookings.CancelledAt","Bookings.ConvertedInvID","Bookings.ConvertedInvType","Bookings.PublicCancelledAtUtc","Bookings.PublicCancellationReasonCode","Bookings.PublicCancellationReasonText","Bookings.PublicCancellationSource","Bookings.PublicCancellationRequestID","Bookings.UpdatedAt","Bookings.CancelReason","TblinvServHead.BranchID","TblinvServHead.ClientID","TblinvServHead.invDate","TblinvServHead.invType","TblClient.ClientID","TblClient.TenantId","TblClient.Mobile","Location.LegacyBranchId","Location.TenantId","Location.Status","BookingServices.BookingID","BookingServices.Price","BookingServices.Qty","TblClientInventory.UsedBookingID","BookingOfferRedemption.BookingID","TblBookingCashierHandoff.BookingID","TblBookingAddonTransferRequest.BookingID","TblBookingSlotClaim.BookingID","TblBookingSlotClaim.ClaimID","TblBookingSlotClaim.EmpID","TblBookingSlotClaim.BranchID","TblBookingSlotClaim.AbsoluteSlotStartUtc","TblBookingSlotClaim.ClaimType","TblBookingSlotClaim.HoldToken","TblBookingSlotClaim.ExpiresAtUtc","TblPublicBookingCancelRequest.CancelRequestID","TblPublicBookingCancelRequest.IdempotencyKey","TblPublicBookingCancelRequest.RequestFingerprint","TblPublicBookingCancelRequest.BookingCode","TblPublicBookingCancelRequest.Status","TblPublicBookingCancelRequest.ResponseJson","TblPublicBookingCancelRequest.LastErrorCode","TblPublicBookingCancelRequest.NotificationSent","TblPublicBookingCancelRequest.CreatedAt","TblPublicBookingCancelRequest.CompletedAt"])
 def fail(msg):raise ValueError(msg)
 def sha(s,n):return isinstance(s,str) and re.fullmatch('[0-9a-f]{'+str(n)+'}',s) is not None
 def ref(s):return isinstance(s,str) and re.fullmatch(r'[A-Za-z0-9_.:/-]{8,180}',s) is not None
@@ -119,9 +122,42 @@ def plan(infra,source,manifest,approval,registry_digest,registry_encoded):
  if receipt.exists() or receipt.is_symlink():protected(receipt,0o600)
  os.replace(tmp,receipt)
  print(json.dumps(result,sort_keys=True))
+def parse_booking_schema_result(raw):
+ if not isinstance(raw,str) or len(raw)>15000:fail('invalid booking metadata result')
+ result=json.loads(raw)
+ if not isinstance(result,dict) or set(result)!= {'ready','uniqueKeyReady','issues'}:fail('invalid booking metadata result shape')
+ ready=result['ready'];key=result['uniqueKeyReady'];issues=result['issues']
+ if type(ready) is not bool or type(key) is not bool or not isinstance(issues,list) or len(issues)>len(BOOKING_FIELDS):fail('invalid booking metadata result types')
+ seen=set()
+ for issue in issues:
+  if not isinstance(issue,dict) or set(issue)!={'TableName','ColumnName','State'} or not all(isinstance(v,str) for v in issue.values()):fail('invalid booking metadata label')
+  label=issue['TableName']+'.'+issue['ColumnName']
+  if label not in BOOKING_FIELDS or label in seen or issue['State'] not in ('MISSING','INCOMPATIBLE'):fail('invalid booking metadata label')
+  seen.add(label)
+ if ready!=(key and not issues):fail('inconsistent booking metadata readiness')
+ return result
+
+def booking_schema_check(infra,approval):
+ if not sha(infra,40) or not ref(approval) or not isinstance(BOOKING_SQL,str):fail('invalid booking metadata approval')
+ # Read-only operation, no provisioning or writable lock creation.
+ protected(ROOT,0o700,True);protected(LOCK,0o600);protected(ACTIVE,0o600)
+ fd=os.open(LOCK,os.O_RDONLY|os.O_NOFOLLOW)
+ try:
+  protected(LOCK,0o600);fcntl.flock(fd,fcntl.LOCK_SH|fcntl.LOCK_NB)
+  protected(ACTIVE,0o600)
+  password=ACTIVE.read_text().strip()
+  if not password or '\\n' in password or '\\r' in password:fail('invalid metadata credential')
+  result=parse_booking_schema_result(query(LOGIN,password,DB,BOOKING_SQL,True))
+  print(json.dumps(dict(infraSha=infra,casherContractSha=BOOKING_SOURCE,**result),sort_keys=True,separators=(',',':')))
+  if not result['ready']:fail('booking metadata not ready')
+ finally:os.close(fd)
+
 def main():
  if os.geteuid()!=0:fail('root operator required')
  os.umask(0o077)
+ if len(sys.argv)>1 and sys.argv[1]=='booking-cancel-check':
+  if len(sys.argv)!=4:fail('invalid booking metadata operation')
+  booking_schema_check(*sys.argv[2:]);return
  if not ROOT.exists() and not ROOT.is_symlink():ROOT.mkdir(mode=0o700)
  protected(ROOT,0o700,True)
  fd=os.open(LOCK,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)

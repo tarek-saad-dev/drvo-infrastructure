@@ -11,6 +11,7 @@ PHRASES={
  'provision':'APPROVE CASHER METADATA PRINCIPAL',
  'reconcile':'APPROVE CASHER METADATA RECONCILIATION',
  'plan':'APPROVE CASHER READ ONLY PLAN',
+ 'booking-cancel-check':'APPROVE CASHER READ ONLY BOOKING CANCELLATION SCHEMA',
  'prepare':'APPROVE CASHER RECOVERY PREPARE',
  'recovery':'APPROVE CASHER LAST132 BACKUP AND ISOLATED RESTORE',
  'diagnose':'APPROVE CASHER READ ONLY RECOVERY DIAGNOSTIC',
@@ -19,11 +20,12 @@ PHRASES={
  'resume':'APPROVE CASHER RESTORE EXISTING INTENT ONLY',
  'startup':'APPROVE CASHER ISOLATED ENGINE STARTUP DIAGNOSTIC',
 }
-OPS={'metadata':('provision','reconcile','plan'),'recovery':('prepare','recovery','diagnose','storage','existing','resume','startup')}
+OPS={'metadata':('provision','reconcile','plan','booking-cancel-check'),'recovery':('prepare','recovery','diagnose','storage','existing','resume','startup')}
 PREFIX={
  ('metadata','provision'):'drvo casher metadata provision',
  ('metadata','reconcile'):'drvo casher metadata reconcile',
  ('metadata','plan'):'drvo casher metadata plan',
+ ('metadata','booking-cancel-check'):'drvo casher metadata booking-cancel-check',
  ('recovery','prepare'):'drvo casher recovery prepare',
  ('recovery','recovery'):'drvo casher recovery backup',
  ('recovery','diagnose'):'drvo casher recovery diagnose',

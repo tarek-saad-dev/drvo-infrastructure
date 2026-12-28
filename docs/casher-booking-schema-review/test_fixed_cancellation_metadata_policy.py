@@ -1,0 +1,207 @@
+"""Static acceptance only for the draft fixed catalog query. No SQL connection."""
+import pathlib
+import re
+import unittest
+
+SQL = (pathlib.Path(__file__).parent / "fixed-cancellation-metadata.sql").read_text(encoding="utf-8")
+EXPECTED = {
+  "Bookings": [
+    "BookingID",
+    "BookingCode",
+    "ClientID",
+    "BranchID",
+    "AssignedEmpID",
+    "Status",
+    "Source",
+    "Notes",
+    "BookingDate",
+    "StartTime",
+    "EndTime",
+    "PublicWorkDate",
+    "PublicDayOffset",
+    "AbsoluteStartUtc",
+    "AbsoluteEndUtc",
+    "CancelledAt",
+    "ConvertedInvID",
+    "ConvertedInvType",
+    "PublicCancelledAtUtc",
+    "PublicCancellationReasonCode",
+    "PublicCancellationReasonText",
+    "PublicCancellationSource",
+    "PublicCancellationRequestID",
+    "UpdatedAt",
+    "CancelReason"
+  ],
+  "TblinvServHead": [
+    "BranchID",
+    "ClientID",
+    "invDate",
+    "invType"
+  ],
+  "TblClient": [
+    "ClientID",
+    "TenantId",
+    "Mobile"
+  ],
+  "Location": [
+    "LegacyBranchId",
+    "TenantId",
+    "Status"
+  ],
+  "BookingServices": [
+    "BookingID",
+    "Price",
+    "Qty"
+  ],
+  "TblClientInventory": [
+    "UsedBookingID"
+  ],
+  "BookingOfferRedemption": [
+    "BookingID"
+  ],
+  "TblBookingCashierHandoff": [
+    "BookingID"
+  ],
+  "TblBookingAddonTransferRequest": [
+    "BookingID"
+  ],
+  "TblBookingSlotClaim": [
+    "BookingID",
+    "ClaimID",
+    "EmpID",
+    "BranchID",
+    "AbsoluteSlotStartUtc",
+    "ClaimType",
+    "HoldToken",
+    "ExpiresAtUtc"
+  ],
+  "TblPublicBookingCancelRequest": [
+    "CancelRequestID",
+    "IdempotencyKey",
+    "RequestFingerprint",
+    "BookingCode",
+    "Status",
+    "ResponseJson",
+    "LastErrorCode",
+    "NotificationSent",
+    "CreatedAt",
+    "CompletedAt"
+  ]
+}
+EXPECTED_TYPES = {
+  "TblPublicBookingCancelRequest": {
+    "CancelRequestID": [
+      "bigint",
+      8,
+      None,
+      0,
+      1
+    ],
+    "IdempotencyKey": [
+      "nvarchar",
+      256,
+      None,
+      0,
+      None
+    ],
+    "RequestFingerprint": [
+      "char",
+      64,
+      None,
+      0,
+      None
+    ],
+    "BookingCode": [
+      "nvarchar",
+      64,
+      None,
+      0,
+      None
+    ],
+    "Status": [
+      "nvarchar",
+      48,
+      None,
+      0,
+      None
+    ],
+    "ResponseJson": [
+      "nvarchar",
+      -1,
+      None,
+      1,
+      None
+    ],
+    "LastErrorCode": [
+      "nvarchar",
+      128,
+      None,
+      1,
+      None
+    ],
+    "NotificationSent": [
+      "bit",
+      1,
+      None,
+      0,
+      None
+    ],
+    "CreatedAt": [
+      "datetime2",
+      None,
+      None,
+      0,
+      None
+    ],
+    "CompletedAt": [
+      "datetime2",
+      None,
+      None,
+      1,
+      None
+    ]
+  }
+}
+LABEL_RE = re.compile(r"^\s+\(N'(\w+)',N'(\w+)',([^\n]+)\)[,]?$", re.M)
+
+class MetadataDraftPolicy(unittest.TestCase):
+    def setUp(self):
+        self.labels = LABEL_RE.findall(SQL)
+    def test_exact_fixed_set(self):
+        self.assertEqual([(t,c) for t,c,_ in self.labels],
+            [(t,c) for t,cs in EXPECTED.items() for c in cs])
+        self.assertEqual(len(set((t,c) for t,c,_ in self.labels)), 60)
+    def test_exact_types_for_idempotency_fields(self):
+        for t,c,rest in self.labels:
+            expected = EXPECTED_TYPES.get(t,{}).get(c,[None]*5)
+            csv = ",".join("NULL" if v is None else "N'%s'" % v if isinstance(v,str) else str(v) for v in expected)
+            self.assertEqual(rest,csv)
+        self.assertEqual(sum(len(v) for v in EXPECTED_TYPES.values()),10)
+    def test_existing_principal_and_permissions_guard(self):
+        for required in ("DB_NAME()<>N'last132'", "ORIGINAL_LOGIN()<>N'drvo_casher_metadata_reader'",
+                         "VIEW DEFINITION')<>1", "Unexpected role membership", "Unexpected database privilege",
+                         "Unexpected server privilege", "Unexpected direct/object grant",
+                         "Unexpected public business/schema grant", "Unexpected table permission",
+                         "Unexpected cross database access"):
+            self.assertIn(required,SQL)
+    def test_catalog_sources_only(self):
+        allowed={"sys.user_token","sys.login_token","sys.fn_my_permissions","sys.database_permissions",
+            "sys.objects","sys.tables","sys.schemas","sys.databases","sys.columns",
+            "required","checked","sys.indexes","sys.index_columns"}
+        self.assertTrue(set(re.findall(r"\b(?:FROM|JOIN)\s+([a-zA-Z_.][\w.]*)",SQL,re.I)) <= allowed)
+    def test_no_mutations(self):
+        self.assertNotRegex(SQL,re.compile(r"\b(?:INSERT\s+INTO|UPDATE\s+(?:dbo|sys)\.|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|EXEC(?:UTE)?\s*\(|GRANT\s+(?:SELECT|CONNECT)|BACKUP\s+DATABASE|RESTORE\s+DATABASE)\b",re.I))
+    def test_unique_index_contract(self):
+        self.assertIn("i.is_unique=1 AND i.is_disabled=0 AND i.has_filter=0 AND i.is_hypothetical=0",SQL)
+        self.assertIn("ic.key_ordinal=1 AND c.name=N'IdempotencyKey'",SQL)
+        self.assertIn("k.key_ordinal>1",SQL)
+    def test_result_contract(self):
+        self.assertIn("SELECT TableName,ColumnName,State FROM checked WHERE State<>N'OK'",SQL)
+        self.assertIn("AS uniqueKeyReady",SQL)
+        self.assertIn("AS ready",SQL)
+        self.assertIn("AS issues",SQL)
+    def test_no_accounting_receipt_gate(self):
+        self.assertNotIn("CasherAccountingBundleReceipt",SQL)
+
+if __name__ == "__main__":
+    unittest.main()

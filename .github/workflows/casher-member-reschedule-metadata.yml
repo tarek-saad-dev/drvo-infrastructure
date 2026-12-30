@@ -1,0 +1,46 @@
+name: Casher CUT member reschedule metadata read only
+on:
+  pull_request:
+    paths:
+      - 'tools/casher-member-reschedule-metadata.py'
+      - 'tools/test_casher_member_reschedule_metadata.py'
+      - 'tools/casher-member-cancellation-config-stage.py'
+      - 'tools/casher-member-booking-runtime-readiness.py'
+      - 'docs/casher-member-reschedule-metadata-pin.json'
+      - '.github/workflows/casher-member-reschedule-metadata.yml'
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+jobs:
+  fixture:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools -p test_casher_member_reschedule_metadata.py
+  read:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' && github.actor == 'tarek-saad-dev' && github.triggering_actor == 'tarek-saad-dev' &&
+      github.event.issue.number == 114 && github.event.issue.state == 'open' &&
+      !github.event.issue.pull_request && github.event.issue.user.login == 'tarek-saad-dev' &&
+      github.event.comment.author_association == 'OWNER' && github.event.comment.user.login == 'tarek-saad-dev' &&
+      startsWith(github.event.comment.body, 'drvo casher member reschedule metadata |')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: python3 -B tools/casher-member-reschedule-metadata.py --live

@@ -11,6 +11,20 @@ READY_SOURCE=None
 EXPECTED_PIN={'reviewedContractSource':'1c75d15867442c83ae0b5a8f6c9cdbbc3dbfce2e','reviewedContractBlob':'81b96dbda82d82c47136474b4955221d04e63aad','releaseSha':'b80d73473a7989389ae0b272aaba4ecaa6d96bc8','deployRunId':52690736943,'cancellationReleaseSha':'e590b8933de2b78758e5f0f08daafbb6d57a61a0'}
 KEY='CUT_CLUB_MEMBER_CANCELLATION_ENABLED'
 FIELDS=('flagPresent','flagTrue','flagExplicitFalse','receiptExists','receiptProtected','receiptIntentValid','receiptBeforeDigestMatches','receiptStagedDigestMatches','runtimeCancellationEnabled','runtimeCancellationActiveReady','runtimeCancellationActivationReady','runtimeRescheduleEnabled','runtimeRescheduleActiveReady','runtimeCanonicalPairReady','otherProductionFilesShadowFree','processFlagAbsent','processEnvironmentReadable')
+FAILURE_PREFIX='CASHER_MEMBER_CANCELLATION_STAGE_DIAGNOSIS_REFUSED_'
+FAILURE_STAGES=('PRECONDITION','REMOTE_SETUP','LOCK','RUNTIME_IDENTITY','PROTECTED_SNAPSHOT','FLAG_LITERAL','RECEIPT_PATH','RUNTIME_READINESS','SHADOW_PROBE','RECHECK','LOCK_RECHECK','TRANSPORT')
+class DiagnosticRefusal(ValueError):
+ def __init__(self,code):
+  if code not in FAILURE_STAGES:code='PRECONDITION'
+  self.code=code
+  super().__init__(code)
+def failure_message(code):
+ return FAILURE_PREFIX+(code if code in FAILURE_STAGES else 'PRECONDITION')
+def read_remote_failure(stdout):
+ if not isinstance(stdout,str) or len(stdout)>256:return 'TRANSPORT'
+ for code in FAILURE_STAGES:
+  if stdout==failure_message(code)+'\n':return code
+ return 'TRANSPORT'
 def sha(s):return isinstance(s,str) and re.fullmatch('[a-f0-9]{40}',s) is not None
 def exact_pin(pin):
  if pin!=EXPECTED_PIN:raise ValueError()
@@ -83,31 +97,51 @@ def module(name,source):
  if not isinstance(source,str) or not source:raise ValueError()
  m=types.ModuleType(name);exec(compile(source,name,'exec'),m.__dict__);return m
 def diagnose(stage,ready,pin):
- exact_pin(pin)
- # Pure pin assertion only: does not call the activation workflow.
- stage.require_exclusive_deployment_window(pin,'activate')
- with stage.shared_deployment_lock() as locked:
-  locked()
-  uid,pid=stage.runtime(pin,'activate')
-  snap=stage.snapshots(uid);raw=snap['.env.local'][0]
-  flags=strict_flag(raw)
-  receipt,receipt_snapshot=receipt_state(stage,pin,raw)
-  data=ready.validate_response(json.loads(stage.as_app(['/usr/bin/node','-e',ready.NODE])),stage.readiness_pin(pin))
-  import base64
-  arg=dict(pid=pid,production=[None if snap[n] is None else base64.b64encode(snap[n][0]).decode('ascii') for n in ('.env.production','.env.production.local')])
-  shadow=json.loads(stage.as_app(['/usr/bin/node','-e',SHADOW_NODE],json.dumps(arg)))
-  if set(shadow)!={'otherProductionFilesShadowFree','processEnvironmentReadable','processFlagAbsent'} or any(type(v) is not bool for v in shadow.values()):raise ValueError()
-  # All evidence must refer to unchanged protected snapshots, receipt and current PID/release.
-  if stage.snapshots(uid)!=snap or receipt_state(stage,pin,raw)!=(receipt,receipt_snapshot) or stage.runtime(pin,'activate')!=(uid,pid):raise ValueError()
-  if ready.validate_response(json.loads(stage.as_app(['/usr/bin/node','-e',ready.NODE])),stage.readiness_pin(pin))!=data:raise ValueError()
-  locked()
-  result=validate_result(dict(**flags,**receipt,**shadow,
-    runtimeCancellationEnabled=data['cancellationEnabled'],runtimeCancellationActiveReady=data['cancellationActiveReady'],runtimeCancellationActivationReady=data['cancellationActivationReady'],
-    runtimeRescheduleEnabled=data['rescheduleEnabled'],runtimeRescheduleActiveReady=data['rescheduleActiveReady'],runtimeCanonicalPairReady=data['cutCanonicalPairVerified']))
- return result
+ phase='REMOTE_SETUP'
+ try:
+  exact_pin(pin)
+  # Pure pin assertion only: does not call the activation workflow.
+  stage.require_exclusive_deployment_window(pin,'activate')
+  phase='LOCK'
+  with stage.shared_deployment_lock() as locked:
+   locked()
+   phase='RUNTIME_IDENTITY'
+   uid,pid=stage.runtime(pin,'activate')
+   phase='PROTECTED_SNAPSHOT'
+   snap=stage.snapshots(uid);raw=snap['.env.local'][0]
+   phase='FLAG_LITERAL'
+   flags=strict_flag(raw)
+   phase='RECEIPT_PATH'
+   receipt,receipt_snapshot=receipt_state(stage,pin,raw)
+   phase='RUNTIME_READINESS'
+   data=ready.validate_response(json.loads(stage.as_app(['/usr/bin/node','-e',ready.NODE])),stage.readiness_pin(pin))
+   phase='SHADOW_PROBE'
+   import base64
+   arg=dict(pid=pid,production=[None if snap[n] is None else base64.b64encode(snap[n][0]).decode('ascii') for n in ('.env.production','.env.production.local')])
+   shadow=json.loads(stage.as_app(['/usr/bin/node','-e',SHADOW_NODE],json.dumps(arg)))
+   if set(shadow)!={'otherProductionFilesShadowFree','processEnvironmentReadable','processFlagAbsent'} or any(type(v) is not bool for v in shadow.values()):raise ValueError()
+   phase='RECHECK'
+   # All evidence must refer to unchanged protected snapshots, receipt and current PID/release.
+   if stage.snapshots(uid)!=snap or receipt_state(stage,pin,raw)!=(receipt,receipt_snapshot) or stage.runtime(pin,'activate')!=(uid,pid):raise ValueError()
+   if ready.validate_response(json.loads(stage.as_app(['/usr/bin/node','-e',ready.NODE])),stage.readiness_pin(pin))!=data:raise ValueError()
+   result=validate_result(dict(**flags,**receipt,**shadow,
+     runtimeCancellationEnabled=data['cancellationEnabled'],runtimeCancellationActiveReady=data['cancellationActiveReady'],runtimeCancellationActivationReady=data['cancellationActivationReady'],
+     runtimeRescheduleEnabled=data['rescheduleEnabled'],runtimeRescheduleActiveReady=data['rescheduleActiveReady'],runtimeCanonicalPairReady=data['cutCanonicalPairVerified']))
+   phase='LOCK_RECHECK'
+   locked()
+  return result
+ except Exception:raise DiagnosticRefusal(phase) from None
 def remote():
- stage=module('fixed_cancellation_stage_read_only',STAGE_SOURCE);ready=module('fixed_readiness_read_only',READY_SOURCE)
- print(json.dumps(diagnose(stage,ready,exact_pin(PIN)),sort_keys=True),flush=True)
+ try:
+  stage=module('fixed_cancellation_stage_read_only',STAGE_SOURCE);ready=module('fixed_readiness_read_only',READY_SOURCE)
+  result=diagnose(stage,ready,exact_pin(PIN))
+ except DiagnosticRefusal as e:
+  print(failure_message(e.code),flush=True)
+  raise SystemExit(1)
+ except Exception:
+  print(failure_message('REMOTE_SETUP'),flush=True)
+  raise SystemExit(1)
+ print(json.dumps(result,sort_keys=True),flush=True)
 def live():
  ctx={k:os.environ[v] for k,v in dict(repo='GITHUB_REPOSITORY',ref='GITHUB_REF',actor='GITHUB_ACTOR',trigger='GITHUB_TRIGGERING_ACTOR',event='GITHUB_EVENT_NAME',attempt='GITHUB_RUN_ATTEMPT',sha='GITHUB_SHA').items()}
  pin=exact_pin(json.loads(Path('docs/casher-member-cancellation-config-pin.json').read_text()))
@@ -125,15 +159,21 @@ def live():
   compile(source,'fixed_member_cancellation_diagnosis','exec')
   cmd='admin python3 -B -c '+shlex.quote(source)+' --remote'
   stage.verify_release(pin,'activate')
-  r=subprocess.run(['ssh','-T','-F','/dev/null','-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+str(pins),'-o','ConnectTimeout=12','-i',str(key),'drvo-automation@'+host,cmd],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=120)
-  if r.returncode or len(r.stdout)>4096:raise ValueError()
-  payload=validate_result(json.loads(r.stdout));stage.verify_release(pin,'activate')
+  try:r=subprocess.run(['ssh','-T','-F','/dev/null','-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+str(pins),'-o','ConnectTimeout=12','-i',str(key),'drvo-automation@'+host,cmd],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=120)
+  except (subprocess.TimeoutExpired,OSError):raise DiagnosticRefusal('TRANSPORT') from None
+  if r.returncode:raise DiagnosticRefusal(read_remote_failure(r.stdout))
+  if not isinstance(r.stdout,str) or len(r.stdout)>4096:raise DiagnosticRefusal('TRANSPORT')
+  try:payload=validate_result(json.loads(r.stdout));stage.verify_release(pin,'activate')
+  except Exception:raise DiagnosticRefusal('RECHECK') from None
   print(json.dumps(payload,sort_keys=True),flush=True)
 if __name__=='__main__':
  try:
   if sys.argv[1:]==['--remote']:remote()
   elif sys.argv[1:]==['--live']:live()
   else:raise ValueError()
+ except DiagnosticRefusal as e:
+  print(failure_message(e.code),file=sys.stderr,flush=True)
+  raise SystemExit(1)
  except Exception:
-  print('CASHER_MEMBER_CANCELLATION_STAGE_DIAGNOSIS_REFUSED',file=sys.stderr,flush=True)
+  print(failure_message('PRECONDITION'),file=sys.stderr,flush=True)
   raise SystemExit(1)

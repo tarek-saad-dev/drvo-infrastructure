@@ -1,5 +1,5 @@
 import contextlib,hashlib,importlib.util,json,pathlib,subprocess,tempfile,unittest
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 ROOT=pathlib.Path(__file__).resolve().parent.parent
 def module(name,path):
  spec=importlib.util.spec_from_file_location(name,ROOT/'tools'/path);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
@@ -75,6 +75,40 @@ class FixedReadOnlyDiagnosis(unittest.TestCase):
    fake.as_app.side_effect=[json.dumps(data),json.dumps(shadow)]
    fake.snapshots.side_effect=[fake.snapshots.return_value,{**fake.snapshots.return_value,'.env.local':(b'changed',)}]
    with self.assertRaises(ValueError):m.diagnose(fake,ready,P)
+ def test_allowlisted_failure_stages_never_echo_raw_remote_output(self):
+  for code in m.FAILURE_STAGES:
+   msg=m.failure_message(code)
+   self.assertRegex(msg,r'^CASHER_MEMBER_CANCELLATION_STAGE_DIAGNOSIS_REFUSED_[A-Z_]+
+  subprocess.run(['node','--check'],input=m.SHADOW_NODE,text=True,check=True)
+  wf=(ROOT/'.github/workflows/casher-member-cancellation-stage-diagnosis.yml').read_text()
+  for token in ("github.event_name == 'issue_comment'","github.ref == 'refs/heads/main'","github.actor == 'tarek-saad-dev'","github.triggering_actor == 'tarek-saad-dev'","github.event.issue.number == 114","github.event.comment.author_association == 'OWNER'"):
+   self.assertIn(token,wf)
+  self.assertNotIn('workflow_dispatch:',wf);self.assertNotIn('SQL_SERVER_PASSWORD',wf)
+if __name__=='__main__':unittest.main()
+)
+   self.assertEqual(m.read_remote_failure(msg+'\n'),code)
+  secret='SECRET_OR_CONFIG=fixture-sensitive'
+  for raw in (secret,m.failure_message('LOCK')+'\n'+secret,m.FAILURE_PREFIX+secret+'\n','x'*300,None):
+   self.assertEqual(m.read_remote_failure(raw),'TRANSPORT')
+  self.assertNotIn(secret,m.failure_message(secret))
+  self.assertEqual(m.DiagnosticRefusal(secret).code,'PRECONDITION')
+ def test_diagnostic_failure_reports_only_fixed_phase(self):
+  fake=Mock();fake.require_exclusive_deployment_window.side_effect=ValueError('fixture secret')
+  with self.assertRaises(m.DiagnosticRefusal) as error:m.diagnose(fake,ready,P)
+  self.assertEqual(str(error.exception),'REMOTE_SETUP')
+  self.assertFalse(error.exception.__cause__)
+  fake.require_exclusive_deployment_window.side_effect=None
+  @contextlib.contextmanager
+  def locked():yield Mock()
+  fake.shared_deployment_lock.side_effect=locked
+  fake.runtime.side_effect=PermissionError('private runtime data')
+  with self.assertRaises(m.DiagnosticRefusal) as error:m.diagnose(fake,ready,P)
+  self.assertEqual(str(error.exception),'RUNTIME_IDENTITY')
+  fake.runtime.side_effect=None;fake.runtime.return_value=(1001,77)
+  fake.snapshots.side_effect=PermissionError('private config data')
+  with self.assertRaises(m.DiagnosticRefusal) as error:m.diagnose(fake,ready,P)
+  self.assertEqual(str(error.exception),'PROTECTED_SNAPSHOT')
+  self.assertNotIn('private',str(error.exception))
  def test_shadow_parser_compiles_and_workflow_has_no_dispatch(self):
   subprocess.run(['node','--check'],input=m.SHADOW_NODE,text=True,check=True)
   wf=(ROOT/'.github/workflows/casher-member-cancellation-stage-diagnosis.yml').read_text()

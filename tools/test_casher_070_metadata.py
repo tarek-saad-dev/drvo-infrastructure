@@ -20,7 +20,8 @@ class Check(unittest.TestCase):
   self.assertNotRegex(SQL,r'(?i)\b(?:FROM|JOIN)\s+dbo\.')
   self.assertNotRegex(SQL,r'(?im)^\s*(?:CREATE|ALTER|DROP|INSERT|UPDATE|DELETE|GRANT|REVOKE|EXEC)\b')
   self.assertIn("p.state=N'D'",SQL)
-  self.assertIn("VIEW DEFINITION",SQL)
+  self.assertIn("ISNULL(HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DEFINITION'),0)<>1",SQL)
+  self.assertIn("HAS_PERMS_BY_NAME(N'sys.objects',N'OBJECT',N'SELECT')",SQL)
   with self.assertRaises(ValueError):m.verify_ddl(b'fake',SQL)
  def test_projection(self):
   a={k:True for k in m.FLAGS};a['collisionCount']=0

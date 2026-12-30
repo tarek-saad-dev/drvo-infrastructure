@@ -2,7 +2,7 @@
 -- Pinned Casher af3bf3ebae67271303cf4a5c0c57603074d9e705; schema checksum 875ba25942c5f954566db3dd0146205a2502f1297a2706bd2b53356173c8ef64.
 SET NOCOUNT ON;
 IF DB_NAME()<>N'last132' OR ORIGINAL_LOGIN()<>N'drvo_casher_metadata_reader' OR USER_NAME()<>N'drvo_casher_metadata_reader' THROW 51610,'Reader identity mismatch',1;
-IF HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DEFINITION')<>1 THROW 51611,'Metadata visibility missing',1;
+IF ISNULL(HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DEFINITION'),0)<>1 THROW 51611,'Metadata visibility missing',1;
 IF EXISTS(SELECT 1 FROM sys.user_token WHERE type=N'DATABASE ROLE' AND name<>N'public')
  OR EXISTS(SELECT 1 FROM sys.login_token WHERE type=N'SERVER ROLE' AND name<>N'public') THROW 51612,'Unexpected role membership',1;
 IF EXISTS(SELECT 1 FROM sys.fn_my_permissions(NULL,'DATABASE') WHERE permission_name NOT IN(N'CONNECT',N'VIEW DEFINITION',N'VIEW SECURITY DEFINITION',N'VIEW PERFORMANCE DEFINITION',N'VIEW ANY COLUMN ENCRYPTION KEY DEFINITION',N'VIEW ANY COLUMN MASTER KEY DEFINITION')) THROW 51613,'Unexpected database privilege',1;
@@ -15,6 +15,12 @@ IF OBJECT_ID(N'dbo.DrvoSchemaMigration',N'U') IS NULL OR (SELECT COUNT(*) FROM s
 IF EXISTS(SELECT 1 FROM sys.columns c WHERE c.object_id=OBJECT_ID(N'dbo.DrvoSchemaMigration',N'U') AND ((c.name IN(N'MigrationId',N'MigrationKey',N'Checksum') AND ISNULL(HAS_PERMS_BY_NAME(N'dbo.DrvoSchemaMigration','OBJECT','SELECT',c.name,'COLUMN'),0)<>1) OR (c.name NOT IN(N'MigrationId',N'MigrationKey',N'Checksum') AND HAS_PERMS_BY_NAME(N'dbo.DrvoSchemaMigration','OBJECT','SELECT',c.name,'COLUMN')=1))) THROW 51621,'Registry column grant mismatch',1;
 
 
+-- Assert effective catalog SELECT visibility, then reject metadata DENY for self/public.
+IF ISNULL(HAS_PERMS_BY_NAME(N'sys.objects',N'OBJECT',N'SELECT'),0)<>1
+ OR ISNULL(HAS_PERMS_BY_NAME(N'sys.database_permissions',N'OBJECT',N'SELECT'),0)<>1
+ OR ISNULL(HAS_PERMS_BY_NAME(N'sys.schemas',N'OBJECT',N'SELECT'),0)<>1
+ OR ISNULL(HAS_PERMS_BY_NAME(N'sys.user_token',N'OBJECT',N'SELECT'),0)<>1
+ THROW 51623,'Catalog visibility not complete',1;
 -- A lower-level DENY could hide an object collision even with database VIEW DEFINITION.
 IF EXISTS(SELECT 1 FROM sys.database_permissions p
  WHERE p.state=N'D' AND p.permission_name IN(N'VIEW DEFINITION',N'VIEW SECURITY DEFINITION')
@@ -127,9 +133,9 @@ N'UQ_EmployeeExpenseNotice_Key'
  SELECT * FROM (VALUES
 (N'tenantShape',N'Location',N'LegacyBranchId',N'int',NULL,NULL,NULL),
 (N'tenantShape',N'Location',N'TenantId',N'uniqueidentifier',NULL,NULL,NULL),
-(N'tenantShape',N'Location',N'Status',N'nvarchar',12,NULL,NULL),
+(N'tenantShape',N'Location',N'Status',N'nvarchar',40,NULL,NULL),
 (N'tenantShape',N'Tenant',N'TenantId',N'uniqueidentifier',NULL,NULL,NULL),
-(N'tenantShape',N'Tenant',N'Status',N'nvarchar',12,NULL,NULL),
+(N'tenantShape',N'Tenant',N'Status',N'nvarchar',40,NULL,NULL),
 (N'tenantShape',N'TenantMembership',N'TenantId',N'uniqueidentifier',NULL,NULL,NULL),
 (N'tenantShape',N'TenantMembership',N'LegacyUserId',N'int',NULL,NULL,NULL),
 (N'tenantShape',N'TblBranch',N'BranchID',N'int',NULL,NULL,NULL),
@@ -147,7 +153,7 @@ N'UQ_EmployeeExpenseNotice_Key'
 (N'cashLedgerShape',N'TblEmpLedgerEntry',N'EmpID',N'int',NULL,NULL,NULL),
 (N'cashLedgerShape',N'TblEmpLedgerEntry',N'BranchID',N'int',NULL,NULL,NULL),
 (N'cashLedgerShape',N'TblEmpLedgerEntry',N'CashMoveID',N'int',NULL,NULL,NULL),
-(N'cashLedgerShape',N'TblEmpLedgerEntry',N'Amount',N'decimal',NULL,10,2),
+(N'cashLedgerShape',N'TblEmpLedgerEntry',N'Amount',N'decimal',NULL,12,2),
 (N'cashLedgerShape',N'TblEmpLedgerEntry',N'IsVoided',N'bit',NULL,NULL,NULL),
 (N'cashLedgerShape',N'TblEmpLedgerEntry',N'PayrollMonth',N'nvarchar',14,NULL,NULL),
 (N'cashLedgerShape',N'TblEmpLedgerEntry',N'EntryDate',N'date',NULL,NULL,NULL),

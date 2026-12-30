@@ -17,7 +17,7 @@ test -f /etc/systemd/system/jadwalak-api.service
 for svc in nginx postgresql; do systemctl is-active --quiet "$svc"; done
 ! systemctl is-active --quiet jadwalak-api
 [[ -z "$(ss -Hlt 'sport = :5055')" ]]
-for path in /etc/nginx/sites-available/jadwalak /etc/nginx/sites-enabled/jadwalak; do
+for path in /etc/nginx/sites-available/jadwalak /etc/nginx/sites-enabled/jadwalak /etc/nginx/sites-enabled/jadwalak.conf /etc/nginx/conf.d/jadwalak.conf; do
   [[ ! -e "$path" && ! -L "$path" ]] || exit 1
 done
 nginx -t >/dev/null 2>&1
@@ -44,7 +44,7 @@ cleanup() {
   if (( rc )); then
     if (( started )); then systemctl disable --now jadwalak-api >/dev/null 2>&1 || true; fi
     if (( nginx_added )); then
-      rm -f /etc/nginx/sites-enabled/jadwalak /etc/nginx/sites-available/jadwalak
+      rm -f /etc/nginx/sites-enabled/jadwalak /etc/nginx/sites-enabled/jadwalak.conf /etc/nginx/conf.d/jadwalak.conf /etc/nginx/sites-available/jadwalak
       nginx -t >/dev/null 2>&1 && systemctl reload nginx || true
     fi
     echo HTTPS_FINISH_FAILED_DATA_PRESERVED
@@ -71,7 +71,18 @@ server {
 }
 HTTP
 nginx_added=1
-ln -s /etc/nginx/sites-available/jadwalak /etc/nginx/sites-enabled/jadwalak
+found=0
+for link in /etc/nginx/sites-enabled/jadwalak /etc/nginx/sites-enabled/jadwalak.conf /etc/nginx/conf.d/jadwalak.conf; do
+  [[ -d "$(dirname "$link")" ]] || continue
+  ln -s /etc/nginx/sites-available/jadwalak "$link"
+  if nginx -T 2>/dev/null | awk '/server_name[^;]*jadwalak[.]drvotech[.]com/{found=1} END{exit found?0:1}'; then
+    echo JADWALAK_VHOST_INCLUDED
+    found=1
+    break
+  fi
+  rm -f "$link"
+done
+test "$found" = 1
 nginx -t >/dev/null 2>&1
 systemctl reload nginx
 echo HTTP_CONFIG_OK
@@ -79,8 +90,6 @@ sleep 2
 install -d -m 0755 /var/www/jadwalak/web/.well-known/acme-challenge
 printf '%s' jadwalak-acme-ok > /var/www/jadwalak/web/.well-known/acme-challenge/jadwalak-preflight
 chmod 0644 /var/www/jadwalak/web/.well-known/acme-challenge/jadwalak-preflight
-test "$(curl -fsS --noproxy '*' --retry 15 --retry-all-errors --retry-delay 1 --max-time 8 --resolve "$domain:80:127.0.0.1" "http://$domain/.well-known/acme-challenge/jadwalak-preflight")" = jadwalak-acme-ok
-echo LOCAL_ACME_ROUTE_OK
 test "$(curl -fsS --noproxy '*' --retry 15 --retry-all-errors --retry-delay 1 --max-time 8 "http://$domain/.well-known/acme-challenge/jadwalak-preflight")" = jadwalak-acme-ok
 echo PUBLIC_ACME_ROUTE_OK
 rm -f /var/www/jadwalak/web/.well-known/acme-challenge/jadwalak-preflight

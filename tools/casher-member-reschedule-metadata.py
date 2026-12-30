@@ -14,6 +14,7 @@ class Refusal(ValueError):
  def __init__(self,code):self.code=code if code in STAGES else 'PRECONDITION';super().__init__(self.code)
 def failure(code):return 'CASHER_CUT_MEMBER_RESCHEDULE_METADATA_REFUSED_'+(code if code in STAGES else 'PRECONDITION')
 def remote_failure(stdout):
+ if not isinstance(stdout,str) or len(stdout)>256:return 'TRANSPORT'
  for code in STAGES:
   if stdout==failure(code)+'\n':return code
  return 'TRANSPORT'
@@ -82,7 +83,8 @@ def live():
   source=Path(__file__).read_text().replace('PIN=None','PIN='+repr(pin),1).replace('STAGE_SOURCE=None','STAGE_SOURCE='+repr(stage_source),1).replace('READY_SOURCE=None','READY_SOURCE='+repr(ready_source),1)
   compile(source,'fixed_reschedule_metadata','exec')
   verify_release(stage,pin)
-  r=subprocess.run(['ssh','-T','-F','/dev/null','-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+str(pins),'-o','ConnectTimeout=12','-i',str(key),'drvo-automation@'+host,'admin python3 -B -c '+shlex.quote(source)+' --remote'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=120)
+  try:r=subprocess.run(['ssh','-T','-F','/dev/null','-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+str(pins),'-o','ConnectTimeout=12','-i',str(key),'drvo-automation@'+host,'admin python3 -B -c '+shlex.quote(source)+' --remote'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=120)
+  except (subprocess.TimeoutExpired,OSError):raise Refusal('TRANSPORT') from None
   if r.returncode:raise Refusal(remote_failure(r.stdout))
   if len(r.stdout)>4096:raise Refusal('TRANSPORT')
   result=json.loads(r.stdout)

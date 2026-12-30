@@ -1,0 +1,152 @@
+name: Jadwalak first signed Android APK
+on:
+  pull_request:
+    paths: ['ops/jadwalak-publish-signed-apk.sh','ops/jadwalak-transport-public.pem','.github/workflows/jadwalak-signed-apk.yml']
+  push:
+    branches: [main]
+    paths: ['ops/jadwalak-publish-signed-apk.sh','ops/jadwalak-transport-public.pem','.github/workflows/jadwalak-signed-apk.yml']
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n ops/jadwalak-publish-signed-apk.sh
+          openssl x509 -in ops/jadwalak-transport-public.pem -noout -checkend 3600
+  build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tarek-saad-dev/drvo-infrastructure' && github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: tarek-saad-dev/jadwalak
+          ref: 7479a5c3179beeacd04e6cea1e640bf2176f2966
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = 7479a5c3179beeacd04e6cea1e640bf2176f2966
+          git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Build production APK with newly generated stable signing key
+        working-directory: source
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          umask 077
+          stage=$(mktemp -d "$RUNNER_TEMP/jadwalak-sign.XXXXXX")
+          trap 'rm -rf -- "$stage"; rm -f android/key.properties' EXIT
+          export JADWALAK_SIGN_PASS=$(openssl rand -hex 32)
+          keytool -genkeypair -storetype PKCS12 -keystore "$stage/release.p12" -alias jadwalak-release -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Jadwalak,O=DRVO Tech" -storepass:env JADWALAK_SIGN_PASS -keypass:env JADWALAK_SIGN_PASS >/dev/null 2>&1
+          printf '%s\n' "$JADWALAK_SIGN_PASS" > "$stage/release-password"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=jadwalak-release\nkeyPassword=%s\n' "$stage/release.p12" "$JADWALAK_SIGN_PASS" "$JADWALAK_SIGN_PASS" > android/key.properties
+          unset JADWALAK_SIGN_PASS
+          # Disable verbose build output to prevent credential leakage.
+          flutter pub get
+          flutter analyze
+          flutter test
+          flutter build apk --release --dart-define=API_BASE_URL=https://jadwalak.drvotech.com/v1 --dart-define=JADWALAK_B1_API_URL=https://jadwalak.drvotech.com/v1
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          test -s "$apk"
+          mkdir "$RUNNER_TEMP/release"
+          cp "$apk" "$RUNNER_TEMP/release/jadwalak.apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -x "$signer"
+          "$signer" verify --verbose --print-certs "$apk" | tee "$stage/verify"
+          apkfp=$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print tolower($2);exit}' "$stage/verify" | tr -d ':')
+          [[ "$apkfp" =~ ^[a-f0-9]{64}$ ]]
+          keyfp=$(openssl pkcs12 -in "$stage/release.p12" -clcerts -nokeys -passin file:"$stage/release-password" 2>/dev/null | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          test "$apkfp" = "$keyfp"
+          echo "$apkfp" > "$RUNNER_TEMP/release/APK_CERT_SHA256"
+          aapt="$(dirname "$signer")/aapt"
+          "$aapt" dump badging "$apk" > "$stage/badging"
+          grep -F "package: name='com.drvotech.jadwalak'" "$stage/badging"
+          unzip -p "$apk" lib/arm64-v8a/libapp.so > "$stage/libapp.so"
+          strings "$stage/libapp.so" > "$stage/strings"
+          grep -qF 'https://jadwalak.drvotech.com/v1' "$stage/strings"
+          if grep -Eq '127[.]0[.]0[.]1:5055|localhost:8088' "$stage/strings"; then exit 1; fi
+          tar -C "$stage" -cf "$stage/signing.tar" release.p12 release-password
+          openssl cms -encrypt -binary -aes-256-cbc -in "$stage/signing.tar" -outform DER -out "$RUNNER_TEMP/release/signing.cms" ../ops/jadwalak-transport-public.pem
+          cd "$RUNNER_TEMP/release"
+          echo 7479a5c3179beeacd04e6cea1e640bf2176f2966 > SOURCE_SHA
+          sha256sum jadwalak.apk > jadwalak.apk.sha256
+          tar -cf "$RUNNER_TEMP/jadwalak-apk.tar" jadwalak.apk jadwalak.apk.sha256 signing.cms SOURCE_SHA APK_CERT_SHA256
+          sha256sum "$RUNNER_TEMP/jadwalak-apk.tar" | cut -d' ' -f1 > "$RUNNER_TEMP/jadwalak-apk.tar.sha256"
+          du -h jadwalak.apk
+          cd "$GITHUB_WORKSPACE/source"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jadwalak-signed-release
+          path: |
+            ${{ runner.temp }}/jadwalak-apk.tar
+            ${{ runner.temp }}/jadwalak-apk.tar.sha256
+          retention-days: 1
+          compression-level: 0
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tarek-saad-dev/drvo-infrastructure' && github.actor == 'tarek-saad-dev'
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: jadwalak-signed-release
+          path: ${{ runner.temp }}/release
+      - name: Publish verified APK and store encrypted signing material on host
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          archive="$RUNNER_TEMP/release/jadwalak-apk.tar"
+          digest=$(cat "$RUNNER_TEMP/release/jadwalak-apk.tar.sha256")
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          echo "$digest  $archive" | sha256sum --check --status
+          remote=$(cat ops/jadwalak-publish-signed-apk.sh)
+          timeout 520 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin BUNDLE_SHA=$digest
+          $remote" < "$archive"
+          curl -fsS --max-time 90 https://jadwalak.drvotech.com/downloads/jadwalak.apk -o "$tmp/jadwalak.apk"
+          curl -fsS --max-time 15 https://jadwalak.drvotech.com/downloads/jadwalak.apk.sha256 -o "$tmp/jadwalak.apk.sha256"
+          cd "$tmp"
+          sha256sum -c jadwalak.apk.sha256
+          echo APK_EXTERNAL_DOWNLOAD_VERIFIED

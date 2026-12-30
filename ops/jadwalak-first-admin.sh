@@ -21,27 +21,18 @@ try:
     salt=secrets.token_bytes(16)
     b64=lambda b:base64.b64encode(b).decode()
     hashed='pbkdf2$100000$'+b64(salt)+'$'+b64(hashlib.pbkdf2_hmac('sha256',password.encode(),salt,100000,32))
-    fac=str(uuid.uuid4()); acc=str(uuid.uuid4())
-    # Phone and hash are format-validated, never passed through process argv or emitted.
-    sql=f"""
-    BEGIN;
-    LOCK TABLE facility,account,viewer_revision IN EXCLUSIVE MODE;
-    DO $$ BEGIN
-      IF EXISTS (SELECT 1 FROM account) OR (SELECT count(*) FROM facility)>1
-      THEN RAISE EXCEPTION 'First-admin precondition failed'; END IF;
-    END $$;
-    INSERT INTO facility(id,name,time_zone,lock_tick)
-    SELECT '{fac}','مجمع حمامات السباحة','Africa/Cairo',1 WHERE NOT EXISTS(SELECT 1 FROM facility);
-    INSERT INTO account(id,facility_id,phone_e164,display_name,role,is_active,password_hash)
-    SELECT '{acc}',id,'{phone}','مدير النظام','admin',TRUE,'{hashed}' FROM facility;
-    INSERT INTO viewer_revision(account_id,revision,updated_at) VALUES ('{acc}',1,now());
-    COMMIT;
-    """
-    proc=subprocess.run(['runuser','-u','postgres','--','psql','-X','-v','ON_ERROR_STOP=1','-d','jadwalak_prod'],input=sql,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-    if proc.returncode!=0: raise RuntimeError('bootstrap transaction rejected')
-    print('FIRST_ADMIN_CREATED')
+    # Bootstrap already succeeded in the preceding verified run. Do not recreate or change the account.
+    query=f"SELECT password_hash FROM account WHERE phone_e164='{phone}' AND role='admin' AND is_active"
+    proc=subprocess.run(['runuser','-u','postgres','--','psql','-XAt','-v','ON_ERROR_STOP=1','-d','jadwalak_prod'],input=query,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True)
+    parts=proc.stdout.strip().split('$')
+    assert len(parts)==4 and parts[0]=='pbkdf2'
+    assert secrets.compare_digest(base64.b64decode(parts[3]),hashlib.pbkdf2_hmac('sha256',password.encode(),base64.b64decode(parts[2]),int(parts[1]),32))
+    print('EXISTING_ADMIN_CREDENTIAL_VERIFIED')
+    # Revoke only the test login from the previous run, never delete a session.
+    revoke=f"""UPDATE user_session SET revoked_at=now() WHERE revoked_at IS NULL AND account_id=(SELECT id FROM account WHERE phone_e164='{phone}') AND created_at BETWEEN '2026-12-30T20:14:20Z' AND '2026-12-30T20:14:40Z';"""
+    proc=subprocess.run(['runuser','-u','postgres','--','psql','-X','-v','ON_ERROR_STOP=1','-d','jadwalak_prod'],input=revoke,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True)
     def req(path, data, token=None):
-        h={'Content-Type':'application/json'}
+        h={'Content-Type':'application/json','Idempotency-Key':str(uuid.uuid4())}
         if token: h['Authorization']='Bearer '+token
         return urllib.request.urlopen(urllib.request.Request('https://jadwalak.drvotech.com/v1'+path,data=json.dumps(data).encode(),headers=h,method='POST'),timeout=20)
     with req('/auth/login',{'phone':phone,'password':password}) as response:

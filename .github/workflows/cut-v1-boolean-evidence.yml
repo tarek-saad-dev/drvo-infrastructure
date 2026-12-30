@@ -1,0 +1,145 @@
+name: CUT V1 fixed Boolean retirement evidence
+on:
+  pull_request:
+    paths: ['.github/workflows/cut-v1-boolean-evidence.yml']
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate fixed script with no access
+        run: |
+          python3 - <<'CHECK'
+          from pathlib import Path
+          import subprocess
+          lines = Path('.github/workflows/cut-v1-boolean-evidence.yml').read_text().splitlines()
+          i = next(n for n, line in enumerate(lines) if line.strip() == "remote=$(cat <<'REMOTE'")
+          j = next(n for n in range(i+1, len(lines)) if lines[n].strip() == 'REMOTE')
+          remote = '\n'.join(line[10:] for line in lines[i+1:j])+'\n'
+          subprocess.run(['bash','-n'], input=remote, text=True, check=True)
+          node = remote.split("<<'NODE'\n",1)[1].split("\nNODE\n",1)[0]
+          subprocess.run(['node','--input-type=module','--check'], input=node, text=True, check=True)
+          for forbidden in ('systemctl stop','systemctl start','systemctl restart','git fetch','INSERT ','UPDATE ','DELETE ','DROP ','ALTER ','TRUNCATE ','BACKUP ','SELECT *','/proc/','journalctl'):
+              assert forbidden not in remote, forbidden
+          print('Fixed Boolean projection syntax and scope PASS')
+          CHECK
+  probe:
+    if: >-
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'issue_comment' &&
+      github.event.issue.number == 196 &&
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.actor == 'tarek-saad-dev' &&
+      github.event.comment.user.login == 'tarek-saad-dev' &&
+      github.event.comment.body == 'drvo cut v1 boolean proof'
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions: {}
+    steps:
+      - name: Fixed provider status evidence
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          [[ -n "$VPS_HOST" && -n "$VPS_SSH_KEY" && -n "$VPS_KNOWN_HOSTS" ]]
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f -- "$tmp/key" "$tmp/known_hosts"; rmdir -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          remote=$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          set +x
+          ((EUID==0 && $#==0))
+          cd /home/drvowa/app
+          expected=bf6dcd5a6e9d457b020bffe58b4fdcfbf1a75fe9
+          [[ "$(git rev-parse HEAD 2>/dev/null)" == "$expected" ]]
+          systemctl is-active --quiet drvowa.service
+          pid=$(systemctl show drvowa.service --property=MainPID --value)
+          [[ "$pid" =~ ^[1-9][0-9]*$ ]]
+          config_stamp=$(stat --format='%d:%i:%s:%y:%z' .env.production.local)
+          # Official deploy-file configuration, not proof of effective
+          # running-process configuration. Never authorize retirement
+          # based on a false file flag by itself.
+          receipt=$(timeout 35 env -i PATH=/usr/local/bin:/usr/bin:/bin NODE_ENV=production \
+            node --env-file=.env.production.local --input-type=module 2>/dev/null <<'NODE'
+          import sql from 'mssql';
+          const e=process.env;
+          const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+          const v1FlagEnabled=e.CUT_CLUB_MESSAGE_CONFIRMATION_ENABLED==='true';
+          const requiredScopeConfigComplete=[
+            e.CUT_CLUB_MESSAGE_CONFIRMATION_BUSINESS_ID,
+            e.CUT_CLUB_MESSAGE_CONFIRMATION_INTEGRATION_ID,
+            e.CUT_CLUB_MESSAGE_CONFIRMATION_CHANNEL_ID
+          ].every(v=>UUID.test(v?.trim()??'')) &&
+            /^[1-9]\d{7,14}$/.test(e.CUT_CLUB_MESSAGE_CONFIRMATION_DESTINATION_PHONE?.trim()??'');
+          const parseBool=(v,fallback)=>v==null?fallback:v.trim().toLowerCase()==='true';
+          let pool;
+          try {
+            if(!['DB_SERVER','DB_PORT','DB_NAME','DB_USER','DB_PASSWORD'].every(k=>e[k]))throw Error();
+            pool=await new sql.ConnectionPool({server:e.DB_SERVER,port:Number(e.DB_PORT),
+              database:e.DB_NAME,user:e.DB_USER,password:e.DB_PASSWORD,
+              connectionTimeout:6000,requestTimeout:8000,
+              options:{encrypt:parseBool(e.DB_ENCRYPT,true),trustServerCertificate:parseBool(e.DB_TRUST_SERVER_CERTIFICATE,false)}
+            }).connect();
+            const m=(await pool.request().query(
+              "SELECT CAST(CASE WHEN UPPER(DB_NAME())=N'DRVOWA' THEN 1 ELSE 0 END AS bit) AS dbMatches, "+
+              "CAST(CASE WHEN OBJECT_ID(N'dbo.TblCutClubMessageConfirmation',N'U') IS NOT NULL THEN 1 ELSE 0 END AS bit) AS exactTableExists, "+
+              "CAST(CASE WHEN HAS_PERMS_BY_NAME(DB_NAME(),N'DATABASE',N'VIEW DEFINITION')=1 OR IS_ROLEMEMBER(N'db_owner')=1 THEN 1 ELSE 0 END AS bit) AS absenceProvable"
+            )).recordset[0];
+            if(m?.dbMatches!==true || typeof m.exactTableExists!=='boolean')throw Error();
+            if(!m.exactTableExists&&!m.absenceProvable)throw Error();
+            let activePendingOrConfirmed=false;
+            if(m.exactTableExists){
+              const row=(await pool.request().query(
+                "SELECT CAST(CASE WHEN EXISTS(SELECT 1 FROM dbo.TblCutClubMessageConfirmation "+
+                "WHERE Status IN ('PENDING','CONFIRMED') AND ExpiresAtUtc>SYSUTCDATETIME()) "+
+                "THEN 1 ELSE 0 END AS bit) AS activePendingOrConfirmed"
+              )).recordset[0];
+              if(typeof row?.activePendingOrConfirmed!=='boolean')throw Error();
+              activePendingOrConfirmed=row.activePendingOrConfirmed;
+            }
+            console.log(JSON.stringify({v1FlagEnabled,requiredScopeConfigComplete,
+              exactTableExists:m.exactTableExists,activePendingOrConfirmed}));
+          } catch { process.exitCode=1; } finally { if(pool) await pool.close().catch(()=>{process.exitCode=1;}); }
+          NODE
+          )
+          [[ "$(git rev-parse HEAD 2>/dev/null)" == "$expected" ]]
+          systemctl is-active --quiet drvowa.service
+          [[ "$(systemctl show drvowa.service --property=MainPID --value)" == "$pid" ]]
+          [[ "$(stat --format='%d:%i:%s:%y:%z' .env.production.local)" == "$config_stamp" ]]
+          printf '%s\n' "$receipt" | python3 -I -B -c 'import json,sys; v=json.load(sys.stdin); assert set(v)=={"v1FlagEnabled","requiredScopeConfigComplete","exactTableExists","activePendingOrConfirmed"} and all(type(x) is bool for x in v.values()); print(json.dumps(v,sort_keys=True))'
+          REMOTE
+          )
+          bash -n <<< "$remote"
+          # Capture and validate even SSH stdout before publishing Boolean JSON.
+          if ! receipt=$(timeout 75 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote" 2>/dev/null); then
+            echo 'BLOCKED: fixed provider evidence unavailable or changed'
+            exit 1
+          fi
+          printf '%s\n' "$receipt" | python3 -I -B -c 'import json,sys; v=json.load(sys.stdin); assert set(v)=={"v1FlagEnabled","requiredScopeConfigComplete","exactTableExists","activePendingOrConfirmed"} and all(type(x) is bool for x in v.values()); print(json.dumps(v,sort_keys=True))'

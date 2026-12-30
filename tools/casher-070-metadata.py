@@ -5,7 +5,7 @@ from pathlib import Path
 OWNER='tarek-saad-dev'
 REPO=OWNER+'/drvo-infrastructure'
 CANDIDATE='af3bf3ebae67271303cf4a5c0c57603074d9e705'
-RELEASE='b6a57613887cf1f68711a426343c36dcf75b7a1b'
+RELEASE='cf91b07f3d8c07b9a28bbff37216fc599669c13e'
 CHECKSUM='875ba25942c5f954566db3dd0146205a2502f1297a2706bd2b53356173c8ef64'
 CATALOG='126f0d15fe04274448d69e730a1f4959fec078e9a6aa2cc9d818f29c945d4c59'
 DDL_PATH='db/drvo-migrations/070-unified-employee-expense-evidence/schema.sql'

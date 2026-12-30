@@ -27,7 +27,7 @@ if (( $(avail) <= 10485760 )); then
       old=$(basename "$d")
       [[ "$old" =~ ^[0-9a-f]{40}$ && "$old" != "$live" ]] || continue
       # Without --force docker keeps any image a container still uses.
-      docker image rm "new-instinct-agent:$old" "new-instinct-desktop:$old" "new-instinct-phone:$old" >/dev/null 2>&1 || true
+      docker image rm "new-instinct-agent:$old" "new-instinct-desktop:$old" "new-instinct-phone:$old" "new-instinct-worker-cli:$old" >/dev/null 2>&1 || true
       rm -rf -- "${root:?}/releases/$old"
       echo NEW_INSTINCT_SUPERSEDED_RELEASE_REMOVED
     done
@@ -69,6 +69,7 @@ owned() { docker image ls --no-trunc -q --filter "reference=new-instinct-*"; doc
 before=$(owned | sort -u)
 docker load -q -i "$stage/images.tar" >/dev/null
 for i in agent desktop phone; do docker image inspect "new-instinct-$i:$sha" >/dev/null; done
+if [[ -f "$stage/deploy/Dockerfile.worker-cli" ]]; then docker image inspect "new-instinct-worker-cli:$sha" >/dev/null; fi
 rm -f "$stage/images.tar"
 rm -rf -- "${root:?}/releases/$sha"
 mv "$stage/deploy" "$root/releases/$sha"
@@ -77,7 +78,7 @@ echo NEW_INSTINCT_IMAGES_LOADED
 
 install -d -m 0700 "$etc"
 bash "$root/releases/$sha/make-env.sh" "$etc"
-install -d -m 0750 -o new-instinct -g new-instinct "$state" "$state/data" "$state/workspace" "$state/desk" "$state/phone"
+install -d -m 0750 -o new-instinct -g new-instinct "$state" "$state/data" "$state/workspace" "$state/desk" "$state/phone" "$state/cli-auth"
 
 switched=true
 up "$sha"
@@ -91,14 +92,14 @@ for d in "$root"/releases/*/; do
   old=$(basename "$d")
   [[ "$old" =~ ^[0-9a-f]{40}$ && "$old" != "$sha" ]] || continue
   rm -rf -- "${root:?}/releases/$old"
-  docker image rm "new-instinct-agent:$old" "new-instinct-desktop:$old" "new-instinct-phone:$old" >/dev/null 2>&1 || true
+  docker image rm "new-instinct-agent:$old" "new-instinct-desktop:$old" "new-instinct-phone:$old" "new-instinct-worker-cli:$old" >/dev/null 2>&1 || true
 done
 # Untagged leftovers. Matched by this project's own entrypoints, so no other project's image is touched;
 # docker refuses to remove one that is still in use.
 for id in $before $(docker image ls --no-trunc -q --filter dangling=true); do
   [[ "$(docker image inspect -f '{{len .RepoTags}}' "$id" 2>/dev/null || echo 1)" == 0 ]] || continue
   case "$(docker image inspect -f '{{json .Config.Entrypoint}}' "$id")" in
-    '["tini","-g","--","/opt/desktop/start.sh"]'|'["tini","-g","--","/opt/phone/start.sh"]'|'["/app/deploy/entrypoint.sh"]') docker image rm "$id" >/dev/null 2>&1 && echo NEW_INSTINCT_OLD_IMAGE_REMOVED || true ;;
+    '["tini","-g","--","/opt/desktop/start.sh"]'|'["tini","-g","--","/opt/phone/start.sh"]'|'["/app/deploy/entrypoint.sh"]'|'["node","/app/worker-cli-daemon.mjs"]') docker image rm "$id" >/dev/null 2>&1 && echo NEW_INSTINCT_OLD_IMAGE_REMOVED || true ;;
   esac
 done
 switched=false

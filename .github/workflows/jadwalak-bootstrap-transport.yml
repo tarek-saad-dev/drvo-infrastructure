@@ -1,0 +1,75 @@
+name: Jadwalak temporary credential transport
+on:
+  pull_request:
+    paths: ['.github/workflows/jadwalak-bootstrap-transport.yml']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/jadwalak-bootstrap-transport.yml']
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sed -n "/^          remote=\$(cat <<'REMOTE'/,/^          REMOTE$/p" .github/workflows/jadwalak-bootstrap-transport.yml | sed '1d;$d;s/^          //' | bash -n
+  prepare:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tarek-saad-dev/drvo-infrastructure' && github.actor == 'tarek-saad-dev'
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Finish HTTPS for preserved Jadwalak release
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$(getent ahostsv4 jadwalak.drvotech.com | awk '{print $1}' | sort -u)" == 187.77.83.120 ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          remote=$(cat <<'REMOTE'
+          set -Eeuo pipefail
+          set +x
+          umask 077
+          test "$(id -u)" = 0
+          test -f /etc/jadwalak/api.env
+          systemctl is-active --quiet jadwalak-api
+          exec 9>/run/lock/jadwalak-deploy.lock
+          flock -n 9
+          test ! -e /etc/jadwalak/bootstrap-transport.key
+          test ! -e /etc/jadwalak/bootstrap-transport.crt
+          openssl req -x509 -newkey rsa:3072 -nodes -keyout /etc/jadwalak/bootstrap-transport.key -out /etc/jadwalak/bootstrap-transport.crt -days 2 -subj /CN=jadwalak-release-transport >/dev/null 2>&1
+          chmod 600 /etc/jadwalak/bootstrap-transport.key
+          # The certificate is public; the private key never leaves the server.
+          echo JADWALAK_TRANSPORT_PUBLIC_CERT_BEGIN
+          cat /etc/jadwalak/bootstrap-transport.crt
+          echo JADWALAK_TRANSPORT_PUBLIC_CERT_END
+          REMOTE
+          )
+          timeout 60 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"

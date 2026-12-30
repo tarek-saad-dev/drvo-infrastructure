@@ -75,12 +75,13 @@ ln -s /etc/nginx/sites-available/jadwalak /etc/nginx/sites-enabled/jadwalak
 nginx -t >/dev/null 2>&1
 systemctl reload nginx
 echo HTTP_CONFIG_OK
+sleep 2
 install -d -m 0755 /var/www/jadwalak/web/.well-known/acme-challenge
 printf '%s' jadwalak-acme-ok > /var/www/jadwalak/web/.well-known/acme-challenge/jadwalak-preflight
 chmod 0644 /var/www/jadwalak/web/.well-known/acme-challenge/jadwalak-preflight
-test "$(curl -fsS --max-time 15 --resolve "$domain:80:127.0.0.1" "http://$domain/.well-known/acme-challenge/jadwalak-preflight")" = jadwalak-acme-ok
+test "$(curl -fsS --noproxy '*' --retry 15 --retry-all-errors --retry-delay 1 --max-time 8 --resolve "$domain:80:127.0.0.1" "http://$domain/.well-known/acme-challenge/jadwalak-preflight")" = jadwalak-acme-ok
 echo LOCAL_ACME_ROUTE_OK
-test "$(curl -fsS --max-time 15 "http://$domain/.well-known/acme-challenge/jadwalak-preflight")" = jadwalak-acme-ok
+test "$(curl -fsS --noproxy '*' --retry 15 --retry-all-errors --retry-delay 1 --max-time 8 "http://$domain/.well-known/acme-challenge/jadwalak-preflight")" = jadwalak-acme-ok
 echo PUBLIC_ACME_ROUTE_OK
 rm -f /var/www/jadwalak/web/.well-known/acme-challenge/jadwalak-preflight
 if ! test -s /etc/letsencrypt/live/jadwalak.drvotech.com/fullchain.pem; then
@@ -130,9 +131,10 @@ HTTPS
 nginx -t >/dev/null 2>&1
 systemctl reload nginx
 echo HTTPS_CONFIG_OK
-curl -fsS --max-time 15 "https://$domain/health" | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["status"]==v["database"]=="ok"'
+sleep 2
+curl -fsS --noproxy '*' --retry 15 --retry-all-errors --retry-delay 1 --max-time 8 "https://$domain/health" | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["status"]==v["database"]=="ok"'
 echo PUBLIC_API_HEALTH_OK
-curl -fsS --max-time 15 "https://$domain/" -o "$stage/index.html"
+curl -fsS --noproxy '*' --retry 15 --retry-all-errors --retry-delay 1 --max-time 8 "https://$domain/" -o "$stage/index.html"
 grep -qi flutter "$stage/index.html"
 echo PUBLIC_WEB_INDEX_OK
 curl -fsS --max-time 30 "https://$domain/main.dart.js" -o "$stage/live.js"

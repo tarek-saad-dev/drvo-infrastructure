@@ -1,0 +1,80 @@
+name: Jadwalak read-only readiness
+on:
+  pull_request:
+    paths: ['.github/workflows/jadwalak-readiness.yml']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/jadwalak-readiness.yml']
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sed -n '/^          set -Eeuo pipefail/,$p' .github/workflows/jadwalak-readiness.yml | sed 's/^          //' > "$RUNNER_TEMP/check"
+          bash -n "$RUNNER_TEMP/check"
+          sed -n "/^remote=/,/^REMOTE$/p" "$RUNNER_TEMP/check" | sed '1d;$d' | bash -n
+  verify:
+    concurrency: drvo-production-admin
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tarek-saad-dev/drvo-infrastructure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Collect bounded read-only production inventory
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          ips=$(getent ahostsv4 jadwalak.drvotech.com | awk '{print $1}' | sort -u) || ips=missing
+          if [[ "$ips" == "187.77.83.120" ]]; then echo DNS_MATCH; else echo DNS_UNCONFIRMED; fi
+          remote=$(cat <<'REMOTE'
+          set -euo pipefail
+          . /etc/os-release
+          echo "OS=$ID $VERSION_ID"
+          df -h /
+          free -m
+          uptime
+          for cmd in postgres psql pg_lsclusters dotnet nginx certbot docker; do
+            if command -v "$cmd" >/dev/null; then echo "$cmd installed"; else echo "$cmd unavailable"; fi
+          done
+          if command -v dotnet >/dev/null; then dotnet --list-runtimes | cut -d' ' -f1,2; fi
+          if command -v pg_lsclusters >/dev/null; then pg_lsclusters -h | awk '{print "Postgres",$1,$3,$4}'; fi
+          for svc in nginx postgresql jadwalak-api; do echo "$svc $(systemctl is-active "$svc" || true)"; done
+          for port in 80 443 5055 5432; do
+            sockets=$(ss -Hlt "sport = :$port")
+            if [[ -n "$sockets" ]]; then echo "$port occupied"; else echo "$port free"; fi
+          done
+          for path in /opt/jadwalak /etc/jadwalak /var/www/jadwalak /etc/nginx/sites-enabled/jadwalak /etc/letsencrypt/live/jadwalak.drvotech.com; do
+            if [[ -e "$path" || -L "$path" ]]; then echo "existing $path"; fi
+          done
+          if id jadwalak >/dev/null 2>&1; then echo 'service user exists'; fi
+          if command -v nginx >/dev/null; then
+            nginx -t
+            nginx -T 2>/dev/null | awk '/server_name.*jadwalak[.]drvotech[.]com/{n++} END{print "existing hosts",n+0}'
+          fi
+          echo READ_ONLY_COMPLETE
+          REMOTE
+          )
+          ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin $remote"

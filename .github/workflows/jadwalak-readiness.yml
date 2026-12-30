@@ -18,12 +18,13 @@ jobs:
         with:
           persist-credentials: false
       - run: |
+          echo 'Private repository = ${{ github.event.repository.private }}'
           sed -n '/^          set -Eeuo pipefail/,$p' .github/workflows/jadwalak-readiness.yml | sed 's/^          //' > "$RUNNER_TEMP/check"
           bash -n "$RUNNER_TEMP/check"
           sed -n "/^remote=/,/^REMOTE$/p" "$RUNNER_TEMP/check" | sed '1d;$d' | bash -n
   verify:
     concurrency: drvo-production-admin
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tarek-saad-dev/drvo-infrastructure'
+    if: github.event.repository.private == true && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tarek-saad-dev/drvo-infrastructure'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:

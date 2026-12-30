@@ -1,0 +1,109 @@
+name: Jadwalak first release
+on:
+  pull_request:
+    paths: ['ops/jadwalak-first-install.sh','.github/workflows/jadwalak-first-release.yml']
+  push:
+    branches: [main]
+    paths: ['ops/jadwalak-first-install.sh','.github/workflows/jadwalak-first-release.yml']
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash -n ops/jadwalak-first-install.sh
+      - uses: actions/checkout@v4
+        with:
+          repository: tarek-saad-dev/jadwalak
+          ref: 6e5f783b25b2c7c0b1998b08d4d0f83e0e6d1ff6
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = 6e5f783b25b2c7c0b1998b08d4d0f83e0e6d1ff6
+          mkdir -p "$RUNNER_TEMP/bundle/deploy"
+          dotnet publish source/backend/src/Jadwalak.Api/Jadwalak.Api.csproj -r linux-x64 --self-contained true -c Release -o "$RUNNER_TEMP/bundle/api"
+          cp source/deploy/jadwalak-api.service "$RUNNER_TEMP/bundle/deploy/"
+          git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - working-directory: source
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter analyze
+          flutter test
+          flutter build web --release --dart-define=API_BASE_URL=https://jadwalak.drvotech.com/v1 --dart-define=JADWALAK_B1_API_URL=https://jadwalak.drvotech.com/v1
+          grep -qF https://jadwalak.drvotech.com/v1 build/web/main.dart.js
+          if grep -Eq '127[.]0[.]0[.]1:5055|localhost:8088' build/web/main.dart.js; then exit 1; fi
+          mv build/web "$RUNNER_TEMP/bundle/web"
+          cd "$RUNNER_TEMP/bundle"
+          echo 6e5f783b25b2c7c0b1998b08d4d0f83e0e6d1ff6 > SOURCE_SHA
+          tar -czf "$RUNNER_TEMP/jadwalak-release.tar.gz" api web deploy SOURCE_SHA
+          sha256sum "$RUNNER_TEMP/jadwalak-release.tar.gz" | cut -d' ' -f1 > "$RUNNER_TEMP/jadwalak-release.sha256"
+          du -h "$RUNNER_TEMP/jadwalak-release.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: jadwalak-release
+          path: |
+            ${{ runner.temp }}/jadwalak-release.tar.gz
+            ${{ runner.temp }}/jadwalak-release.sha256
+          retention-days: 1
+          compression-level: 0
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tarek-saad-dev/drvo-infrastructure' && github.actor == 'tarek-saad-dev'
+    concurrency:
+      group: drvo-production-admin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: jadwalak-release
+          path: ${{ runner.temp }}/release
+      - name: Apply reviewed first release using existing central gateway
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$(getent ahostsv4 jadwalak.drvotech.com | awk '{print $1}' | sort -u)" == 187.77.83.120 ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 600 "$tmp/key" "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          archive="$RUNNER_TEMP/release/jadwalak-release.tar.gz"
+          digest=$(cat "$RUNNER_TEMP/release/jadwalak-release.sha256")
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          echo "$digest  $archive" | sha256sum --check --status
+          remote=$(cat ops/jadwalak-first-install.sh)
+          timeout 520 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o ConnectTimeout=10 -i "$tmp/key" \
+            "drvo-automation@$VPS_HOST" "admin BUNDLE_SHA=$digest
+          $remote" < "$archive"
+          curl -fsS --max-time 15 https://jadwalak.drvotech.com/health | jq -e '.status=="ok" and .database=="ok"'
+          echo EXTERNAL_HTTPS_HEALTH_OK

@@ -70,17 +70,20 @@ jobs:
           signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           test -x "$signer"
           "$signer" verify --verbose --print-certs "$apk" | tee "$stage/verify"
-          apkfp=$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print tolower($2);exit}' "$stage/verify" | tr -d ':')
+          apkfp=$(awk '/certificate SHA-256 digest:/{print tolower($NF);exit}' "$stage/verify" | tr -d ':')
           [[ "$apkfp" =~ ^[a-f0-9]{64}$ ]]
           keyfp=$(openssl pkcs12 -in "$stage/release.p12" -clcerts -nokeys -passin file:"$stage/release-password" 2>/dev/null | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:upper:]' '[:lower:]')
           test "$apkfp" = "$keyfp"
+          echo APK_SIGNATURE_MATCHES_KEY
           echo "$apkfp" > "$RUNNER_TEMP/release/APK_CERT_SHA256"
           aapt="$(dirname "$signer")/aapt"
           "$aapt" dump badging "$apk" > "$stage/badging"
           grep -F "package: name='com.drvotech.jadwalak'" "$stage/badging"
+          echo APK_PACKAGE_OK
           unzip -p "$apk" lib/arm64-v8a/libapp.so > "$stage/libapp.so"
           strings "$stage/libapp.so" > "$stage/strings"
           grep -qF 'https://jadwalak.drvotech.com/v1' "$stage/strings"
+          echo APK_PRODUCTION_ORIGIN_OK
           if grep -Eq '127[.]0[.]0[.]1:5055|localhost:8088' "$stage/strings"; then exit 1; fi
           tar -C "$stage" -cf "$stage/signing.tar" release.p12 release-password
           openssl cms -encrypt -binary -aes-256-cbc -in "$stage/signing.tar" -outform DER -out "$RUNNER_TEMP/release/signing.cms" ../ops/jadwalak-transport-public.pem

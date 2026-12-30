@@ -9,7 +9,7 @@ test "$(id -u)" = 0
 domain=jadwalak.drvotech.com
 exec 9>/run/lock/jadwalak-deploy.lock
 flock -n 9
-systemctl is-active --quiet nginx postgresql
+for svc in nginx postgresql; do systemctl is-active --quiet "$svc"; done
 nginx -t >/dev/null 2>&1
 [[ -z "$(ss -Hlt 'sport = :5055')" ]]
 [[ "$(df -Pm / | awk 'NR==2{print $4}')" -ge 2048 ]]
@@ -18,7 +18,7 @@ for path in /opt/jadwalak /etc/jadwalak /var/www/jadwalak /var/lib/jadwalak /etc
 done
 ! getent passwd jadwalak >/dev/null
 ! getent group jadwalak >/dev/null
-! nginx -T 2>/dev/null | grep -qE 'server_name[^;]*jadwalak[.]drvotech[.]com'
+nginx -T 2>/dev/null | awk '/server_name[^;]*jadwalak[.]drvotech[.]com/{found=1} END{exit found?1:0}'
 pg() { runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 "$@"; }
 [[ "$(pg -At -d postgres -c "SELECT count(*) FROM pg_database WHERE datname IN ('jadwalak_prod','jadwalak_restore_check')")" == 0 ]]
 [[ "$(pg -At -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname='jadwalak_prod_app'")" == 0 ]]
@@ -163,7 +163,7 @@ grep -qF "https://$domain/v1" "$stage/live.js"
 ! grep -Eq '127[.]0[.]0[.]1:5055|localhost:8088' "$stage/live.js"
 systemctl list-units --type=service --state=running --no-legend --plain | awk '{print $1}' | sort > "$stage/after"
 test -z "$(comm -23 "$stage/before" "$stage/after")"
-systemctl is-active --quiet jadwalak-api nginx postgresql
+for svc in jadwalak-api nginx postgresql; do systemctl is-active --quiet "$svc"; done
 echo "RELEASE=$expected"
 echo HTTPS_WEB_API_OK
 echo ORIGINAL_SERVICES_STILL_RUNNING
@@ -171,4 +171,5 @@ du -sh /opt/jadwalak /var/www/jadwalak
 systemctl show jadwalak-api -p MemoryCurrent
 df -h / | tail -1
 free -m | awk '/Mem:/{print "RAM_AVAILABLE_MB=" $7}'
-echo FIRST_INSTALL_OK
+rm -f /etc/jadwalak/pre-migration.dump /etc/jadwalak/provision.log
+ echo FIRST_INSTALL_OK

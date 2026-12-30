@@ -3,6 +3,18 @@
   "note": "Private infrastructure mapping. Discovery is not deployment authorization. Never store credential values. Null means not yet verified.",
   "repositories": [
     {
+      "repository": "tarek-saad-dev/jadwalak",
+      "visibility": "public",
+      "default_branch": "main",
+      "production_mapping": "unverified",
+      "production": null,
+      "hosting_discovery": {
+        "status": "first_release_pending",
+        "language": "C# / Dart",
+        "notes": "Owner-approved isolated first release. Verify health, service, database and exact release evidence before marking active."
+      }
+    },
+    {
       "repository": "tarek-saad-dev/logofy-api",
       "visibility": "public",
       "default_branch": "main",

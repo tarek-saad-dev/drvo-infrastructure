@@ -1,10 +1,23 @@
 name: Jadwalak temporary credential transport
 on:
+  pull_request:
+    paths: ['.github/workflows/jadwalak-bootstrap-transport.yml']
   push:
     branches: [main]
     paths: ['.github/workflows/jadwalak-bootstrap-transport.yml']
 permissions: {}
 jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sed -n "/^          remote=\$(cat <<'REMOTE'/,/^          REMOTE$/p" .github/workflows/jadwalak-bootstrap-transport.yml | sed '1d;$d;s/^          //' | bash -n
   prepare:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tarek-saad-dev/drvo-infrastructure' && github.actor == 'tarek-saad-dev'
     concurrency:

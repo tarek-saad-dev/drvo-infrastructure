@@ -238,7 +238,7 @@ def remote_locked(op,assert_locked):
 def require_exclusive_deployment_window(pin,op):
  # Immutable independently reviewed lock rollout attestation. Actual current
  # release/run and live protected inode are separately verified, no fallback.
- if op!='activate' or pin!= {'reviewedContractSource':'1c75d15867442c83ae0b5a8f6c9cdbbc3dbfce2e','reviewedContractBlob':'81b96dbda82d82c47136474b4955221d04e63aad','releaseSha':'d5a261864214cdc4c8a61bbd56b80a8eb2678999','deployRunId':52686518581,'cancellationReleaseSha':'e590b8933de2b78758e5f0f08daafbb6d57a61a0'}:raise ValueError()
+ if op!='activate' or pin!= {'reviewedContractSource':'1c75d15867442c83ae0b5a8f6c9cdbbc3dbfce2e','reviewedContractBlob':'81b96dbda82d82c47136474b4955221d04e63aad','releaseSha':'b80d73473a7989389ae0b272aaba4ecaa6d96bc8','deployRunId':52690736943,'cancellationReleaseSha':'e590b8933de2b78758e5f0f08daafbb6d57a61a0'}:raise ValueError()
 class StageUnknown(ValueError):pass
 ATOMIC_MARKER='CASHER_MEMBER_CANCELLATION_CONFIG_ATOMIC_WRITE_ENTERING_NO_RETRY'
 UNKNOWN_MARKER='CASHER_MEMBER_CANCELLATION_CONFIG_STAGE_UNKNOWN_NO_RETRY'

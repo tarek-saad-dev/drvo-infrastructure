@@ -6,12 +6,35 @@
       "repository": "tarek-saad-dev/jadwalak",
       "visibility": "public",
       "default_branch": "main",
-      "production_mapping": "unverified",
-      "production": null,
+      "production_mapping": "partial",
+      "production": {
+        "environment": "production",
+        "services": [
+          "jadwalak-api.service"
+        ],
+        "runtime_user": "jadwalak",
+        "configured_domains": [
+          "jadwalak.drvotech.com"
+        ],
+        "configured_upstream_ports": [
+          5055
+        ],
+        "verified_listener": true,
+        "source_origin_verified": true,
+        "source_origin_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/52829244299",
+        "database": {
+          "engine": "PostgreSQL 16",
+          "name": "jadwalak_prod",
+          "connection_verified": true,
+          "engine_evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/52827638743"
+        },
+        "evidence": "https://github.com/tarek-saad-dev/drvo-infrastructure/actions/runs/52829244299",
+        "mapping_note": "First release SHA 6e5f783b25b2c7c0b1998b08d4d0f83e0e6d1ff6 verified via HTTPS, web bundle and database. First-install and recovery adapters are not an update path. Admin bootstrap pending."
+      },
       "hosting_discovery": {
-        "status": "first_release_pending",
+        "status": "live_verified",
         "language": "C# / Dart",
-        "notes": "Owner-approved isolated first release. Verify health, service, database and exact release evidence before marking active."
+        "notes": "First release only. Existing service states checked. No development SDK installed on VPS."
       }
     },
     {

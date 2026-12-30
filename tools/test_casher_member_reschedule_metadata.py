@@ -1,5 +1,5 @@
 import contextlib,importlib.util,json,pathlib,unittest
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 ROOT=pathlib.Path(__file__).resolve().parent.parent
 def module(name,path):
  spec=importlib.util.spec_from_file_location(name,ROOT/'tools'/path);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
@@ -29,7 +29,29 @@ class ReadOnlyMetadata(unittest.TestCase):
  def test_fixed_failure_only(self):
   for code in m.STAGES:self.assertEqual(m.remote_failure(m.failure(code)+'\n'),code)
   self.assertEqual(m.remote_failure('private config fixture'),'TRANSPORT')
+  self.assertEqual(m.remote_failure('x'*10000),'TRANSPORT');self.assertEqual(m.remote_failure(None),'TRANSPORT')
   self.assertEqual(m.remote_failure(m.failure('LOCK')+'\nprivate config fixture'),'TRANSPORT')
+ def test_exact_new_release_metadata_blob_urls_and_refusal_before_existing_stage_gate(self):
+  root='https://api.github.com/repos/tarek-saad-dev/casher/contents/'
+  urls=[root+path+'?ref='+P['releaseSha'] for path in m.PATHS]
+  def response(sha):
+   view=Mock();view.status=200;view.read.return_value=json.dumps({'sha':sha}).encode()
+   ctx=contextlib.nullcontext(view);return ctx
+  fake=Mock()
+  with patch.object(m.urllib.request,'urlopen',side_effect=[response(P['metadataBlobs'][path]) for path in m.PATHS]) as opened:
+   m.verify_release(fake,P)
+  self.assertEqual([call.args[0].full_url for call in opened.call_args_list],urls)
+  self.assertTrue(all(call.kwargs=={'timeout':10} for call in opened.call_args_list))
+  fake.verify_release.assert_called_once_with(m.stage_pin(P),'activate')
+  for bad in (response('a'*40),response(None),ValueError('missing fixture path')):
+   fake=Mock()
+   with patch.object(m.urllib.request,'urlopen',side_effect=[bad]) as opened:
+    with self.assertRaises(ValueError):m.verify_release(fake,P)
+   fake.verify_release.assert_not_called();self.assertEqual(opened.call_count,1)
+  fake=Mock()
+  with patch.object(m.urllib.request,'urlopen') as opened:
+   with self.assertRaises(ValueError):m.verify_release(fake,dict(P,metadataBlobs={}))
+  opened.assert_not_called();fake.verify_release.assert_not_called()
  def test_locked_probe_and_no_write(self):
   stage=Mock();stage.runtime.return_value=(1001,77);stage.snapshots.return_value={'fixture':b'unchanged'};stage.as_app.side_effect=[json.dumps(data()),json.dumps(data(True))]
   lock=Mock()

@@ -30,7 +30,18 @@ jobs:
           subprocess.run(['node','--input-type=module','--check'], input=node, text=True, check=True)
           for forbidden in ('systemctl stop','systemctl start','systemctl restart','git fetch','INSERT ','UPDATE ','DELETE ','DROP ','ALTER ','TRUNCATE ','BACKUP ','SELECT *','/proc/','journalctl'):
               assert forbidden not in remote, forbidden
-          print('Fixed Boolean projection syntax and scope PASS')
+          # Synthetic exact-response allowlist: no extra keys, no integers or text.
+          import json
+          checker = [line.split("-c '",1)[1].rsplit("'",1)[0] for line in remote.splitlines() if "python3 -I -B -c" in line]
+          assert len(checker)==1
+          valid={"v1FlagEnabled":False,"requiredScopeConfigComplete":False,"exactTableExists":False,"activePendingOrConfirmed":False}
+          for value, passed in [(valid,True),({**valid,"unexpected":"private"},False),({**valid,"activePendingOrConfirmed":0},False),({},False)]:
+              result=subprocess.run(['python3','-I','-B','-c',checker[0]],input=json.dumps(value),text=True,capture_output=True)
+              assert (result.returncode==0)==passed
+          # Literal trigger pins, no arbitrary caller inputs or reruns.
+          for required in ("github.triggering_actor == 'tarek-saad-dev'", "github.run_attempt == '1'", "github.event.issue.number == 196", "github.event.issue.user.login == 'tarek-saad-dev'", "github.sha)", "drvo-production-admin"):
+              assert required in '\n'.join(lines), required
+          print('Fixed Boolean projection syntax, scope and synthetic response PASS')
           CHECK
   probe:
     if: >-
@@ -42,8 +53,11 @@ jobs:
       github.event.issue.state == 'open' &&
       github.event.comment.author_association == 'OWNER' &&
       github.actor == 'tarek-saad-dev' &&
+      github.triggering_actor == 'tarek-saad-dev' &&
+      github.run_attempt == '1' &&
+      github.event.issue.user.login == 'tarek-saad-dev' &&
       github.event.comment.user.login == 'tarek-saad-dev' &&
-      github.event.comment.body == 'drvo cut v1 boolean proof'
+      github.event.comment.body == format('drvo cut v1 boolean proof {0} bf6dcd5a6e9d457b020bffe58b4fdcfbf1a75fe9', github.sha)
     concurrency:
       group: drvo-production-admin
       cancel-in-progress: false
@@ -79,7 +93,13 @@ jobs:
           systemctl is-active --quiet drvowa.service
           pid=$(systemctl show drvowa.service --property=MainPID --value)
           [[ "$pid" =~ ^[1-9][0-9]*$ ]]
-          config_stamp=$(stat --format='%d:%i:%s:%y:%z' .env.production.local)
+          [[ -f .env.production.local && ! -L .env.production.local ]]
+          service_user=$(systemctl show drvowa.service --property=User --value)
+          service_user=${service_user:-root}
+          file_owner=$(stat --format='%U' .env.production.local)
+          [[ "$file_owner" == "$service_user" || "$file_owner" == root ]]
+          [[ "$(stat --format='%a' .env.production.local)" == 600 ]]
+          config_stamp=$(stat --format='%d:%i:%s:%y:%z:%a:%u' .env.production.local)
           # Official deploy-file configuration, not proof of effective
           # running-process configuration. Never authorize retirement
           # based on a false file flag by itself.
@@ -95,7 +115,7 @@ jobs:
             e.CUT_CLUB_MESSAGE_CONFIRMATION_CHANNEL_ID
           ].every(v=>UUID.test(v?.trim()??'')) &&
             /^[1-9]\d{7,14}$/.test(e.CUT_CLUB_MESSAGE_CONFIRMATION_DESTINATION_PHONE?.trim()??'');
-          const parseBool=(v,fallback)=>v==null?fallback:v.trim().toLowerCase()==='true';
+          const parseBool=(v,fallback)=>v==null?fallback:['true','1','yes'].includes(v.toLowerCase());
           let pool;
           try {
             if(!['DB_SERVER','DB_PORT','DB_NAME','DB_USER','DB_PASSWORD'].every(k=>e[k]))throw Error();
@@ -129,7 +149,7 @@ jobs:
           [[ "$(git rev-parse HEAD 2>/dev/null)" == "$expected" ]]
           systemctl is-active --quiet drvowa.service
           [[ "$(systemctl show drvowa.service --property=MainPID --value)" == "$pid" ]]
-          [[ "$(stat --format='%d:%i:%s:%y:%z' .env.production.local)" == "$config_stamp" ]]
+          [[ "$(stat --format='%d:%i:%s:%y:%z:%a:%u' .env.production.local)" == "$config_stamp" ]]
           printf '%s\n' "$receipt" | python3 -I -B -c 'import json,sys; v=json.load(sys.stdin); assert set(v)=={"v1FlagEnabled","requiredScopeConfigComplete","exactTableExists","activePendingOrConfirmed"} and all(type(x) is bool for x in v.values()); print(json.dumps(v,sort_keys=True))'
           REMOTE
           )

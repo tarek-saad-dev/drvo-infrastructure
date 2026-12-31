@@ -1,0 +1,58 @@
+name: odoo-20 init database
+on:
+  workflow_dispatch:
+    inputs:
+      db_name:
+        description: 'Database name (lowercase alphanumeric + underscore)'
+        required: true
+        default: 'drvo_erp'
+        type: string
+      login_email:
+        description: 'Admin login email'
+        required: true
+        type: string
+      pubkey_b64:
+        description: 'One-time RSA-2048 public key (base64 PEM) for encrypting returned credentials'
+        required: true
+        type: string
+permissions: {}
+jobs:
+  init:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' && github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: read }
+    concurrency: { group: drvo-production-admin, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
+      - name: Initialize Odoo 20.0 database securely
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          DB_NAME: ${{ inputs.db_name }}
+          LOGIN_EMAIL: ${{ inputs.login_email }}
+          PUBKEY_B64: ${{ inputs.pubkey_b64 }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$DB_NAME" =~ ^[a-z][a-z0-9_]{2,40}$ ]]
+          [[ "$LOGIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]
+          [[ "$PUBKEY_B64" =~ ^[A-Za-z0-9+/=]+$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          bash -n ops/odoo-20-init-db.sh
+          remote=$(cat ops/odoo-20-init-db.sh)
+          printf '%s %s %s\n' "$DB_NAME" "$LOGIN_EMAIL" "$PUBKEY_B64" | timeout 360 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=25 -o ServerAliveInterval=20 \
+            -i "$tmp/key" "drvo-automation@$VPS_HOST" "admin $remote"

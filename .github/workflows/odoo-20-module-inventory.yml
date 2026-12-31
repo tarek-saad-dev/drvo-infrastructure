@@ -56,5 +56,5 @@ jobs:
           bash -n ops/odoo-20-module-inventory.sh
           remote=$(cat ops/odoo-20-module-inventory.sh)
           printf '%s\n' "$PUBKEY" | timeout 120 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=25 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=25 -o ConnectionAttempts=3 \
             -i "$tmp/key" "drvo-automation@$VPS_HOST" "admin $remote"

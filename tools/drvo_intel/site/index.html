@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Odoo 20 module universe</title>
+<meta name="claude:search" content="An interactive system explorer for the Odoo 20.0 source code: every module grouped into business domains, with the dependencies, model extensions, relational fields, code calls, UI and security links between them. Click a domain, module or data model to drill in, inspect evidence linked to source lines, and animate the impact of a change. Dark network-graph map similar to a software architecture or code-intelligence explorer.">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1a0f1f;--bg2:#24152b;--bg3:#2f1d38;--line:#3d2a47;--ink:#fff;--mut:#bba9c9;--rose:#ff8fa3;--dusk:#8f7aa8;--hd:'Inter Tight',Inter,system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+a{color:var(--rose)}button,input{font:inherit;color:inherit}
+button{cursor:pointer}:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+code{font-size:12.5px;overflow-wrap:anywhere;color:#f3dce6}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{position:fixed;inset:0 440px auto 0;z-index:5;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:10px 16px;background:linear-gradient(var(--bg) 70%,transparent)}
+h1{font:300 26px/1.05 var(--hd);margin:0;letter-spacing:-.01em}
+h1 b{font-weight:700;color:var(--rose)}
+.crumbs{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--mut);flex-wrap:wrap}
+.crumbs button{background:none;border:0;padding:4px 2px;color:var(--mut)}.crumbs button:hover{color:var(--ink)}
+.crumbs span:last-child{color:var(--ink)}
+.seg{display:flex;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:3px;flex-wrap:wrap}
+.seg button{border:0;background:none;border-radius:7px;padding:6px 10px;font-size:13px;color:var(--mut);min-height:34px}
+.seg button[aria-pressed=true]{background:var(--rose);color:#2a0f1b;font-weight:600}
+.search{position:relative;flex:1 1 220px;max-width:340px}
+.search input{width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:16px}
+.results{position:absolute;top:44px;left:0;right:0;background:var(--bg2);border:1px solid var(--line);border-radius:10px;max-height:50vh;overflow:auto;display:none;z-index:9}
+.results button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 12px;font-size:14px}
+.results button:hover,.results button.on{background:var(--bg3)}
+.results small{color:var(--mut);margin-left:6px}
+</style>
+<header>
+  <h1>Odoo 20 <b>module universe</b></h1>
+  <div class="seg" id="vsw" role="group" aria-label="View"><button data-go="universe" aria-pressed="true" id="vMods">Modules</button><button data-go="flows" aria-pressed="false" id="vFlows">Workflows</button></div>
+  <nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav>
+  <div class="seg" id="persp" role="group" aria-label="Perspective"></div>
+  <div class="search"><input id="q" type="search" placeholder="Search a module or model…" autocomplete="off" aria-label="Search modules and models"><div class="results" id="results"></div></div>
+</header>
+
+<style>
+#cy{position:fixed;inset:0 440px 0 0;z-index:1}
+#loading{position:fixed;inset:0;display:grid;place-items:center;z-index:20;background:var(--bg)}
+#loading div{text-align:center}#loading p{color:var(--mut);margin:8px 0 0}
+#loading .big{font:300 44px/1.05 var(--hd)}
+.legend{position:fixed;left:16px;bottom:44px;z-index:4;display:flex;flex-wrap:wrap;gap:6px;max-width:min(620px,calc(100vw - 540px))}
+.legend button{display:flex;align-items:center;gap:6px;background:var(--bg2);border:1px solid var(--line);border-radius:20px;padding:4px 10px;font-size:12.5px;min-height:32px;color:var(--ink)}
+.legend button[aria-pressed=false]{opacity:.38}
+.legend i{width:16px;height:3px;border-radius:2px;display:inline-block}
+.foot{position:fixed;left:16px;bottom:12px;z-index:4;font-size:12.5px;color:var(--mut);display:flex;gap:12px;flex-wrap:wrap;max-width:calc(100vw - 460px)}
+.hint{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:4;background:var(--bg2);border:1px solid var(--line);border-radius:20px;padding:6px 14px;font-size:13px;color:var(--mut);pointer-events:none;transition:opacity .4s}
+.tools{position:fixed;right:452px;bottom:14px;z-index:4;display:flex;gap:6px}
+.tools button{background:var(--bg2);border:1px solid var(--line);border-radius:10px;min-width:44px;min-height:44px;font-size:18px}
+@media(max-width:900px){#cy{inset:0 0 52vh 0}header{right:0}.legend{display:none}.seg{flex-wrap:nowrap;overflow-x:auto;max-width:100%}.seg button{flex:none}.hint{display:none}.legend,.foot{max-width:calc(100vw - 32px)}.legend{bottom:calc(52vh + 46px)}.foot{display:none}.tools{right:12px;bottom:calc(52vh + 10px)}}
+</style>
+<div id="cy" role="application" aria-label="Interactive module graph"></div>
+<div id="loading"><div><div class="big">Mapping 674 modules</div><p id="prog">Loading the knowledge model…</p></div></div>
+<div class="hint" id="hint">Click a domain to open it</div>
+<div class="legend" id="legend" aria-label="Relation types"></div>
+<div class="foot" id="foot"></div>
+<style>
+#player{position:fixed;left:50%;bottom:16px;transform:translateX(calc(-50% - 220px));z-index:7;display:flex;align-items:center;gap:6px;background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:6px 10px;box-shadow:0 8px 30px #0008}
+#player[hidden],#lanes[hidden]{display:none}
+#lanes{position:fixed;left:0;top:0;bottom:0;width:0;z-index:3;pointer-events:none}
+#lanes button{position:absolute;left:12px;pointer-events:auto;background:color-mix(in srgb,var(--c) 22%,var(--bg));border:1px solid var(--c);color:var(--ink);border-radius:8px;padding:3px 10px;font:500 12.5px/1.4 Inter;white-space:nowrap}
+#player button{background:var(--bg3);border:0;border-radius:10px;min-width:44px;min-height:44px;font-size:17px;color:var(--ink)}
+#player #pPlay{background:var(--rose);color:#2a0f1b;min-width:56px}
+#player select{background:var(--bg3);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px;font-size:14px}
+.pbar{width:120px;height:6px;background:var(--bg3);border-radius:3px;overflow:hidden}.pbar i{display:block;height:100%;background:var(--rose);width:0}
+#pPos{font-size:13px;color:var(--mut);min-width:56px;text-align:center}
+.srow{display:flex;gap:8px;align-items:center;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:5px 6px;font-size:13px;color:var(--ink)}
+.srow small{margin-left:auto;color:var(--mut);font-size:11.5px;white-space:nowrap}.srow.on{background:var(--bg3);outline:1px solid var(--rose)}
+.srow .dot{width:8px;height:8px;border-radius:50%;flex:none}
+@media(max-width:900px){#player{transform:translateX(-50%);bottom:calc(52vh + 8px)}.pbar{display:none}}
+</style>
+<div id="lanes" hidden></div>
+<div id="player" hidden><button id="pReplay" aria-label="Replay" title="Replay">⟲</button><button id="pPrev" aria-label="Previous step" title="Previous step (←)">◀</button><button id="pPlay" aria-label="Play" title="Play / pause (space)">▶</button><button id="pNext" aria-label="Next step" title="Next step (→)">▶|</button><span id="pPos">–</span><div class="pbar"><i id="pBar"></i></div><select id="pSpeed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></div>
+<div class="tools"><button id="fit" title="Fit to screen" aria-label="Fit to screen">⤢</button><button id="back" title="Up one level" aria-label="Up one level">↑</button></div>
+
+<style>
+aside{position:fixed;top:0;right:0;bottom:0;width:440px;z-index:6;background:var(--bg2);border-left:1px solid var(--line);overflow:auto;padding:76px 20px 40px}
+aside h2{font:500 28px/1.08 var(--hd);margin:0 0 4px;letter-spacing:-.01em}
+aside h3{font:600 13px/1.3 Inter;color:var(--mut);margin:22px 0 8px}
+aside p{margin:6px 0}
+.sub{color:var(--mut);font-size:13px}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:20px;padding:2px 10px;font-size:12.5px;background:var(--bg3);margin:2px 4px 2px 0;border:0;color:var(--ink)}
+.chip i{width:8px;height:8px;border-radius:50%}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.kpis div{background:var(--bg3);border-radius:10px;padding:8px 10px}
+.kpis b{display:block;font:500 22px/1.1 var(--hd)}.kpis span{font-size:12px;color:var(--mut)}
+.bar{display:grid;grid-template-columns:8.5em minmax(0,1fr) 3.2em;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.bar div{height:8px;border-radius:4px;background:var(--bg3);overflow:hidden}.bar div i{display:block;height:100%}
+.bar span:last-child{text-align:right;color:var(--mut)}
+.bar button{background:none;border:0;padding:0;text-align:left;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-top:18px;border-bottom:1px solid var(--line)}
+.tabs button{background:none;border:0;padding:8px 10px;color:var(--mut);border-bottom:2px solid transparent;min-height:40px;font-size:13.5px}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--rose)}
+details{border-bottom:1px solid var(--line);padding:6px 0}
+summary{cursor:pointer;display:flex;gap:8px;align-items:center;padding:4px 0;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:'▸';color:var(--mut);font-size:11px}details[open]>summary::before{content:'▾'}
+summary .n{margin-left:auto;color:var(--mut);font-size:12.5px}
+.ev{font-size:12.5px;margin:4px 0 4px 18px;color:var(--mut)}
+.ev a{color:var(--rose);text-decoration:none}.ev a:hover{text-decoration:underline}
+table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--mut);font-weight:500}
+.lnk{background:none;border:0;padding:0;color:var(--rose);text-align:left}
+.lnk:hover{text-decoration:underline}
+.act{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.act button{background:var(--rose);color:#2a0f1b;border:0;border-radius:10px;padding:9px 14px;font-weight:600;min-height:42px}
+.act button.ghost{background:var(--bg3);color:var(--ink)}
+.note{font-size:12.5px;color:var(--mut);border-left:3px solid var(--dusk);padding:4px 10px;margin:12px 0}
+.tag{font-size:11px;border-radius:6px;padding:1px 6px;background:var(--bg3);color:var(--mut);margin-left:4px}
+.find{display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:4px 10px;margin:8px 0}
+.find b{font:500 20px/1.2 var(--hd);color:var(--rose)}
+@media(max-width:900px){aside{top:auto;width:100%;height:52vh;border-left:0;border-top:1px solid var(--line);padding:16px 16px 40px;border-radius:16px 16px 0 0}header{padding:8px 12px}h1{font-size:20px}}
+</style>
+<aside id="panel" aria-live="polite"></aside>
+
+<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.34.5/dist/cytoscape.min.js" integrity="sha384-LFcF7GCXXIXPz3XMX+vCw/WTYgkytSemMjU7zGvpJnG7Ujn2vYV4jaQIzLI5p7dg" crossorigin="anonymous"></script>
+<script>if(!window.cytoscape){document.getElementById('prog').textContent='The graph library could not load. Check the connection and reload.'}</script>
+<script>
+{
+const SRC_BASE = 'https://github.com/tarek-saad-dev/odoo-20/blob/';
+const ETYPE = {
+  depends:{c:'#a993c4',l:'Depends on'},
+  extends:{c:'#ff8fa3',l:'Extends model'},
+  mixin:{c:'#f5b8d6',l:'Uses mixin'},
+  delegates:{c:'#ffd166',l:'Delegates (_inherits)'},
+  relates:{c:'#5fd0c5',l:'Relational field'},
+  calls:{c:'#ffb86b',l:'Code calls env[…]'},
+  view_inherit:{c:'#7aa2ff',l:'Inherits view'},
+  ui_ref:{c:'#b3a1ff',l:'Menu placement'},
+  frontend:{c:'#c3e88d',l:'JS import'},
+  security:{c:'#ff6b6b',l:'Access rule'}
+};
+const PERSP = {
+  business:{l:'Business',t:Object.keys(ETYPE),d:'All interactions merged into plain links between business areas.'},
+  architecture:{l:'Architecture',t:['depends'],d:'Declared module dependencies from each __manifest__.py.'},
+  developer:{l:'Developer',t:['extends','mixin','delegates','calls','view_inherit','frontend','ui_ref'],d:'Model extension, method overrides, env[] calls, view and JS reuse.'},
+  database:{l:'Database',t:['relates','delegates','mixin','extends'],d:'Relational fields and model inheritance — how tables connect.'},
+  security:{l:'Security',t:['security'],d:'Access rules a module grants on models owned by another module.'}
+};
+const S = {G:null,M:null,mods:{},doms:{},out:{},inn:{},detail:{},view:'domains',persp:'business',on:new Set(Object.keys(ETYPE)),sel:null,domain:null,model:null,timers:[],flow:[]};
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => Number(n||0).toLocaleString('en-US');
+const src = (f,l) => f ? `<a href="${esc(SRC_BASE + S.G.meta.sha + '/' + f + (l ? '#L'+l : ''))}" target="_blank" rel="noopener">${esc(f.replace(/^(odoo\/)?addons\//,''))}${l ? ':'+esc(l) : ''}</a>` : '';
+const dcol = d => (S.doms[d]||{}).color || '#999';
+const enc = s => s.replace(/_/g,'--').replace(/\./g,'-');
+const dec = s => s.replace(/--/g,'\u0000').replace(/-/g,'.').replace(/\u0000/g,'_');
+
+async function loadJSON(url, label){
+  const r = await fetch(url);
+  if(!r.ok) throw new Error(url + ' ' + r.status);
+  const reader = r.body.getReader(); const chunks=[]; let got=0;
+  for(;;){ const {done,value} = await reader.read(); if(done) break; chunks.push(value); got+=value.length; const pe=$('prog'); if(pe) pe.textContent = `${label}: ${(got/1048576).toFixed(1)} MB received`; }
+  const buf = new Uint8Array(got); let o=0; for(const c of chunks){buf.set(c,o);o+=c.length}
+  return JSON.parse(new TextDecoder().decode(buf));
+}
+async function detailOf(mod){
+  const d = S.mods[mod].domain;
+  if(!S.detail[d]) S.detail[d] = loadJSON(`data/detail/${d}.json`, 'Detail');
+  return (await S.detail[d])[mod];
+}
+
+// ---------------------------------------------------------------- graph
+const cy = window.cy = cytoscape({container:$('cy'), minZoom:0.03, maxZoom:3, boxSelectionEnabled:false,
+  style:[
+    {selector:'node',style:{'background-color':'data(c)','label':'data(l)','color':'#fff','font-family':'Inter','font-size':12,'text-valign':'bottom','text-margin-y':4,'width':20,'height':20,'min-zoomed-font-size':7,'text-outline-color':'#1a0f1f','text-outline-width':2,'border-width':0}},
+    {selector:'node[sz]',style:{'width':'data(sz)','height':'data(sz)'}},
+    {selector:'node[fs]',style:{'font-size':'data(fs)'}},
+    {selector:'node.dom',style:{'shape':'ellipse','background-opacity':0.9,'text-valign':'center','text-margin-y':0,'font-family':'Inter Tight','font-weight':500,'text-wrap':'wrap','text-max-width':'data(tw)','text-wrap':'wrap','color':'#1a0f1f','text-outline-width':0}},
+    {selector:'node.group',style:{'shape':'round-rectangle','background-opacity':0.06,'background-color':'data(c)','border-width':1,'border-color':'data(c)','border-opacity':0.35,'label':'data(l)','text-valign':'top','text-halign':'center','font-family':'Inter Tight','font-size':48,'color':'data(c)','text-outline-width':0,'padding':40,'min-zoomed-font-size':4}},
+    {selector:'node.model',style:{'shape':'round-rectangle','width':'data(mw)','height':26,'min-zoomed-font-size':5,'text-valign':'center','text-margin-y':0,'font-size':11,'color':'#1a0f1f','text-outline-width':0}},
+    {selector:'node.more',style:{'shape':'round-rectangle','width':'data(mw)','height':24,'background-opacity':0.25,'border-width':1,'border-color':'data(c)','text-valign':'center','text-margin-y':0,'font-size':11}},
+    {selector:'node.focus',style:{'border-width':4,'border-color':'#fff'}},
+    {selector:'node.hl',style:{'border-width':2,'border-color':'#fff'}},
+    {selector:'.dim',style:{'opacity':0.12}},
+    {selector:'.notinst',style:{'opacity':0.08}},
+    {selector:'node.dadd',style:{'border-width':6,'border-color':'#56d364'}},
+    {selector:'node.dchg',style:{'border-width':6,'border-color':'#ffd166'}},
+    {selector:'node.dimp',style:{'border-width':3,'border-color':'#ff8fa3'}},
+    {selector:'node.wave',style:{'border-width':6,'border-color':'#ff8fa3','background-color':'#ff8fa3'}},
+    {selector:'node.wave0',style:{'border-width':8,'border-color':'#fff','background-color':'#fff'}},
+    {selector:'node.lane',style:{'shape':'round-rectangle','width':'data(mw)','height':34,'background-opacity':0.18,'border-width':1,'border-color':'data(c)','color':'data(c)','text-valign':'center','text-margin-y':0,'font-family':'Inter Tight','font-weight':500,'text-outline-width':0}},
+    {selector:'node.step',style:{'shape':'round-rectangle','width':'data(mw)','height':44,'text-valign':'center','text-margin-y':0,'text-wrap':'wrap','color':'#1a0f1f','text-outline-width':0,'font-weight':500}},
+    {selector:'node.step.super',style:{'shape':'cut-rectangle'}},
+    {selector:'node.step.db',style:{'shape':'barrel','height':40}},
+    {selector:'node.step.entry',style:{'border-width':3,'border-color':'#fff'}},
+    {selector:'node.fail',style:{'shape':'round-rectangle','width':'data(mw)','height':20,'background-opacity':0.2,'border-width':1,'border-color':'#ff6b6b','color':'#ff9a9a','text-valign':'center','text-margin-y':0,'text-outline-width':0}},
+    {selector:'.future',style:{'opacity':0.22}},
+    {selector:'node.cur',style:{'border-width':5,'border-color':'#fff','underlay-color':'#ff8fa3','underlay-opacity':0.35,'underlay-padding':10,'underlay-shape':'round-rectangle'}},
+    {selector:'edge',style:{'width':'data(w)','line-color':'data(c)','target-arrow-color':'data(c)','target-arrow-shape':'triangle','arrow-scale':0.8,'curve-style':'bezier','opacity':0.75,'line-dash-pattern':[8,6]}},
+    {selector:'edge.solid',style:{'line-style':'solid'}},
+    {selector:'edge.flow',style:{'line-style':'dashed'}},
+    {selector:'edge.wf',style:{'curve-style':'taxi','taxi-direction':'horizontal','taxi-turn':'60%','line-style':'solid'}},
+    {selector:'edge.wf.flow',style:{'line-style':'dashed','width':4}},
+    {selector:'edge.sup',style:{'label':'data(l)','font-size':10,'color':'#ff8fa3','text-background-color':'#1a0f1f','text-background-opacity':1,'text-background-padding':2}},
+    {selector:'edge.failedge',style:{'line-style':'dashed','target-arrow-shape':'none','curve-style':'straight'}},
+    {selector:'edge.dlabel',style:{'label':'data(l)','font-size':10,'color':'#bba9c9','text-rotation':'autorotate','text-background-color':'#1a0f1f','text-background-opacity':0.8,'text-background-padding':2,'min-zoomed-font-size':8}}
+  ]});
+
+function addEls(els){ for(const e of els){ if(e.group==='nodes'&&e.data&&e.data.l!=null&&e.data.mw==null){ e.data.mw=Math.max(40,String(e.data.l).length*(e.data.fs||11)*0.62+18);} } cy.elements().remove(); cy.add(els); }
+function clearTimers(){ S.timers.forEach(clearTimeout); S.timers=[]; }
+function setHint(t){ const h=$('hint'); h.textContent=t; h.style.opacity = t ? 1 : 0; }
+function visTypes(){ return PERSP[S.persp].t.filter(t => S.on.has(t)); }
+
+// flowing dashes on highlighted edges (direction of the relation)
+let flowOff = 0, lastFlow = 0;
+function flowLoop(ts){
+  if(ts - lastFlow > 60 && S.flow.length && !matchMedia('(prefers-reduced-motion: reduce)').matches){
+    lastFlow = ts; flowOff = (flowOff - 1.5) % 28;
+    cy.batch(() => S.flow.forEach(e => e.style('line-dash-offset', flowOff)));
+  }
+  requestAnimationFrame(flowLoop);
+}
+function setFlow(){ const f = cy.edges('.flow'); if(f.length<=450){ S.flow=f.toArray(); } else { S.flow=[]; f.removeClass('flow').addClass('solid').style('opacity',0.35); } }
+
+// ---------------------------------------------------------------- views
+function domainsView(){
+  stopPlay?.(); S.view='domains'; S.domain=null; S.sel=null; S.model=null; clearTimers(); setHash('universe');
+  const types = new Set(visTypes());
+  const els = [];
+  for(const d of S.G.domains){ if(!d.count) continue;
+    const sz = 70 + Math.sqrt(d.count)*15;
+    els.push({group:'nodes',classes:'dom',data:{id:'D:'+d.id,l:`${d.title}\n${d.count}`,c:d.color,sz,fs:Math.max(15,sz/6.5),tw:sz*0.92},position:{x:d.x*0.32,y:d.y*0.32}});
+  }
+  let max=1; const agg=[];
+  for(const e of S.G.domain_edges){ let w=0; for(const [t,v] of Object.entries(e.types)) if(types.has(t)) w+=v; if(w>0){agg.push([e,w]); max=Math.max(max,w);} }
+  agg.sort((a,b)=>b[1]-a[1]);
+  const keep = agg.filter(([e,w]) => w >= Math.max(2, max*0.01)).slice(0, 140);
+  for(const [e,w] of keep){
+    const top = Object.entries(e.types).filter(([t])=>types.has(t)).sort((a,b)=>b[1]-a[1])[0][0];
+    els.push({group:'edges',classes:'flow',data:{id:`DE:${e.s}>${e.t}`,source:'D:'+e.s,target:'D:'+e.t,w:1.5+12*Math.sqrt(w/max),c:S.persp==='business'?'#bba9c9':ETYPE[top].c,l:fmt(w)}});
+  }
+  addEls(els);
+  cy.fit(undefined, pad()); setFlow();
+  setHint('Click a domain to open it · drag to pan · scroll to zoom');
+  crumbs(); overviewPanel();
+}
+
+function mapView(focusDomain){
+  S.view='map'; S.model=null; clearTimers();
+  const els=[];
+  for(const d of S.G.domains){ if(!d.count) continue; els.push({group:'nodes',classes:'group',data:{id:'G:'+d.id,l:d.title,c:d.color}}); }
+  for(const m of S.G.modules){
+    const k = m.metrics.dependents_all + m.metrics.interact_in/4;
+    const sz = 10 + Math.min(46, Math.sqrt(k)*2.2);
+    els.push({group:'nodes',data:{id:m.name,parent:'G:'+m.domain,l:m.name,c:dcol(m.domain),sz,fs:Math.max(9,sz/2.6)},position:{x:m.x,y:m.y}});
+  }
+  addEls(els);
+  if(S.instOnly&&S.instSet) cy.nodes().not('.group').forEach(n=>{ if(!S.instSet.has(n.id())) n.addClass('notinst'); });
+  if(focusDomain){ S.domain=focusDomain; setHash('d-'+enc(focusDomain)); highlightDomain(focusDomain); }
+  else { S.domain=null; setHash('map'); cy.fit(undefined,pad()); overviewPanel(); }
+  setHint('Click a module · double-click to focus its connections');
+  crumbs();
+}
+
+function highlightDomain(did){
+  cy.edges().remove(); cy.elements().removeClass('dim hl focus');
+  const members = new Set(S.doms[did].modules);
+  const types = new Set(visTypes()); const els=[]; const touched=new Set(members);
+  let n=0;
+  for(const name of members){
+    for(const e of S.out[name]||[]){ if(!types.has(e.type) || members.has(e.t)) continue; touched.add(e.t); }
+    for(const e of S.inn[name]||[]){ if(!types.has(e.type) || members.has(e.s)) continue; touched.add(e.s); }
+  }
+  // inside-domain edges + aggregated cross edges (one per pair)
+  const pair = new Map();
+  const end = n => members.has(n) ? n : 'G:'+S.mods[n].domain;
+  const ext = n => !members.has(n);
+  for(const name of members){
+    for(const e of (S.out[name]||[]).concat(S.inn[name]||[])){
+      if(!types.has(e.type)) continue;
+      let a=end(e.s), b=end(e.t); if(a===b) continue; if(ext(e.s)) b='G:'+did; if(ext(e.t)) a='G:'+did;
+      const k = a+'>'+b; const p = pair.get(k) || {s:a,t:b,w:0,top:e.type,tw:0}; p.w+=e.w; if(e.w>p.tw){p.tw=e.w;p.top=e.type} pair.set(k,p);
+    }
+  }
+  for(const p of pair.values()) if(n++<1500) els.push(edgeEl(p.s,p.t,p.w,p.top));
+  cy.add(els);
+  cy.nodes().not('.group').forEach(nd => { if(!touched.has(nd.id())) nd.addClass('dim'); });
+  const linked=new Set([...pair.values()].flatMap(p=>[p.s,p.t]));
+  cy.nodes('.group').forEach(g => { if(g.id()!=='G:'+did && !linked.has(g.id())) g.addClass('dim'); });
+  cy.animate({fit:{eles:cy.getElementById('G:'+did),padding:60}, duration:500});
+  setFlow(); domainPanel(did);
+}
+
+let eid=0;
+function edgeEl(s,t,w,type,extra){
+  const c = S.persp==='business' ? '#d5c6e0' : ETYPE[type].c;
+  return {group:'edges',classes:'flow '+(extra||''),data:{id:'E'+(eid++),source:s,target:t,w:Math.min(5,0.8+Math.log2(1+w)*0.7),c,l:ETYPE[type].l}};
+}
+
+function selectInMap(name){
+  if(S.view!=='map') mapView();
+  S.sel=name; cy.edges().remove(); cy.elements().removeClass('dim hl focus wave wave0');
+  const types=new Set(visTypes()); const nb=new Set([name]); const els=[];
+  const pair=new Map();
+  for(const e of (S.out[name]||[]).concat(S.inn[name]||[])){
+    if(!types.has(e.type)) continue; nb.add(e.s); nb.add(e.t);
+    const k=e.s+'>'+e.t; const p=pair.get(k)||{s:e.s,t:e.t,w:0,top:e.type,tw:0}; p.w+=e.w; if(e.w>p.tw){p.tw=e.w;p.top=e.type} pair.set(k,p);
+  }
+  for(const p of pair.values()) els.push(edgeEl(p.s,p.t,p.w,p.top));
+  cy.add(els);
+  cy.nodes().not('.group').forEach(n => { if(!nb.has(n.id())) n.addClass('dim'); else if(n.id()!==name) n.addClass('hl'); });
+  cy.getElementById(name).addClass('focus');
+  const nbEles = cy.nodes().filter(n=>nb.has(n.id()));
+  cy.animate({fit:{eles:nbEles,padding:80},duration:450});
+  setFlow(); setHash('m-'+enc(name)); modulePanel(name); crumbs();
+}
+
+// ego layout: incoming left, outgoing right, collapsed by domain when large
+function focusView(name, expand){
+  S.view='focus'; S.sel=name; S.model=null; clearTimers(); setHash('f-'+enc(name));
+  expand = expand || new Set();
+  const types=new Set(visTypes());
+  const agg=(list,key)=>{ const m=new Map(); for(const e of list){ if(!types.has(e.type)) continue; const o=e[key]; if(o===name) continue; const x=m.get(o)||{n:o,w:0,types:{}}; x.w+=e.w; x.types[e.type]=(x.types[e.type]||0)+e.w; m.set(o,x);} return [...m.values()].sort((a,b)=>b.w-a.w); };
+  const inc = agg(S.inn[name]||[], 's'), out = agg(S.out[name]||[], 't');
+  const els=[{group:'nodes',classes:'focus',data:{id:name,l:name,c:dcol(S.mods[name].domain),sz:56,fs:15},position:{x:0,y:0}}];
+  const side=(list,dir)=>{
+    const LIM=34; let rows=[];
+    if(list.length<=LIM) rows=list.map(x=>({kind:'m',x}));
+    else { const byD=new Map(); for(const x of list){const d=S.mods[x.n].domain; (byD.get(d)||byD.set(d,[]).get(d)).push(x);} 
+      for(const [d,xs] of [...byD.entries()].sort((a,b)=>b[1].length-a[1].length)){ const key=dir+':'+d; if(expand.has(key)) xs.forEach(x=>rows.push({kind:'m',x})); else rows.push({kind:'g',d,xs,key}); } }
+    const gap=Math.max(34, Math.min(60, 1400/rows.length));
+    rows.forEach((r,i)=>{
+      const y=(i-(rows.length-1)/2)*gap, x=dir==='in'?-520:520;
+      if(r.kind==='m'){
+        const id=(dir==='in'?'I:':'O:')+r.x.n;
+        els.push({group:'nodes',data:{id,ref:r.x.n,l:r.x.n,c:dcol(S.mods[r.x.n].domain),sz:14+Math.min(18,Math.log2(1+r.x.w)*3),fs:11},position:{x,y}});
+        const lab=rows.length<=14?'dlabel':''; for(const [t,w] of Object.entries(r.x.types)) els.push(dir==='in'?edgeEl(id,name,w,t,lab):edgeEl(name,id,w,t,lab));
+      } else {
+        const id=(dir==='in'?'IG:':'OG:')+r.d; const w=r.xs.reduce((a,b)=>a+b.w,0);
+        els.push({group:'nodes',classes:'more',data:{id,key:r.key,l:`${S.doms[r.d].title} · ${r.xs.length} modules  ⊕`,c:dcol(r.d),fs:11},position:{x,y}});
+        const top=Object.entries(r.xs.reduce((a,x)=>{for(const [t,v] of Object.entries(x.types))a[t]=(a[t]||0)+v;return a},{})).sort((a,b)=>b[1]-a[1])[0][0];
+        els.push(dir==='in'?edgeEl(id,name,w,top):edgeEl(name,id,w,top));
+      }
+    });
+  };
+  side(inc,'in'); side(out,'out');
+  els.push({group:'nodes',classes:'more',data:{id:'LBL:in',l:`← used by ${inc.length}`,c:'#8f7aa8',fs:13},position:{x:-520,y:-Math.max(260,Math.min(900,inc.length*26))-60},selectable:false});
+  els.push({group:'nodes',classes:'more',data:{id:'LBL:out',l:`uses ${out.length} →`,c:'#8f7aa8',fs:13},position:{x:520,y:-Math.max(260,Math.min(900,out.length*26))-60},selectable:false});
+  addEls(els); cy.fit(undefined,pad()); setFlow();
+  S.expand=expand;
+  setHint('Left: modules that use it · right: what it uses · click a group to expand');
+  modulePanel(name); crumbs();
+}
+
+function modelView(model){
+  const info=S.M.models[model]; if(!info) return;
+  S.view='model'; S.model=model; clearTimers(); setHash('model-'+enc(model));
+  const types=new Set(visTypes());
+  const node=(id,l,c,x,y,ref,cls)=>({group:'nodes',classes:cls||'model',data:{id,l,c,ref,fs:13},position:{x,y}});
+  const els=[{group:'nodes',classes:'model focus',data:{id:'X:'+model,l:model,c:dcol(S.mods[info.module].domain),fs:14},position:{x:0,y:0}}];
+  let half=200;
+  const col=(items,x,dir,mk)=>{ const LIM=26, shown=items.slice(0,LIM); const gap=Math.max(28,Math.min(46,1300/Math.max(1,shown.length))); half=Math.max(half,(shown.length+1)*gap/2);
+    shown.forEach((it,i)=>{ const y=(i-(shown.length-1)/2)*gap; mk(it,x,y); });
+    if(items.length>LIM) els.push(node(`MORE:${dir}`,`+ ${items.length-LIM} more (see panel)`,'#8f7aa8',x,(LIM/2+1)*gap,null,'more')); };
+  // incoming relational fields grouped by source model
+  const inMap=new Map(); for(const [sm,f,t,mod] of info.rel_in){ const x=inMap.get(sm)||{m:sm,f:[],mod}; x.f.push(f+' ('+t+')'); inMap.set(sm,x); }
+  const inc=[...inMap.values()].sort((a,b)=>b.f.length-a.f.length);
+  if(types.has('relates')||S.persp==='business') col(inc,-560,'in',(it,x,y)=>{ const o=S.M.models[it.m]; const id='MI:'+it.m; els.push(node(id,it.m,dcol(S.mods[(o||{}).module||it.mod]?.domain),x,y,it.m)); els.push({group:'edges',classes:'flow'+(inc.length<=14?' dlabel':''),data:{id:'e'+id,source:id,target:'X:'+model,w:1+Math.min(4,it.f.length),c:ETYPE.relates.c,l:it.f.slice(0,2).join(', ')+(it.f.length>2?' …':'')}}); });
+  const outs=(info.rel_out||[]).filter(m=>m!==model);
+  if(types.has('relates')||S.persp==='business') col(outs,560,'out',(m,x,y)=>{ const o=S.M.models[m]; const id='MO:'+m; els.push(node(id,m,o?dcol(S.mods[o.module].domain):'#666',x,y,m)); els.push({group:'edges',classes:'flow',data:{id:'e'+id,source:'X:'+model,target:id,w:1.5,c:ETYPE.relates.c}}); });
+  (info.mixins||[]).forEach((m,i)=>{ const o=S.M.models[m]; const id='MX:'+m; els.push(node(id,m,o?dcol(S.mods[o.module].domain):'#666',(i-(info.mixins.length-1)/2)*200,-half-110,m)); els.push({group:'edges',classes:'flow',data:{id:'e'+id,source:'X:'+model,target:id,w:1.5,c:ETYPE.mixin.c}}); });
+  const extAll=[info.module].concat(info.extenders); const ext=extAll.slice(0,12); const per=Math.min(6,ext.length);
+  if(extAll.length>12) els.push(node('MORE:ext',`+ ${extAll.length-12} more modules extend it (see panel)`,'#8f7aa8',0,half+120+2*80+10,null,'more'));
+  ext.forEach((m,i)=>{ const r=Math.floor(i/per), cI=i%per, n=Math.min(per,ext.length-r*per); const id='MM:'+m;
+    els.push({group:'nodes',data:{id,ref:m,l:m+(m===info.module?' (owner)':''),c:dcol(S.mods[m].domain),sz:m===info.module?26:16,fs:11},position:{x:(cI-(n-1)/2)*150,y:half+120+r*80}});
+    els.push({group:'edges',classes:'flow',data:{id:'e'+id,source:id,target:'X:'+model,w:m===info.module?3:1.5,c:m===info.module?'#ffffff':ETYPE.extends.c}}); });
+  addEls(els); cy.fit(undefined,pad()); setFlow();
+  setHint('Left: models pointing here · right: models it points to · bottom: modules that add to it');
+  modelPanel(model); crumbs();
+}
+
+// impact propagation: waves through reverse "depends"
+function impact(name){
+  if(S.view!=='map'){ mapView(); }
+  selectInMap(name); cy.edges().remove(); clearTimers();
+  cy.nodes().not('.group').addClass('dim').removeClass('hl focus');
+  const seen=new Set([name]); let frontier=[name]; const waves=[[name]];
+  while(frontier.length){ const next=[]; for(const n of frontier) for(const e of S.inn[n]||[]) if(e.type==='depends'&&!seen.has(e.s)){seen.add(e.s);next.push(e.s);} if(next.length) waves.push(next); frontier=next; }
+  const counter = document.getElementById('waveCount');
+  waves.forEach((w,i)=>S.timers.push(setTimeout(()=>{
+    cy.batch(()=>w.forEach(n=>{ const nd=cy.getElementById(n); nd.removeClass('dim').addClass(i?'wave':'wave0'); }));
+    const c=document.getElementById('waveCount'); if(c) c.textContent = `Wave ${i}: +${w.length} modules · total ${waves.slice(0,i+1).reduce((a,b)=>a+b.length,0)-1} affected`;
+  }, i*650)));
+  cy.animate({fit:{eles:cy.nodes().not('.group'),padding:40},duration:500});
+}
+
+function showDiff(){
+  mapView(); const d=S.diff; const add=new Set(d.modules_added), chg=new Set(d.modules_touched), imp=new Set(d.downstream_impact);
+  cy.nodes().not('.group').forEach(n=>{ const id=n.id(); if(add.has(id)) n.addClass('dadd'); else if(chg.has(id)) n.addClass('dchg'); else if(imp.has(id)) n.addClass('dimp'); else n.addClass('dim'); });
+  const touched=cy.nodes().filter(n=>chg.has(n.id())||add.has(n.id())); if(touched.length) cy.animate({fit:{eles:touched.union(cy.nodes('.dimp')),padding:60},duration:500});
+  setHint('Yellow: changed · green: added · pink: may be affected downstream');
+  $('panel').innerHTML=`<span class="chip">Architecture diff · ${esc(d.label)}</span><h2>What changed</h2><p class="sub"><code>${esc(d.from.slice(0,8))}</code> → <code>${esc(d.to.slice(0,8))}</code></p>
+  ${kpis([[d.modules_touched.length,'modules touched'],[d.downstream_impact.length,'may be affected'],[d.fields_added.length+d.fields_removed.length,'field changes'],[d.methods_added.length+d.methods_changed.length+d.methods_removed.length,'method changes'],[d.relations_added.length+d.relations_removed.length,'relation changes'],[d.models_added.length+d.models_removed.length,'model changes']])}
+  ${d.modules_changed.map(c=>`<div class="ev"><button class="lnk" data-mod="${esc(c.module)}">${esc(c.module)}</button>: ${esc(JSON.stringify(Object.fromEntries(Object.entries(c).filter(([k])=>k!=='module'))))}</div>`).join('')}
+  ${d.fields_added.length?`<h3>Fields added</h3>${d.fields_added.slice(0,80).map(f=>`<div class="ev"><button class="lnk" data-model="${esc(f.model)}">${esc(f.model)}</button>.${esc(f.field)} (${esc(f.t)}) in ${esc(f.module)}</div>`).join('')}`:''}
+  ${d.methods_added.length+d.methods_changed.length?`<h3>Methods added or changed</h3>${d.methods_added.concat(d.methods_changed).slice(0,80).map(f=>`<div class="ev">${esc(f.model)}.${esc(f.method)}() in ${esc(f.module)} ${src(f.f,f.l)}</div>`).join('')}`:''}
+  ${d.relations_added.length?`<h3>New relations</h3>${d.relations_added.slice(0,60).map(r=>`<div class="ev">${esc(r.s)} → ${esc(r.t)} · ${esc(ETYPE[r.type]?.l||r.type)}</div>`).join('')}`:''}
+  ${d.downstream_impact.length?`<h3>May be affected downstream (${d.downstream_impact.length})</h3>${bars(Object.entries(d.downstream_by_domain).sort((a,b)=>b[1]-a[1]).map(([k,v])=>[S.doms[k].title,v,S.doms[k].color,k]),'dom')}`:''}`;
+}
+function pad(){ return innerWidth>900 ? 60 : 30; }
+
+// ---------------------------------------------------------------- panels
+function kpis(list){ return `<div class="kpis">${list.map(([v,l])=>`<div><b>${fmt(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>`; }
+function bars(rows, onclickAttr){ const max=Math.max(1,...rows.map(r=>r[1])); return rows.map(([label,v,color,id])=>`<div class="bar">${id?`<button data-${onclickAttr}="${esc(id)}">${esc(label)}</button>`:`<span>${esc(label)}</span>`}<div><i style="width:${(v/max*100).toFixed(1)}%;background:${esc(color)}"></i></div><span>${fmt(v)}</span></div>`).join(''); }
+
+function overviewPanel(){
+  const T=S.G.meta.totals, meta=S.G.meta;
+  const hubs=[...S.G.modules].sort((a,b)=>b.metrics.dependents_all-a.metrics.dependents_all).slice(0,10);
+  const ext=Object.entries(S.M.models).sort((a,b)=>b[1].extenders.length-a[1].extenders.length).slice(0,8);
+  const doms=[...S.G.domains].filter(d=>d.count).sort((a,b)=>b.count-a.count);
+  const bridges=S.G.modules.filter(m=>m.bridge).length;
+  const apps=S.G.modules.filter(m=>m.application).length;
+  const tests=S.G.modules.filter(m=>m.domain==='tests').length;
+  $('panel').innerHTML = `
+  <h2>The whole system at a glance</h2>
+  <p class="sub">${esc(meta.project)} · commit <a href="${esc(meta.repo)}/tree/${esc(meta.sha)}" target="_blank" rel="noopener"><code>${esc(meta.sha.slice(0,8))}</code></a></p>
+  <p>${fmt(T.modules)} modules in ${T.domains} business domains. Everything rests on <b>base</b> and <b>web</b>; ${bridges} small “bridge” modules install themselves automatically to glue two apps together (for example <button class="lnk" data-mod="sale_stock">sale_stock</button> links Sales to Inventory).</p>
+  ${kpis([[T.models_defined,'data models'],[T.fields,'fields declared'],[T.methods,'methods'],[T.routes,'HTTP routes'],[T.views,'XML views'],[T.access_rules,'access rules'],[T.menus,'menus'],[T.crons,'scheduled jobs'],[T.test_methods,'Python tests']])}
+  <h3>Domains by number of modules</h3>${bars(doms.map(d=>[d.title,d.count,d.color,d.id]),'dom')}
+  <h3>Most depended-on modules (changing these affects the most)</h3>${bars(hubs.map(m=>[m.name,m.metrics.dependents_all,dcol(m.domain),m.name]),'mod')}
+  <h3>Most extended data models</h3>${bars(ext.map(([k,v])=>[k,v.extenders.length,dcol(S.mods[v.module].domain),k]),'model')}
+  <h3>What the code shows</h3>
+  <div class="find"><b>1</b><span>${apps} installable applications; ${fmt(T.modules-apps-tests)} supporting modules and ${tests} test modules. ${S.doms.l10n.count} modules are country localizations — Egypt has <button class="lnk" data-mod="l10n_eg">l10n_eg</button> and <button class="lnk" data-mod="l10n_eg_edi_eta">l10n_eg_edi_eta</button> (ETA e-invoicing).</span></div>
+  <div class="find"><b>2</b><span>Odoo 20 replaces <code>ir.model.access.csv</code> with a unified <code>ir.access.csv</code> (operation letters + record domain in one row). ${fmt(T.access_rules)} rows found, ${fmt(meta.acl_with_domain||0)} with a record-level domain.</span></div>
+  <div class="find"><b>3</b><span>New <code>models.CachedModel</code> base (res.company, res.currency, uom.uom, website…) and a plain-language <code>_explanation</code> attribute on ${fmt(meta.explained_models||0)} core models.</span></div>
+  <div class="find"><b>4</b><span>The longest dependency chain is ${Math.max(...S.G.modules.map(m=>m.metrics.level))} levels deep. No dependency cycles and no missing dependencies were found.</span></div>
+  ${S.installed?`<h3>Installed on ${esc(S.installed.host)}</h3><p>${fmt(S.installed.modules.length)} of ${fmt(T.modules)} modules are installed in database <code>${esc(S.installed.db)}</code> (read ${esc(S.installed.at)}, running commit <code>${esc((S.installed.runtime_sha||'').slice(0,8))}</code>). Workflows simulate this set by default.</p><div class="act"><button id="bInst" class="ghost">${S.instOnly?'Show all modules':'Show only installed modules'}</button></div>`:''}
+  ${S.diff?`<h3>Latest architecture change (${esc(S.diff.label)})</h3><p class="sub"><code>${esc(S.diff.from.slice(0,8))}</code> → <code>${esc(S.diff.to.slice(0,8))}</code></p>${bars(Object.entries(S.diff.summary).filter(([k,v])=>v&&k!=='modules_touched').map(([k,v])=>[k.replace(/_/g,' '),v,'#ff8fa3']),'')}<div class="act"><button id="bDiff">Show changes on the map</button></div>`:''}
+  <h3>Deployment (from drvo-infrastructure)</h3>
+  <p class="sub">${esc(meta.deployment.host)} · ${esc(meta.deployment.service)} · ${esc(meta.deployment.runtime)} · ${esc(meta.deployment.db)} · ${esc(meta.deployment.proxy)} · ${meta.deployment.workers} workers</p>
+  ${S.installed?'':`<div class="note">Static analysis of the source tree: it shows every module that <i>can</i> be installed. Which modules are actually installed on ${esc(meta.deployment.host)} is not verified yet.</div>`}`;
+  const bi=$('bInst'); if(bi) bi.onclick=()=>{ S.instOnly=!S.instOnly; mapView(); };
+  const bd=$('bDiff'); if(bd) bd.onclick=showDiff;
+}
+
+function domainPanel(did){
+  const d=S.doms[did]; const types=new Set(visTypes());
+  const members=new Set(d.modules); const outD={}, inD={};
+  for(const e of S.G.domain_edges){ let w=0; for(const [t,v] of Object.entries(e.types)) if(types.has(t)) w+=v; if(!w) continue; if(e.s===did) outD[e.t]=w; if(e.t===did) inD[e.s]=w; }
+  const mods=d.modules.map(n=>S.mods[n]).sort((a,b)=>b.metrics.dependents_all-a.metrics.dependents_all);
+  const apps=mods.filter(m=>m.application);
+  $('panel').innerHTML=`
+  <span class="chip"><i style="background:${esc(d.color)}"></i>Domain</span>
+  <h2>${esc(d.title)}</h2>
+  ${kpis([[d.count,'modules'],[apps.length,'applications'],[d.loc,'lines of Python']])}
+  <h3>Talks to (outgoing)</h3>${bars(Object.entries(outD).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v])=>[S.doms[k].title,v,S.doms[k].color,k]),'dom')||'<p class="sub">None in this perspective.</p>'}
+  <h3>Used by (incoming)</h3>${bars(Object.entries(inD).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v])=>[S.doms[k].title,v,S.doms[k].color,k]),'dom')||'<p class="sub">None in this perspective.</p>'}
+  <h3>Modules (${d.count})</h3>
+  <table><tr><th>Module</th><th>Summary</th><th title="Modules that depend on it">Used by</th></tr>
+  ${mods.map(m=>`<tr><td><button class="lnk" data-mod="${esc(m.name)}">${esc(m.name)}</button>${m.application?'<span class="tag">app</span>':''}${m.bridge?'<span class="tag">bridge</span>':''}</td><td>${esc(m.summary||m.title)}</td><td>${fmt(m.metrics.dependents_all)}</td></tr>`).join('')}</table>`;
+}
+
+async function modulePanel(name){
+  const m=S.mods[name], mt=m.metrics, st=m.stats||{};
+  const types=new Set(visTypes());
+  const group=(list,key)=>{ const g={}; for(const e of list){ if(!types.has(e.type)) continue; (g[e.type]=g[e.type]||[]).push(e);} return g; };
+  const og=group(S.out[name]||[],'t'), ig=group(S.inn[name]||[],'s');
+  const evList=e=>e.ev.map(v=>`<div class="ev">${esc(v.d)}${v.f?' — '+src(v.f,v.l):''}</div>`).join('')+(e.w>e.ev.length?`<div class="ev">… ${fmt(e.w-e.ev.length)} more</div>`:'');
+  const rel=(g,dir)=>Object.entries(g).sort((a,b)=>b[1].length-a[1].length).map(([t,list])=>`<details ${list.length<=3?'open':''}><summary><i style="width:14px;height:3px;background:${ETYPE[t].c};display:inline-block"></i>${esc(ETYPE[t].l)}<span class="n">${list.length} module${list.length>1?'s':''}</span></summary>
+    ${list.sort((a,b)=>b.w-a.w).slice(0,60).map(e=>{const o=dir==='out'?e.t:e.s; return `<details><summary><button class="lnk" data-mod="${esc(o)}">${esc(o)}</button><span class="n">${fmt(e.w)}</span></summary>${evList(e)}</details>`}).join('')}${list.length>60?`<p class="sub">+${list.length-60} more</p>`:''}</details>`).join('') || '<p class="sub">None in this perspective.</p>';
+  const depsByDomain={}; // impact by domain
+  const seen=new Set([name]); let fr=[name]; while(fr.length){const nx=[]; for(const n of fr) for(const e of S.inn[n]||[]) if(e.type==='depends'&&!seen.has(e.s)){seen.add(e.s);nx.push(e.s);} fr=nx;}
+  seen.delete(name); for(const n of seen){const d=S.mods[n].domain; depsByDomain[d]=(depsByDomain[d]||0)+1;}
+  $('panel').innerHTML=`
+  <span class="chip"><i style="background:${esc(dcol(m.domain))}"></i><button class="lnk" style="color:inherit" data-dom="${esc(m.domain)}">${esc(S.doms[m.domain].title)}</button></span>${m.application?'<span class="chip">Application</span>':''}${m.bridge?'<span class="chip">Auto-install bridge</span>':''}
+  <h2>${esc(m.title)}</h2>
+  <p class="sub"><code>${esc(name)}</code> · ${esc(m.category)} · v${esc(m.version||'—')} · ${esc(m.license||'')}</p>
+  <p>${esc(m.summary||'')}</p>
+  ${m.description?`<details><summary>Description from the manifest</summary><p class="sub" style="white-space:pre-wrap">${esc(m.description)}</p></details>`:''}
+  ${kpis([[mt.deps_direct,'depends on'],[mt.dependents_direct,'directly used by'],[mt.dependents_all,'affected if changed'],[st.py_loc||0,'lines of Python'],[st.test_methods||0,'tests'],[mt.level,'dependency level']])}
+  <div class="act"><button id="bFocus">Focus connections</button><button class="ghost" id="bImpact">Animate impact</button><a class="chip" href="${esc(SRC_BASE+S.G.meta.sha+'/'+m.path)}" target="_blank" rel="noopener">Source ↗</a></div>
+  <p class="sub" id="waveCount"></p>
+  <div class="tabs" role="tablist">${['Talks to','Used by','Models','Database','Security','UI & API','Automation','Impact','Workflows'].map((t,i)=>`<button role="tab" aria-selected="${i===0}" data-tab="${i}">${t}</button>`).join('')}</div>
+  <div id="tab"></div>`;
+  $('bFocus').onclick=()=>focusView(name);
+  $('bImpact').onclick=()=>impact(name);
+  const tabs={
+    0:()=>rel(og,'out'), 1:()=>rel(ig,'in'),
+    7:()=>`<h3>Modules that would be affected by a change (${fmt(seen.size)})</h3>${bars(Object.entries(depsByDomain).sort((a,b)=>b[1]-a[1]).map(([d,v])=>[S.doms[d].title,v,S.doms[d].color,d]),'dom')||'<p class="sub">Nothing depends on this module.</p>'}
+      <p class="sub">Directly depends on: ${m.depends.map(d=>`<button class="lnk" data-mod="${esc(d)}">${esc(d)}</button>`).join(', ')||'nothing'}.</p>${m.auto_install?`<div class="note">Installs automatically when ${Array.isArray(m.auto_install)?esc(m.auto_install.join(', ')):'all its dependencies'} are installed.</div>`:''}`
+  };
+  tabs[8]=null;
+  const show=async i=>{ document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab==i));
+    if(tabs[i]){ $('tab').innerHTML=tabs[i](); return; }
+    if(i===8){ $('tab').innerHTML='<p class="sub">Loading workflows…</p>'; await loadFlows(); if(S.sel!==name) return; const own=new Set(S.G.modules.length?Object.entries(S.M.models).filter(([k,v])=>v.module===name).map(([k])=>k):[]); const list=F.ent.entries.filter(e=>e.tmods.includes(name)||own.has(e.model)); $('tab').innerHTML=`<h3>Actions started from or on this module (${list.length})</h3>`+(list.map(flowRow).join('')||'<p class="sub">None found.</p>'); return; }
+    $('tab').innerHTML='<p class="sub">Loading module details…</p>';
+    const d=await detailOf(name); if(S.sel!==name) return;
+    $('tab').innerHTML=detailTab(i,d,name); };
+  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>show(+b.dataset.tab));
+  show(0);
+}
+
+function detailTab(i,d,name){
+  const x=d.xml||{};
+  if(i===2){ // models
+    const defs=d.models.filter(c=>c.role==='define'), exts=d.models.filter(c=>c.role==='extend');
+    const one=c=>`<details><summary><button class="lnk" data-model="${esc(c.model)}">${esc(c.model)}</button><span class="tag">${esc(c.kind)}</span><span class="n">${c.fields.length} fields · ${c.methods.length} methods</span></summary>
+      <div class="ev">${esc(c.explanation||c.description||'')} ${src(c.file,c.line)}${c.role==='extend'&&c.owner?` · owned by <button class="lnk" data-mod="${esc(c.owner)}">${esc(c.owner)}</button>`:''}${c.mixins.length?` · mixins: ${c.mixins.map(esc).join(', ')}`:''}</div>
+      ${c.fields.length?`<table><tr><th>Field</th><th>Type</th><th>Target / info</th></tr>${c.fields.map(f=>`<tr><td><a href="${esc(SRC_BASE+S.G.meta.sha+'/'+c.file+'#L'+f.l)}" target="_blank" rel="noopener">${esc(f.n)}</a></td><td>${esc(f.t)}</td><td>${f.c?`<button class="lnk" data-model="${esc(f.c)}">${esc(f.c)}</button>`:''}${f.comp?' computed':''}${f.rela?' related '+esc(f.rela):''}${f.req?' required':''}</td></tr>`).join('')}</table>`:''}
+      ${S.persp!=='business'&&c.methods.length?`<table><tr><th>Method</th><th>Notes</th></tr>${c.methods.map(mm=>`<tr><td><a href="${esc(SRC_BASE+S.G.meta.sha+'/'+c.file+'#L'+mm.l+'-L'+mm.e)}" target="_blank" rel="noopener">${esc(mm.n)}()</a></td><td>${[mm.sup?'overrides (super)':'',mm.d?esc(mm.d.join(' ')):'',mm.da?esc(mm.da.slice(0,4).join(', ')):'',mm.env?'env: '+esc(mm.env.join(', ')):'',mm.w?'writes: '+esc(mm.w.join('/')):'',mm.r?'raises '+esc(mm.r.join(', ')):''].filter(Boolean).join(' · ')}</td></tr>`).join('')}</table>`:''}</details>`;
+    return `<h3>Defines ${defs.length} model${defs.length===1?'':'s'}</h3>${defs.map(one).join('')||'<p class="sub">None.</p>'}<h3>Extends ${exts.length} existing model${exts.length===1?'':'s'}</h3>${exts.map(one).join('')||'<p class="sub">None.</p>'}`;
+  }
+  if(i===3){ // database
+    const rows=[]; for(const c of d.models) for(const f of c.fields) if(f.c) rows.push([c,f]);
+    const tables=d.models.filter(c=>c.role==='define').map(c=>S.M.models[c.model]).filter(Boolean);
+    return `<h3>Tables created (${tables.filter(t=>t.table).length})</h3><p>${tables.filter(t=>t.table).map(t=>`<code>${esc(t.table)}</code>`).join(', ')||'<span class="sub">None (abstract or extension only).</span>'}</p>
+     <h3>Relational fields (${rows.length})</h3><table><tr><th>From</th><th>Field</th><th>To</th></tr>${rows.map(([c,f])=>`<tr><td>${esc(c.model)}</td><td><a href="${esc(SRC_BASE+S.G.meta.sha+'/'+c.file+'#L'+f.l)}" target="_blank" rel="noopener">${esc(f.n)}</a> <span class="tag">${esc(f.t)}</span></td><td><button class="lnk" data-model="${esc(f.c)}">${esc(f.c)}</button></td></tr>`).join('')}</table>
+     <div class="note">Table names follow Odoo's convention (model name with dots → underscores) unless <code>_table</code> is set. Live column types are not read from PostgreSQL yet.</div>`;
+  }
+  if(i===4){ // security
+    const perm=p=>({c:'create',r:'read',u:'update',d:'delete'})[p]||p;
+    return `<h3>Access rules (${d.acl.length})</h3><table><tr><th>Model</th><th>Group</th><th>Can</th></tr>${d.acl.map(a=>`<tr><td><button class="lnk" data-model="${esc(a.m)}">${esc(a.m)}</button></td><td>${esc(a.g||'everyone')}</td><td>${esc([...a.perm].map(perm).join(', '))}${a.dom?`<div class="ev" title="record domain">${esc(a.dom)}</div>`:''} ${src(a.f,a.l)}</td></tr>`).join('')}</table>
+    <h3>Security groups (${(x.groups||[]).length})</h3>${(x.groups||[]).map(g=>`<div class="ev">${esc(g.name||g.id)} <code>${esc(g.id)}</code> ${src(g.f,g.l)}</div>`).join('')||'<p class="sub">None.</p>'}
+    ${(x.rules||[]).length?`<h3>Record rules</h3>${x.rules.map(r=>`<div class="ev">${esc(r.name||r.id)} · ${esc(r.domain)} ${src(r.f,r.l)}</div>`).join('')}`:''}`;
+  }
+  if(i===5){ // UI & API
+    const vt={}; for(const v of x.views||[]) vt[v.type||'other']=(vt[v.type||'other']||0)+1;
+    const routes=d.controllers.flatMap(c=>c.routes.map(r=>({...r,f:c.file})));
+    return `<h3>Views (${(x.views||[]).length}) · ${(x.views||[]).filter(v=>v.inh).length} inherit another view</h3>${bars(Object.entries(vt).sort((a,b)=>b[1]-a[1]).map(([k,v])=>[k,v,'#7aa2ff']),'')}
+    <h3>Menus (${(x.menus||[]).length})</h3>${(x.menus||[]).map(mn=>`<div class="ev">${esc(mn.name||mn.id)} ${mn.parent?'<span class="tag">under '+esc(mn.parent)+'</span>':''} ${src(mn.f,mn.l)}</div>`).join('')||'<p class="sub">None.</p>'}
+    <h3>Window & report actions (${(x.actions||[]).length})</h3>${(x.actions||[]).slice(0,80).map(a=>`<div class="ev">${esc(a.name||a.id)} ${a.m?'→ <button class="lnk" data-model="'+esc(a.m)+'">'+esc(a.m)+'</button>':''} ${src(a.f,a.l)}</div>`).join('')||'<p class="sub">None.</p>'}
+    <h3>HTTP routes (${routes.length})</h3><table><tr><th>Path</th><th>Type · auth</th></tr>${routes.map(r=>`<tr><td><code>${esc(r.p.join(' '))}</code><div class="ev">${esc(r.fn)}() ${src(r.f,r.l)}</div></td><td>${esc(r.type)} · ${esc(r.auth||'user')}</td></tr>`).join('')}</table>
+    <h3>Frontend imports</h3><p>${Object.entries(d.js_imports||{}).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<button class="lnk" data-mod="${esc(k)}">@${esc(k)}</button> <span class="sub">×${v}</span>`).join(' · ')||'<span class="sub">None.</span>'}</p>`;
+  }
+  if(i===6){ // automation
+    return `<h3>Scheduled jobs (${(x.crons||[]).length})</h3>${(x.crons||[]).map(c=>`<div class="ev"><b>${esc(c.name||c.id)}</b> · every ${esc(c.interval||'?')} · <code>${esc(c.code)}</code> ${src(c.f,c.l)}</div>`).join('')||'<p class="sub">None.</p>'}
+    <h3>Server actions (${(x.server_actions||[]).length})</h3>${(x.server_actions||[]).map(c=>`<div class="ev">${esc(c.name||c.id)} ${src(c.f,c.l)}</div>`).join('')||'<p class="sub">None.</p>'}
+    <h3>Email templates (${(x.templates||[]).length})</h3>${(x.templates||[]).map(c=>`<div class="ev">${esc(c.id)} · ${esc(c.m||'')} ${src(c.f,c.l)}</div>`).join('')||'<p class="sub">None.</p>'}`;
+  }
+  return '';
+}
+
+async function modelPanel(model){
+  const info=S.M.models[model];
+  const ext=[info.module].concat(info.extenders);
+  $('panel').innerHTML=`<span class="chip"><i style="background:${esc(dcol(S.mods[info.module].domain))}"></i>Data model · ${esc(info.kind)}</span>
+  <h2 style="overflow-wrap:anywhere">${esc(model)}</h2>
+  <p>${esc(info.explanation||info.description||'')}</p>
+  <p class="sub">Owned by <button class="lnk" data-mod="${esc(info.module)}">${esc(info.module)}</button> · ${src(info.file,info.line)}${info.table?` · table <code>${esc(info.table)}</code>`:''}</p>
+  ${kpis([[info.fields,'fields (all modules)'],[info.extenders.length,'modules extend it'],[info.rel_in.length,'fields point here'],[info.rel_out.length,'models it links to'],[info.methods,'methods'],[info.mixins.length,'mixins']])}
+  <h3>Modules that add to this model (${ext.length})</h3><p>${ext.map(m=>`<button class="lnk" data-mod="${esc(m)}">${esc(m)}</button>`).join(', ')}</p>
+  <h3>Fields pointing to it (${info.rel_in.length})</h3><table><tr><th>Model.field</th><th>Type</th><th>Module</th></tr>${info.rel_in.slice(0,300).map(([sm,f,t,mod])=>`<tr><td><button class="lnk" data-model="${esc(sm)}">${esc(sm)}</button>.${esc(f)}</td><td>${esc(t)}</td><td><button class="lnk" data-mod="${esc(mod)}">${esc(mod)}</button></td></tr>`).join('')}</table>
+  <h3>Workflows on this model</h3><div id="mflows"><p class="sub">Loading…</p></div>
+  <h3>All fields, by contributing module</h3><div id="mf"><p class="sub">Loading fields from ${ext.length} module${ext.length>1?'s':''}…</p></div>`;
+  loadFlows().then(()=>{ const el=$('mflows'); if(!el||S.model!==model) return; const l=F.ent.entries.filter(e=>e.model===model); el.innerHTML=l.map(flowRow).join('')||'<p class="sub">No button, server action or scheduled job starts a method of this model.</p>'; });
+  const rows=[];
+  for(const mod of ext){ const d=await detailOf(mod); if(S.model!==model) return; for(const c of d.models) if(c.model===model) for(const f of c.fields) rows.push([mod,c,f]); }
+  $('mf').innerHTML=`<table><tr><th>Field</th><th>Type</th><th>Added by</th></tr>${rows.map(([mod,c,f])=>`<tr><td><a href="${esc(SRC_BASE+S.G.meta.sha+'/'+c.file+'#L'+f.l)}" target="_blank" rel="noopener">${esc(f.n)}</a>${f.s?`<div class="ev">${esc(f.s)}</div>`:''}</td><td>${esc(f.t)}${f.c?` → <button class="lnk" data-model="${esc(f.c)}">${esc(f.c)}</button>`:''}</td><td><button class="lnk" data-mod="${esc(mod)}">${esc(mod)}</button></td></tr>`).join('')}</table>`;
+}
+
+// ---------------------------------------------------------------- workflows (modeled from static analysis)
+const FEATURED=['sale.order:action_confirm','sale.advance.payment.inv:create_invoices','stock.picking:button_validate','account.move:action_post','purchase.order:button_confirm','account.payment.register:action_create_payments','purchase.order:action_create_invoice','stock.picking:action_assign','sale.order:action_cancel','crm.lead:action_set_won_rainbowman'];
+const HELPERS=new Set(['decimal.precision','ir.config_parameter','res.groups','res.users','ir.default','ir.model.data','res.lang','ir.model','res.currency','uom.uom','ir.sequence','ir.qweb','ir.ui.view']);
+const PROFILES={typical:'Typical: Sales, Inventory, Accounting, Purchase, CRM',trigger:'Minimal: only what this action needs',custom:'Custom apps…',all:'Every module (worst case)'};
+const F={ix:null,ent:null,entMap:{},profile:'typical',custom:new Set(['sale_management','stock','account']),depth:2,helpers:false,flow:null,steps:[],vis:[],pos:0,playing:false,speed:1,timer:null,instCache:{}};
+async function loadFlows(){
+  if(F.ent) return;
+  const [ent, ix] = await Promise.all([loadJSON('data/flows/entries.json','Workflows'), loadJSON('data/flows/methods.json','Method index')]);
+  F.ent=ent; F.ix=ix; for(const e of ent.entries) F.entMap[e.id]=e;
+}
+window.F=F; window.flowView=(...a)=>flowView(...a);
+function installSet(apps){
+  const key=[...apps].sort().join(','); if(F.instCache[key]) return F.instCache[key];
+  const inst=new Set(); const add=m=>{ if(inst.has(m)||!S.mods[m]) return; inst.add(m); for(const d of S.mods[m].depends) add(d); };
+  apps.forEach(add);
+  for(let changed=true; changed;){ changed=false;
+    for(const m of S.G.modules){ const ai=m.auto_install; if(inst.has(m.name)||!ai||m.installable===false||m.domain==='tests') continue;
+      const need=Array.isArray(ai)?ai:m.depends; if(need.length&&need.every(d=>inst.has(d))){ add(m.name); changed=true; } } }
+  return F.instCache[key]=inst;
+}
+function profileSet(entry){
+  if(F.profile==='all') return installSet(S.G.modules.filter(m=>m.domain!=='tests'&&m.installable!==false).map(m=>m.name));
+  if(F.profile==='trigger') return installSet(entry?entry.tmods:[]);
+  if(F.profile==='custom') return installSet([...F.custom]);
+  if(F.profile==='server'&&S.instSet) return S.instSet;
+  return installSet(F.ent.typical_apps);
+}
+class FlowEngine{
+  constructor(ix,inst,maxDepth){ this.ix=ix; this.inst=inst; this.maxD=maxDepth; this.MAX=110; this.lv=n=>(S.mods[n]?.metrics.level)||0; }
+  mixins(M){ return [...new Set((this.ix.mixins[M]||[]).filter(([x,mod])=>this.inst.has(mod)).map(([x])=>x))].sort(); }
+  chain(M,n,seen=new Set()){ if(seen.has(M)) return []; seen.add(M); const out=[];
+    for(const mx of this.mixins(M)) for(const i of this.chain(mx,n,seen)) if(!out.includes(i)) out.push(i);
+    const own=((this.ix.methods[M]||{})[n]||[]).filter(i=>this.inst.has(i[0])).sort((a,b)=>(this.lv(a[0])-this.lv(b[0]))||(a[0]<b[0]?-1:a[0]>b[0]?1:0)||(a[2]-b[2]));
+    for(const i of own) if(!out.includes(i)) out.push(i); return out; }
+  comodel(M,f,seen=new Set()){ if(seen.has(M)) return null; seen.add(M);
+    for(const [fn,co,mod] of this.ix.fields[M]||[]) if(fn===f&&this.inst.has(mod)) return co;
+    for(const mx of this.mixins(M)){ const c=this.comodel(mx,f,seen); if(c) return c; } return null; }
+  resolve(M,r){ let model,path; if(r[0]==='self'){model=M;path=r.slice(1);} else if(r[0]==='env'&&r.length>1){model=r[1];path=r.slice(2);} else return null;
+    for(const f of path){ model=this.comodel(model,f); if(!model) return null; } return model; }
+  flow(M,n){ this.steps=[]; this.exp=new Set(); const ch=this.chain(M,n); if(!ch.length) return []; this.run(ch,ch.length-1,M,n,0,null,null,'entry',[M+'.'+n]); return this.steps; }
+  add(o){ o.i=this.steps.length; this.steps.push(o); return o.i; }
+  run(ch,idx,M,n,d,p,fl,k,path){ if(this.steps.length>=this.MAX) return;
+    const [mod,f,l,e,doc,sl,calls,raises]=ch[idx];
+    const sid=this.add({k,mo:M,me:n,mod,f:this.ix.files[f],l,e,doc,d,p,fl,r:raises,ch:k!=='super'&&ch.length>1?ch.map(c=>c[0]):null});
+    this.exp.add(M+'.'+n+'@'+mod+':'+l);
+    for(const c of calls) if(!sl||c[1]<sl) this.call(c,M,d,sid,path);
+    if(sl){ if(idx>0) this.run(ch,idx-1,M,n,d,sid,sl,'super',path); else this.steps[sid].base=1; }
+    else if(idx>0) this.steps[sid].replaces=1;
+    for(const c of calls) if(sl&&c[1]>=sl) this.call(c,M,d,sid,path); }
+  call(c,M,d,p,path){ if(this.steps.length>=this.MAX) return; const [name,line,recv]=c; const tm=this.resolve(M,recv); if(!tm) return;
+    if(c.length>3){ this.add({k:'db',op:name,mo:tm,d:d+1,p,fl:line}); return; }
+    const ch=this.chain(tm,name); if(!ch.length) return; const top=ch[ch.length-1]; const key=tm+'.'+name;
+    if(d+1>this.maxD||path.includes(key)||this.exp.has(key+'@'+top[0]+':'+top[2])){
+      this.add({k:'call',mo:tm,me:name,mod:top[0],f:this.ix.files[top[1]],l:top[2],e:top[3],doc:top[4],d:d+1,p,fl:line,cut:path.includes(key)?'recursion':(d+1<=this.maxD?'seen':'depth')}); return; }
+    this.run(ch,ch.length-1,tm,name,d+1,p,line,'call',path.concat(key)); }
+}
+const human=s=>String(s||'').replace(/^_+/,'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+const tableOf=m=>(S.M.models[m]?.table)||m.replace(/\./g,'_');
+function stepTitle(s){
+  if(s.k==='db') return `${({create:'Create',write:'Update',unlink:'Delete',copy:'Duplicate'})[s.op]||s.op} ${s.mo}`;
+  return S.persp==='business' ? human(s.me) : `${s.me}()`;
+}
+function stepSentence(s,steps,entry){
+  const par=s.p!=null?steps[s.p]:null;
+  if(s.k==='entry'){ const t=entry.triggers[0]; return `${t.kind==='button'?`A user clicks “${esc(t.label)}”`:t.kind==='scheduled job'?`The scheduler runs “${esc(t.label)}”${t.every?' every '+esc(t.every):''}`:`A user runs the action “${esc(t.label)}”`} on <b>${esc(s.mo)}</b>. Odoo calls <code>${esc(s.me)}()</code>, starting with the most specialised version, in <b>${esc(s.mod)}</b>.`; }
+  if(s.k==='super') return `<b>${esc(par?.mod)}</b> hands over to the version of <code>${esc(s.me)}()</code> in <b>${esc(s.mod)}</b> by calling <code>super()</code>.`;
+  if(s.k==='db') return `${({create:'Creates new records in',write:'Writes changes to',unlink:'Deletes records from',copy:'Duplicates records in'})[s.op]||'Touches'} the <code>${esc(tableOf(s.mo))}</code> table (${esc(s.mo)}), from <code>${esc(par?.me)}()</code>.`;
+  const rel = par && par.mo!==s.mo ? ` on related <b>${esc(s.mo)}</b> records` : '';
+  return `<code>${esc(par?.me)}()</code> calls <code>${esc(s.me)}()</code>${rel}, implemented in <b>${esc(s.mod)}</b>.`;
+}
+function buildFlow(entry){
+  const inst=profileSet(entry);
+  const eng=new FlowEngine(F.ix,inst,F.depth);
+  const steps=eng.flow(entry.model,entry.method);
+  const hidden=new Set();
+  if(!F.helpers) for(const s of steps){ if(s.i>0&&(HELPERS.has(s.mo)||(s.p!=null&&hidden.has(s.p)))) hidden.add(s.i); }
+  return {steps,vis:steps.filter(s=>!hidden.has(s.i)).map(s=>s.i),inst,hiddenN:hidden.size};
+}
+function flowsHome(){
+  S.view='flows'; S.sel=null; S.model=null; clearTimers(); stopPlay(); setHash('flows'); crumbs();
+  addEls([]); setHint(''); $('player').hidden=true;
+  $('panel').innerHTML='<p class="sub">Loading workflows…</p>';
+  loadFlows().then(()=>{ if(S.view==='flows') renderFlowList(); }).catch(err=>$('panel').innerHTML=`<p class="sub">Could not load workflows: ${esc(err.message)}</p>`);
+  drawFlowGallery();
+}
+function drawFlowGallery(){
+  // the canvas shows featured flows as cards placed on the map of domains
+  loadFlows().then(()=>{ if(S.view!=='flows') return;
+    const els=[]; FEATURED.filter(id=>F.entMap[id]).forEach((id,i)=>{ const e=F.entMap[id]; const m=S.M.models[e.model]; const d=m?S.mods[m.module].domain:'core';
+      els.push({group:'nodes',classes:'model',data:{id:'FL:'+id,ref:id,l:`${e.label} · ${e.model}`,c:dcol(d),fs:15},position:{x:(i%2)*460,y:Math.floor(i/2)*90}}); });
+    addEls(els); cy.fit(undefined,pad()); setHint('Pick a workflow to watch it run through the modules');
+  });
+}
+function renderFlowList(filter){
+  const inst=profileSet(null); const v=(filter||'').toLowerCase();
+  const avail=F.ent.entries.filter(e=>F.profile==='trigger'||F.profile==='all'||e.tmods.some(m=>inst.has(m)));
+  const list=avail.filter(e=>!v||e.id.toLowerCase().includes(v)||String(e.label).toLowerCase().includes(v)).slice(0,250);
+  $('panel').innerHTML=`<span class="chip">Animated workflows</span><h2>How actions travel through the system</h2>
+  <p>${fmt(F.ent.entries.length)} actions a user or the scheduler can start (buttons, server actions, scheduled jobs). Pick one to watch the code run from module to module, with every step linked to its source.</p>
+  <div class="note">Modeled from static code analysis, not recorded at runtime: conditions are not evaluated, and the order of overrides follows module dependencies for the chosen set of installed modules.</div>
+  ${profileControls(false)}
+  <h3>Featured</h3>${FEATURED.filter(id=>F.entMap[id]).map(id=>flowRow(F.entMap[id])).join('')}
+  <h3>All workflows available in this profile (${fmt(avail.length)})</h3>
+  <input id="fq" type="search" placeholder="Filter by model, method or label" value="${esc(filter||'')}" style="width:100%;background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:16px;margin-bottom:8px">
+  <div id="flist">${list.map(flowRow).join('')}${avail.length>list.length&&!v?`<p class="sub">Showing 250 — filter to find more.</p>`:''}</div>`;
+  bindProfile(()=>renderFlowList($('fq').value));
+  $('fq').oninput=e=>{ const val=e.target.value; clearTimeout(F.ft); F.ft=setTimeout(()=>{ renderFlowList(val); const f=$('fq'); f.focus(); f.setSelectionRange(val.length,val.length); },250); };
+}
+function flowRow(e){ const k=e.triggers[0]?.kind||''; const t=e.typ; return `<details style="padding:2px 0"><summary><button class="lnk" data-flow="${esc(e.id)}">${esc(e.label)}</button><span class="tag">${esc(k)}</span><span class="n">${t?`${t[1]} modules`:''}</span></summary><div class="ev"><code>${esc(e.model)}.${esc(e.method)}()</code> · from ${e.tmods.map(esc).join(', ')}</div></details>`; }
+function profileControls(inFlow){
+  const apps=S.G.modules.filter(m=>m.application).sort((a,b)=>a.name<b.name?-1:1);
+  return `<h3>Installed modules to simulate</h3>
+  <select id="prof" style="width:100%;background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:9px;font-size:15px;color:var(--ink)">${Object.entries(PROFILES).map(([k,l])=>`<option value="${k}" ${k===F.profile?'selected':''}>${esc(l)}</option>`).join('')}</select>
+  ${F.profile==='custom'?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px">${apps.map(a=>`<label class="chip" style="cursor:pointer"><input type="checkbox" data-app="${esc(a.name)}" ${F.custom.has(a.name)?'checked':''}> ${esc(a.title)}</label>`).join('')}</div>`:''}
+  ${inFlow?`<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:13.5px"><label>Detail <select id="depth" style="background:var(--bg3);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px">${[1,2,3].map(d=>`<option ${d===F.depth?'selected':''} value="${d}">${['','Main steps','Detailed','Deep'][d]}</option>`).join('')}</select></label><label><input type="checkbox" id="helpers" ${F.helpers?'checked':''}> Show framework helpers</label></div>`:''}`;
+}
+function bindProfile(again){
+  const p=$('prof'); if(p) p.onchange=()=>{ F.profile=p.value; again(); };
+  document.querySelectorAll('[data-app]').forEach(c=>c.onchange=()=>{ c.checked?F.custom.add(c.dataset.app):F.custom.delete(c.dataset.app); again(); });
+  const d=$('depth'); if(d) d.onchange=()=>{ F.depth=+d.value; again(); };
+  const h=$('helpers'); if(h) h.onchange=()=>{ F.helpers=h.checked; again(); };
+}
+async function flowView(id, keepPos){
+  await loadFlows(); const entry=F.entMap[id]; if(!entry) return flowsHome();
+  S.view='flow'; S.sel=null; S.model=null; clearTimers(); stopPlay(); setHash('wf-'+enc(entry.model)+'-AT-'+enc(entry.method));
+  const {steps,vis,inst,hiddenN}=buildFlow(entry);
+  F.flow=entry; F.steps=steps; F.vis=vis; F.hiddenN=hiddenN; F.pos=keepPos?Math.min(F.pos,vis.length-1):0;
+  // lanes = modules in order of first appearance; x = execution order
+  const lanes=[]; for(const i of vis){ const s=steps[i]; const ln=s.mod||steps[s.p]?.mod; if(ln&&!lanes.includes(ln)) lanes.push(ln); }
+  const laneOf=s=>lanes.indexOf(s.mod||steps[s.p]?.mod);
+  const els=[]; const X=210, Y=120;
+
+  vis.forEach((i,o)=>{ const s=steps[i]; const lab=stepTitle(s)+(s.k==='db'?'':`\n${s.mo}`); 
+    els.push({group:'nodes',classes:'step '+(s.k==='db'?'db':s.k),data:{id:'S'+i,si:o,l:lab,c:s.k==='db'?'#5fd0c5':dcol(S.mods[s.mod]?.domain),fs:12,mw:Math.max(110,Math.max(...lab.split('\n').map(x=>x.length))*7.2+22)},position:{x:o*X,y:laneOf(s)*Y}});
+    if(s.r&&s.r.length) els.push({group:'nodes',classes:'fail',data:{id:'R'+i,l:'✕ '+s.r.join(', '),c:'#ff6b6b',fs:11,mw:Math.max(80,s.r.join(', ').length*6.6+30)},position:{x:o*X,y:laneOf(s)*Y+52}});
+  });
+  // execution order: one edge from each visible step to the next
+  vis.forEach((i,o)=>{ const s=steps[i];
+    if(o>0) els.push({group:'edges',classes:'wf '+(s.k==='super'?'sup':s.k==='db'?'dbe':''),data:{id:'W'+i,source:'S'+vis[o-1],target:'S'+i,w:2,c:s.k==='super'?'#ff8fa3':s.k==='db'?'#5fd0c5':'#bba9c9',l:s.k==='super'?'super()':''}});
+    if(s.r&&s.r.length) els.push({group:'edges',classes:'failedge',data:{id:'RW'+i,source:'S'+i,target:'R'+i,w:1.5,c:'#ff6b6b'}}); });
+  F.lanes=lanes.map((ln,j)=>({ln,y:j*Y}));
+  addEls(els); setFlow();
+  $('lanes').innerHTML=F.lanes.map(l=>`<button data-mod="${esc(l.ln)}" style="--c:${esc(dcol(S.mods[l.ln]?.domain))}">${esc(l.ln)}</button>`).join(''); $('lanes').hidden=false; placeLanes();
+  $('player').hidden=false; setHint('');
+  flowPanel(); crumbs(); setStep(F.pos, true);
+}
+function flowPanel(){
+  const e=F.flow, steps=F.steps, vis=F.vis;
+  const mods=[...new Set(vis.map(i=>steps[i].mod).filter(Boolean))];
+  const dbs=vis.filter(i=>steps[i].k==='db').length, fails=vis.filter(i=>steps[i].r?.length).length;
+  $('panel').innerHTML=`<span class="chip">Workflow · modeled</span><button class="lnk" data-go="flows" style="margin-left:6px">All workflows</button>
+  <h2>${esc(e.label)}</h2><p class="sub"><code>${esc(e.model)}.${esc(e.method)}()</code> · ${e.triggers.map(t=>`${esc(t.kind)} in ${esc(t.mod)} ${src(t.f,t.l)}`).slice(0,3).join(' · ')}</p>
+  ${kpis([[vis.length,'steps'],[mods.length,'modules involved'],[dbs,'database writes'],[fails,'steps that can fail'],[new Set(mods.map(m=>S.mods[m]?.domain)).size,'domains'],[F.hiddenN,'helper steps hidden']])}
+  <div class="note">Modeled from static code analysis, not a runtime trace. Conditions and loops are not evaluated; override order follows module dependencies for the selected profile${steps.length>=110?'; the flow was cut at 110 steps':''}.</div>
+  ${profileControls(true)}
+  <h3 id="stepHead"></h3><div id="stepCard"></div>
+  <h3>All steps</h3><div id="stepList">${vis.map((i,o)=>{const s=steps[i]; return `<button class="srow" data-step="${o}" style="padding-left:${6+s.d*14}px"><span class="dot" style="background:${s.k==='db'?'#5fd0c5':dcol(S.mods[s.mod]?.domain)}"></span>${s.k==='super'?'↳ ':''}${esc(stepTitle(s))}<small>${esc(s.k==='db'?tableOf(s.mo):s.mod)}</small></button>`}).join('')}</div>`;
+  bindProfile(()=>flowView(F.flow.id));
+}
+function setStep(o, instant){
+  if(!F.vis.length) return; o=Math.max(0,Math.min(F.vis.length-1,o)); F.pos=o;
+  const i=F.vis[o], s=F.steps[i];
+  cy.batch(()=>{ cy.nodes('.step,.fail').forEach(n=>{ const si=n.id().startsWith('R')?F.vis.indexOf(+n.id().slice(1)):n.data('si'); n.removeClass('cur done future'); n.addClass(si<o?'done':si===o?'cur':'future'); });
+    cy.edges().forEach(ed=>{ const t=cy.getElementById(ed.data('target')); const ti=t.data('si') ?? F.vis.indexOf(+t.id().slice(1)); ed.removeClass('done future flow'); ed.addClass(ti<o?'done':ti===o?'flow':'future'); }); });
+  setFlow();
+  const node=cy.getElementById('S'+i);
+  if(instant) cy.zoom({level:0.9,position:node.position()});
+  cy.stop(); cy.animate({center:{eles:node},zoom:Math.max(0.55,Math.min(1.1,cy.zoom()))},{duration:instant?0:380});
+  const par=s.p!=null?F.steps[s.p]:null;
+  $('stepHead').textContent=`Step ${o+1} of ${F.vis.length}`;
+  $('stepCard').innerHTML=`<p style="font:500 19px/1.3 var(--hd);margin:0 0 6px">${esc(stepTitle(s))}</p><p>${stepSentence(s,F.steps,F.flow)}</p>
+   ${s.doc?`<p class="sub">What it does (from the code): ${esc(s.doc)}</p>`:''}
+   <p class="sub">${s.f?`Where: ${src(s.f,s.l)}${s.e&&s.e!==s.l?`–${esc(s.e)}`:''}`:''}${par&&s.fl?` · called from ${src(par.f,s.fl)}`:''}</p>
+   ${s.mod?`<p class="sub">Module: <button class="lnk" data-mod="${esc(s.mod)}">${esc(s.mod)}</button> · ${esc(S.doms[S.mods[s.mod]?.domain]?.title||'')} · model <button class="lnk" data-model="${esc(s.mo)}">${esc(s.mo)}</button></p>`:`<p class="sub">Model <button class="lnk" data-model="${esc(s.mo)}">${esc(s.mo)}</button></p>`}
+   ${s.ch?`<div class="note">${s.ch.length} modules implement <code>${esc(s.me)}()</code>, run from the last to the first: ${s.ch.slice().reverse().map(esc).join(' → ')}</div>`:''}
+   ${s.r?.length?`<div class="note" style="border-color:#ff6b6b">Alternative path: this step can stop the whole action by raising <b>${s.r.map(esc).join(', ')}</b> (for example a validation failure); the changes are then rolled back.</div>`:''}
+   ${s.replaces?'<div class="note">This version does not call super(): the versions below it are skipped.</div>':''}
+   ${s.base?'<div class="note">super() continues into the Odoo framework itself (outside the addons).</div>':''}
+   ${s.cut?`<div class="note">Not expanded here: ${({seen:'already shown earlier in this flow',depth:'beyond the chosen detail level',recursion:'calls itself again'})[s.cut]}.</div>`:''}`;
+  document.querySelectorAll('.srow').forEach(b=>b.classList.toggle('on',+b.dataset.step===o));
+  const cur=document.querySelector('.srow.on'); if(cur&&!instant) cur.scrollIntoView({block:'nearest'});
+  $('pPos').textContent=`${o+1} / ${F.vis.length}`; $('pBar').style.width=((o+1)/F.vis.length*100)+'%';
+  if(o>=F.vis.length-1) stopPlay();
+}
+function placeLanes(){ if(S.view!=='flow') { $('lanes').hidden=true; return; } const z=cy.zoom(), py=cy.pan().y; [...$('lanes').children].forEach((b,j)=>{ b.style.top=(F.lanes[j].y*z+py-14)+'px'; }); }
+cy.on('viewport',placeLanes);
+function stopPlay(){ F.playing=false; clearTimeout(F.timer); const b=$('pPlay'); if(b){ b.textContent='▶'; b.setAttribute('aria-label','Play'); } }
+function tick(){ if(!F.playing) return; if(F.pos>=F.vis.length-1) return stopPlay(); setStep(F.pos+1); F.timer=setTimeout(tick,1500/F.speed); }
+function togglePlay(){ if(F.playing) return stopPlay(); if(F.pos>=F.vis.length-1) setStep(0); F.playing=true; $('pPlay').textContent='⏸'; $('pPlay').setAttribute('aria-label','Pause'); F.timer=setTimeout(tick,600/F.speed); }
+$('pPlay').onclick=togglePlay; $('pNext').onclick=()=>{stopPlay();setStep(F.pos+1)}; $('pPrev').onclick=()=>{stopPlay();setStep(F.pos-1)};
+$('pReplay').onclick=()=>{ stopPlay(); setStep(0); togglePlay(); };
+$('pSpeed').onchange=e=>{ F.speed=+e.target.value; };
+document.addEventListener('keydown',e=>{ if(S.view!=='flow'||e.target.closest('input,select,textarea')) return;
+  if(e.key===' '){e.preventDefault();togglePlay();} else if(e.key==='ArrowRight'){stopPlay();setStep(F.pos+1);} else if(e.key==='ArrowLeft'){stopPlay();setStep(F.pos-1);} });
+document.addEventListener('click',e=>{ const b=e.target.closest('[data-step],[data-flow]'); if(!b) return; if(b.dataset.flow) return flowView(b.dataset.flow); stopPlay(); setStep(+b.dataset.step); });
+
+// ---------------------------------------------------------------- chrome
+function crumbs(){
+  const wf=S.view==='flows'||S.view==='flow';
+  $('vMods').setAttribute('aria-pressed',!wf); $('vFlows').setAttribute('aria-pressed',wf); $('persp').style.display=wf?'none':''; $('legend').style.display=wf?'none':'';
+  if(!wf) $('player').hidden=true;
+  if(S.view!=='flow') $('lanes').hidden=true;
+  $('foot').style.display=S.view==='flow'?'none':'';
+  if(wf){ $('crumbs').innerHTML=`<button data-go="flows">Workflows</button>`+(S.view==='flow'&&F.flow?`<span>/</span><span>${esc(F.flow.label)}</span>`:''); return; }
+  const parts=[`<button data-go="universe">Universe</button>`];
+  if(S.view==='map'||S.view==='focus'||S.view==='model'){
+    const d = S.sel ? S.mods[S.sel]?.domain : S.domain || (S.model && S.mods[S.M.models[S.model]?.module]?.domain);
+    if(d) parts.push(`<button data-dom="${esc(d)}">${esc(S.doms[d].title)}</button>`); else parts.push(`<button data-go="map">All modules</button>`);
+    if(S.view==='model') parts.push(`<span>${esc(S.model)}</span>`);
+    else if(S.sel) parts.push(`<span>${esc(S.sel)}${S.view==='focus'?' · connections':''}</span>`);
+  }
+  $('crumbs').innerHTML=parts.join('<span>/</span>');
+}
+function renderPersp(){
+  $('persp').innerHTML=Object.entries(PERSP).map(([k,p])=>`<button aria-pressed="${k===S.persp}" data-p="${k}" title="${esc(p.d)}">${esc(p.l)}</button>`).join('');
+  $('legend').innerHTML=PERSP[S.persp].t.map(t=>`<button aria-pressed="${S.on.has(t)}" data-et="${t}"><i style="background:${ETYPE[t].c}"></i>${esc(ETYPE[t].l)}</button>`).join('');
+}
+function rerender(){
+  if(S.view==='domains') domainsView();
+  else if(S.view==='map'){ if(S.sel) selectInMap(S.sel); else if(S.domain) highlightDomain(S.domain); else mapView(); }
+  else if(S.view==='focus') focusView(S.sel,S.expand);
+  else if(S.view==='model') modelView(S.model);
+  else if(S.view==='flow') flowView(F.flow.id,true);
+}
+let hashLock=false;
+function setHash(h){ if(location.hash.slice(1)!==h){ hashLock=true; history.replaceState(null,'','#'+h); hashLock=false; } }
+function route(){
+  const h=location.hash.slice(1);
+  if(h.startsWith('m-')&&S.mods[dec(h.slice(2))]) return selectInMap(dec(h.slice(2)));
+  if(h.startsWith('f-')&&S.mods[dec(h.slice(2))]) return focusView(dec(h.slice(2)));
+  if(h.startsWith('d-')&&S.doms[dec(h.slice(2))]) return mapView(dec(h.slice(2)));
+  if(h.startsWith('model-')&&S.M.models[dec(h.slice(6))]) return modelView(dec(h.slice(6)));
+  if(h==='map') return mapView();
+  if(h==='flows') return flowsHome();
+  if(h.startsWith('wf-')&&h.includes('-AT-')){ const [a,b]=h.slice(3).split('-AT-'); return flowView(dec(a)+':'+dec(b)); }
+  domainsView();
+}
+function openModule(n){ if(!S.mods[n]) return; if(S.view==='focus') focusView(n); else selectInMap(n); }
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-mod],[data-dom],[data-model],[data-go],[data-p],[data-et]'); if(!t) return;
+  if(t.dataset.mod) openModule(t.dataset.mod);
+  else if(t.dataset.dom) mapView(t.dataset.dom);
+  else if(t.dataset.model) modelView(t.dataset.model);
+  else if(t.dataset.go==='universe') domainsView();
+  else if(t.dataset.go==='map') mapView();
+  else if(t.dataset.go==='flows') flowsHome();
+  else if(t.dataset.p){ S.persp=t.dataset.p; S.on=new Set(Object.keys(ETYPE)); renderPersp(); rerender(); }
+  else if(t.dataset.et){ const k=t.dataset.et; S.on.has(k)?S.on.delete(k):S.on.add(k); renderPersp(); rerender(); }
+});
+cy.on('tap','node',ev=>{
+  const n=ev.target, id=n.id();
+  if(id.startsWith('D:')) return mapView(id.slice(2));
+  if(id.startsWith('G:')) return highlightDomain(id.slice(2));
+  if(id.startsWith('LBL:')||id.startsWith('MORE:')) return;
+  if(id.startsWith('FL:')) return flowView(n.data('ref'));
+  if(S.view==='flow'){ if(id.startsWith('S')){ stopPlay(); setStep(n.data('si')); } else if(id.startsWith('L:')) selectInMap(id.slice(2)); return; }
+  if(S.view==='focus'){
+    if(n.data('key')){ const ex=new Set(S.expand); ex.add(n.data('key')); return focusView(S.sel,ex); }
+    if(n.data('ref')) return focusView(n.data('ref'));
+    return;
+  }
+  if(S.view==='model'){ const r=n.data('ref'); if(!r) return; if(id.startsWith('MM:')) return selectInMap(r); return modelView(r); }
+  if(S.mods[id]) selectInMap(id);
+});
+cy.on('dbltap','node',ev=>{ const id=ev.target.id(); if(S.view==='map'&&S.mods[id]) focusView(id); });
+cy.on('tap',ev=>{ if(ev.target===cy&&S.view==='map'){ if(S.domain) highlightDomain(S.domain); else { S.sel=null; cy.edges().remove(); cy.elements().removeClass('dim hl focus wave wave0'); overviewPanel(); crumbs(); } } });
+$('fit').onclick=()=>cy.animate({fit:{eles:cy.elements(),padding:pad()},duration:400});
+$('back').onclick=()=>{ if(S.view==='flow') return flowsHome(); if(S.view==='flows') return domainsView(); if(S.view==='model'||S.view==='focus'){ const d=S.sel?S.mods[S.sel].domain:S.mods[S.M.models[S.model].module].domain; mapView(d);} else if(S.view==='map') domainsView(); };
+let rz; addEventListener('resize',()=>{ clearTimeout(rz); rz=setTimeout(()=>{ cy.resize(); cy.fit(undefined,pad()); },150); });
+addEventListener('hashchange',()=>{ if(!hashLock) route(); });
+
+// search
+const q=$('q'), res=$('results'); let hits=[], hi=0;
+function search(){
+  const v=q.value.trim().toLowerCase(); if(v.length<2){res.style.display='none';return;}
+  const mh=S.G.modules.filter(m=>m.name.includes(v)||(m.title||'').toLowerCase().includes(v)).sort((a,b)=>(a.name.indexOf(v)-b.name.indexOf(v))||a.name.length-b.name.length).slice(0,10).map(m=>({k:'mod',id:m.name,l:m.name,s:m.title}));
+  const xh=Object.keys(S.M.models).filter(k=>k.includes(v)).sort((a,b)=>(a.indexOf(v)-b.indexOf(v))||a.length-b.length).slice(0,10).map(k=>({k:'model',id:k,l:k,s:'model · '+S.M.models[k].module}));
+  hits=mh.concat(xh); hi=0;
+  res.innerHTML=hits.map((h,i)=>`<button class="${i===0?'on':''}" data-i="${i}">${esc(h.l)}<small>${esc(h.s)}</small></button>`).join('')||'<button disabled>No match</button>';
+  res.style.display='block';
+}
+function pick(i){ const h=hits[i]; if(!h) return; res.style.display='none'; q.value=''; q.blur(); if(h.k==='mod') selectInMap(h.id); else modelView(h.id); }
+q.addEventListener('input',search);
+q.addEventListener('keydown',e=>{ if(e.key==='Enter'){e.preventDefault();pick(hi);} else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault(); hi=(hi+(e.key==='ArrowDown'?1:-1)+hits.length)%Math.max(1,hits.length); [...res.children].forEach((b,i)=>b.classList.toggle('on',i===hi));} else if(e.key==='Escape'){res.style.display='none';} });
+res.addEventListener('click',e=>{ const b=e.target.closest('button[data-i]'); if(b) pick(+b.dataset.i); });
+document.addEventListener('click',e=>{ if(!e.target.closest('.search')) res.style.display='none'; });
+
+// ---------------------------------------------------------------- boot
+(async()=>{
+  try{
+    S.G = await loadJSON('data/graph.json','Module graph');
+    S.M = await loadJSON('data/models.json','Model index');
+  }catch(err){ $('prog').textContent='Could not load the knowledge model: '+err.message; return; }
+  for(const d of S.G.domains) S.doms[d.id]=d;
+  for(const m of S.G.modules){ S.mods[m.name]=m; S.out[m.name]=[]; S.inn[m.name]=[]; }
+  for(const e of S.G.edges){ if(!S.mods[e.t]) continue; S.out[e.s].push(e); S.inn[e.t].push(e); }
+  const meta=S.G.meta;
+  $('foot').innerHTML=`<span>Commit <code>${esc(meta.sha.slice(0,8))}</code></span><span>Analyzed ${esc(meta.generated_at.slice(0,16).replace('T',' '))} UTC</span><span>${fmt(S.G.edges.length)} typed relations, each linked to source</span><span>Static analysis · installed set not verified</span>`;
+  for(const [k,u] of [['diff','data/diff.json'],['installed','data/installed.json']]){ try{ const r=await fetch(u); if(r.ok) S[k]=await r.json(); }catch(e){} }
+  if(S.installed){ S.instSet=new Set(S.installed.modules); PROFILES.server=`Installed on ${S.installed.host} (${S.installed.modules.length} modules)`; F.profile='server'; }
+  renderPersp(); route(); $('loading').remove(); requestAnimationFrame(flowLoop);
+})();
+}
+</script>
+</body>
+</html>

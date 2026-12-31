@@ -105,7 +105,7 @@ prepare() {
   rollback() {
     trap - ERR
     set +e
-    echo SAAS_PREPARE_ROLLBACK
+    echo "SAAS_PREPARE_ROLLBACK at_line=${1:-?} cmd=${2:0:80}"
     cp -p "$BK/odoo.conf.pre-saas-$ts" "$CONF"
     if (( renamed )); then
       systemctl stop odoo20.service
@@ -118,13 +118,13 @@ prepare() {
     exit 1
   }
 
-  trap rollback ERR   # any failure from here on restores config, database name and nginx
+  trap 'rollback "$LINENO" "$BASH_COMMAND"' ERR   # any failure from here on restores config, database name and nginx
   if db_exists "$OLD_DB" && ! db_exists "$MAIN_DB"; then
     systemctl stop odoo20.service
     if odoo_as "$PY" "$BIN" db -c "$CONF" rename "$OLD_DB" "$MAIN_DB" >/dev/null 2>&1; then
       renamed=1; echo "SAAS_MAIN_DB_RENAMED $OLD_DB->$MAIN_DB"
     else
-      echo SAAS_RENAME_FAILED; rollback
+      echo SAAS_RENAME_FAILED; rollback rename "db rename"
     fi
   fi
   set_conf list_db False
@@ -175,17 +175,20 @@ server {
 EOF
     chmod 0644 "$SITE"
     ln -sfn "$SITE" "$LINK"
-    nginx -t >/dev/null 2>&1 || rollback
+    if ! nginx -t >"$tmp/nginx-t.log" 2>&1; then
+      grep -E 'emerg|error' "$tmp/nginx-t.log" | tail -n 3 | sed 's/^/SAAS_NGINX_TEST: /'
+      rollback nginx-test "nginx -t"
+    fi
     systemctl reload nginx
     echo SAAS_NGINX_TENANTS_SITE_CREATED
   fi
 
   systemctl restart odoo20.service
-  wait_up || rollback
+  wait_up || rollback health "wait_up"
   local pub mgr
   pub=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "https://$BASE/web/login" || true)
   mgr=$(curl -s -m 20 -H "Host: $BASE" "http://127.0.0.1:$(http_port)/web/database/manager" | grep -c 'disabled by the administrator' || true)
-  [[ "$pub" == 200 && "$mgr" -ge 1 ]] || { echo "SAAS_ACCEPTANCE_FAILED public=$pub manager_disabled=$mgr"; rollback; }
+  [[ "$pub" == 200 && "$mgr" -ge 1 ]] || { echo "SAAS_ACCEPTANCE_FAILED public=$pub manager_disabled=$mgr"; rollback acceptance "checks"; }
   trap - ERR
   echo "SAAS_PREPARE_OK public=$pub database_manager=disabled dbfilter=^%d\$ main_db=$MAIN_DB"
   echo "backup=$BK/pre-saas-$ts-$src_db.dump" >> "$secret"

@@ -1,0 +1,122 @@
+name: DRVO intelligence · odoo-20 architecture
+# Static, read-only analysis of tarek-saad-dev/odoo-20. No secrets, no production access.
+# - pull_request / push: unit tests of tools/drvo_intel
+# - schedule (hourly): re-analyse only when odoo-20 main has a new commit, diff against the last snapshot
+# - workflow_dispatch: analyse any branch/SHA; "proposed" runs diff an unmerged branch against the committed snapshot
+on:
+  pull_request:
+    paths: ['tools/drvo_intel/**', '.github/workflows/drvo-intel-odoo.yml']
+  push:
+    branches: [main]
+    paths: ['tools/drvo_intel/**', '.github/workflows/drvo-intel-odoo.yml']
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'odoo-20 branch, tag or 40-char SHA to analyse'
+        required: true
+        default: 'main'
+        type: string
+      label:
+        description: 'committed = becomes the new baseline; proposed = compared with the baseline only'
+        required: true
+        default: committed
+        type: choice
+        options: [committed, proposed]
+permissions: {}
+concurrency: { group: drvo-intel-odoo, cancel-in-progress: false }
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+jobs:
+  test:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - run: python3 -m pip install --user -q 'lxml==6.1.3' 'networkx==3.7'
+      - run: python3 -B -m unittest discover -s tools/drvo_intel/tests -v
+
+  analyze:
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == 'tarek-saad-dev/drvo-infrastructure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions: { contents: read, actions: read }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REF: ${{ inputs.ref || 'main' }}
+      LABEL: ${{ inputs.label || 'committed' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - name: Resolve target commit and previous baseline
+        id: plan
+        run: |
+          set -Eeuo pipefail
+          [[ "$REF" =~ ^[A-Za-z0-9._/-]{1,100}$ ]] || { echo 'invalid ref'; exit 1; }
+          [[ "$LABEL" == committed || "$LABEL" == proposed ]]
+          sha=$(gh api "repos/tarek-saad-dev/odoo-20/commits/$REF" --jq .sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          prev_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=drvo-intel-odoo-baseline&per_page=20" \
+            --jq '[.artifacts[] | select(.expired == false)][0].workflow_run.id // empty')
+          echo "prev_run=$prev_run" >> "$GITHUB_OUTPUT"
+          prev_sha=""
+          if [[ -n "$prev_run" ]]; then
+            gh run download "$prev_run" -n drvo-intel-odoo-baseline -D "$RUNNER_TEMP/prev"
+            prev_sha=$(cat "$RUNNER_TEMP/prev/SHA" 2>/dev/null || true)
+          fi
+          echo "prev_sha=$prev_sha" >> "$GITHUB_OUTPUT"
+          skip=false
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$prev_sha" == "$sha" ]]; then skip=true; fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "target=$sha previous=${prev_sha:-none} skip=$skip"
+      - if: steps.plan.outputs.skip != 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: tarek-saad-dev/odoo-20
+          ref: ${{ steps.plan.outputs.sha }}
+          path: odoo
+          fetch-depth: 1
+          persist-credentials: false
+      - if: steps.plan.outputs.skip != 'true'
+        name: Analyse
+        run: |
+          set -Eeuo pipefail
+          python3 -m pip install --user -q 'lxml==6.1.3' 'networkx==3.7'
+          start=$(date +%s)
+          DRVO_INTEL_OUT="$RUNNER_TEMP/new" tools/drvo_intel/run_odoo.sh odoo
+          echo "ANALYSIS_SECONDS=$(( $(date +%s) - start ))"
+          du -sh "$RUNNER_TEMP/new/km"
+      - if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.prev_sha != ''
+        name: Architecture diff
+        run: |
+          set -Eeuo pipefail
+          python3 -I tools/drvo_intel/core/diff.py "$RUNNER_TEMP/prev/km" "$RUNNER_TEMP/new/km" "$RUNNER_TEMP/diff" \
+            --repo=https://github.com/tarek-saad-dev/odoo-20 "--label=$LABEL"
+          cat "$RUNNER_TEMP/diff/diff.md" >> "$GITHUB_STEP_SUMMARY"
+          cp "$RUNNER_TEMP/diff/diff.json" tools/drvo_intel/site/data/diff.json
+      - if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.prev_sha == ''
+        run: echo "First snapshot for ${{ steps.plan.outputs.sha }}; no previous baseline to compare." >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.plan.outputs.skip != 'true' && env.LABEL == 'committed'
+        name: Stage baseline
+        run: |
+          echo "${{ steps.plan.outputs.sha }}" > "$RUNNER_TEMP/new/SHA"
+          rm -f "$RUNNER_TEMP/new/raw_facts.json"
+      - if: steps.plan.outputs.skip != 'true' && env.LABEL == 'committed'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: drvo-intel-odoo-baseline
+          path: ${{ runner.temp }}/new
+          retention-days: 90
+          if-no-files-found: error
+      - if: steps.plan.outputs.skip != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: drvo-intel-odoo-site-${{ env.LABEL }}
+          path: tools/drvo_intel/site
+          retention-days: 30
+          if-no-files-found: error

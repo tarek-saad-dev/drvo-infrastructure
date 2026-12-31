@@ -1,0 +1,60 @@
+name: odoo-20 module inventory (read-only)
+# Fixed, bounded, read-only metadata query: which Odoo modules are installed on the odoo-20 VPS.
+# No writes, no new roles or grants. Results leave the server encrypted to a one-time public key
+# supplied by the caller, because this repository's workflow logs are public.
+on:
+  pull_request:
+    paths: ['ops/odoo-20-module-inventory.sh', '.github/workflows/odoo-20-module-inventory.yml']
+  workflow_dispatch:
+    inputs:
+      pubkey:
+        description: 'Base64 of a one-time RSA public key (PEM) to encrypt the result to'
+        required: true
+        type: string
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - run: bash -n ops/odoo-20-module-inventory.sh && shellcheck -S warning ops/odoo-20-module-inventory.sh
+
+  inventory:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' && github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: read }
+    concurrency: { group: drvo-production-admin, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
+      - name: Read installed modules
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          PUBKEY: ${{ inputs.pubkey }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$PUBKEY" =~ ^[A-Za-z0-9+/=]{200,2000}$ ]] || { echo INVALID_PUBKEY; exit 1; }
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          bash -n ops/odoo-20-module-inventory.sh
+          remote=$(cat ops/odoo-20-module-inventory.sh)
+          printf '%s\n' "$PUBKEY" | timeout 120 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=25 \
+            -i "$tmp/key" "drvo-automation@$VPS_HOST" "admin $remote"

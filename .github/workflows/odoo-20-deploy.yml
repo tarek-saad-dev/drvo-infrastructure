@@ -1,0 +1,72 @@
+name: odoo-20 deployment
+on:
+  pull_request:
+    paths: ['ops/odoo-20-deploy.sh', '.github/workflows/odoo-20-deploy.yml']
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Exact 40-char commit SHA of tarek-saad-dev/odoo-20 (on main)'
+        required: true
+        type: string
+      domain:
+        description: 'Public domain for Nginx reverse proxy, or - for none'
+        required: true
+        default: '-'
+        type: string
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - run: bash -n ops/odoo-20-deploy.sh && shellcheck -S error ops/odoo-20-deploy.sh
+
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' && github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read }
+    concurrency: { group: drvo-production-admin, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
+      - name: Verify exact commit exists on tarek-saad-dev/odoo-20 main
+        env:
+          SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          r=repos/tarek-saad-dev/odoo-20
+          s=$(gh api "$r/compare/$SHA...main" --jq .status)
+          [[ "$s" == identical || "$s" == ahead ]]
+      - name: Deploy Odoo 20.0 to VPS
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          SHA: ${{ inputs.sha }}
+          DOMAIN: ${{ inputs.domain }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$DOMAIN" =~ ^[a-z0-9.-]+$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          bash -n ops/odoo-20-deploy.sh
+          remote=$(cat ops/odoo-20-deploy.sh)
+          printf '%s %s\n' "$SHA" "$DOMAIN" | timeout 1600 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=25 -o ServerAliveInterval=20 \
+            -i "$tmp/key" "drvo-automation@$VPS_HOST" "admin $remote"

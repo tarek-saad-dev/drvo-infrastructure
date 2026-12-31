@@ -184,6 +184,10 @@ const cy = window.cy = cytoscape({container:$('cy'), minZoom:0.03, maxZoom:3, bo
     {selector:'node.focus',style:{'border-width':4,'border-color':'#fff'}},
     {selector:'node.hl',style:{'border-width':2,'border-color':'#fff'}},
     {selector:'.dim',style:{'opacity':0.12}},
+    {selector:'.notinst',style:{'opacity':0.08}},
+    {selector:'node.dadd',style:{'border-width':6,'border-color':'#56d364'}},
+    {selector:'node.dchg',style:{'border-width':6,'border-color':'#ffd166'}},
+    {selector:'node.dimp',style:{'border-width':3,'border-color':'#ff8fa3'}},
     {selector:'node.wave',style:{'border-width':6,'border-color':'#ff8fa3','background-color':'#ff8fa3'}},
     {selector:'node.wave0',style:{'border-width':8,'border-color':'#fff','background-color':'#fff'}},
     {selector:'node.lane',style:{'shape':'round-rectangle','width':'data(mw)','height':34,'background-opacity':0.18,'border-width':1,'border-color':'data(c)','color':'data(c)','text-valign':'center','text-margin-y':0,'font-family':'Inter Tight','font-weight':500,'text-outline-width':0}},
@@ -253,6 +257,7 @@ function mapView(focusDomain){
     els.push({group:'nodes',data:{id:m.name,parent:'G:'+m.domain,l:m.name,c:dcol(m.domain),sz,fs:Math.max(9,sz/2.6)},position:{x:m.x,y:m.y}});
   }
   addEls(els);
+  if(S.instOnly&&S.instSet) cy.nodes().not('.group').forEach(n=>{ if(!S.instSet.has(n.id())) n.addClass('notinst'); });
   if(focusDomain){ S.domain=focusDomain; setHash('d-'+enc(focusDomain)); highlightDomain(focusDomain); }
   else { S.domain=null; setHash('map'); cy.fit(undefined,pad()); overviewPanel(); }
   setHint('Click a module · double-click to focus its connections');
@@ -391,6 +396,19 @@ function impact(name){
   cy.animate({fit:{eles:cy.nodes().not('.group'),padding:40},duration:500});
 }
 
+function showDiff(){
+  mapView(); const d=S.diff; const add=new Set(d.modules_added), chg=new Set(d.modules_touched), imp=new Set(d.downstream_impact);
+  cy.nodes().not('.group').forEach(n=>{ const id=n.id(); if(add.has(id)) n.addClass('dadd'); else if(chg.has(id)) n.addClass('dchg'); else if(imp.has(id)) n.addClass('dimp'); else n.addClass('dim'); });
+  const touched=cy.nodes().filter(n=>chg.has(n.id())||add.has(n.id())); if(touched.length) cy.animate({fit:{eles:touched.union(cy.nodes('.dimp')),padding:60},duration:500});
+  setHint('Yellow: changed · green: added · pink: may be affected downstream');
+  $('panel').innerHTML=`<span class="chip">Architecture diff · ${esc(d.label)}</span><h2>What changed</h2><p class="sub"><code>${esc(d.from.slice(0,8))}</code> → <code>${esc(d.to.slice(0,8))}</code></p>
+  ${kpis([[d.modules_touched.length,'modules touched'],[d.downstream_impact.length,'may be affected'],[d.fields_added.length+d.fields_removed.length,'field changes'],[d.methods_added.length+d.methods_changed.length+d.methods_removed.length,'method changes'],[d.relations_added.length+d.relations_removed.length,'relation changes'],[d.models_added.length+d.models_removed.length,'model changes']])}
+  ${d.modules_changed.map(c=>`<div class="ev"><button class="lnk" data-mod="${esc(c.module)}">${esc(c.module)}</button>: ${esc(JSON.stringify(Object.fromEntries(Object.entries(c).filter(([k])=>k!=='module'))))}</div>`).join('')}
+  ${d.fields_added.length?`<h3>Fields added</h3>${d.fields_added.slice(0,80).map(f=>`<div class="ev"><button class="lnk" data-model="${esc(f.model)}">${esc(f.model)}</button>.${esc(f.field)} (${esc(f.t)}) in ${esc(f.module)}</div>`).join('')}`:''}
+  ${d.methods_added.length+d.methods_changed.length?`<h3>Methods added or changed</h3>${d.methods_added.concat(d.methods_changed).slice(0,80).map(f=>`<div class="ev">${esc(f.model)}.${esc(f.method)}() in ${esc(f.module)} ${src(f.f,f.l)}</div>`).join('')}`:''}
+  ${d.relations_added.length?`<h3>New relations</h3>${d.relations_added.slice(0,60).map(r=>`<div class="ev">${esc(r.s)} → ${esc(r.t)} · ${esc(ETYPE[r.type]?.l||r.type)}</div>`).join('')}`:''}
+  ${d.downstream_impact.length?`<h3>May be affected downstream (${d.downstream_impact.length})</h3>${bars(Object.entries(d.downstream_by_domain).sort((a,b)=>b[1]-a[1]).map(([k,v])=>[S.doms[k].title,v,S.doms[k].color,k]),'dom')}`:''}`;
+}
 function pad(){ return innerWidth>900 ? 60 : 30; }
 
 // ---------------------------------------------------------------- panels
@@ -418,9 +436,13 @@ function overviewPanel(){
   <div class="find"><b>2</b><span>Odoo 20 replaces <code>ir.model.access.csv</code> with a unified <code>ir.access.csv</code> (operation letters + record domain in one row). ${fmt(T.access_rules)} rows found, ${fmt(meta.acl_with_domain||0)} with a record-level domain.</span></div>
   <div class="find"><b>3</b><span>New <code>models.CachedModel</code> base (res.company, res.currency, uom.uom, website…) and a plain-language <code>_explanation</code> attribute on ${fmt(meta.explained_models||0)} core models.</span></div>
   <div class="find"><b>4</b><span>The longest dependency chain is ${Math.max(...S.G.modules.map(m=>m.metrics.level))} levels deep. No dependency cycles and no missing dependencies were found.</span></div>
+  ${S.installed?`<h3>Installed on ${esc(S.installed.host)}</h3><p>${fmt(S.installed.modules.length)} of ${fmt(T.modules)} modules are installed in database <code>${esc(S.installed.db)}</code> (read ${esc(S.installed.at)}, running commit <code>${esc((S.installed.runtime_sha||'').slice(0,8))}</code>). Workflows simulate this set by default.</p><div class="act"><button id="bInst" class="ghost">${S.instOnly?'Show all modules':'Show only installed modules'}</button></div>`:''}
+  ${S.diff?`<h3>Latest architecture change (${esc(S.diff.label)})</h3><p class="sub"><code>${esc(S.diff.from.slice(0,8))}</code> → <code>${esc(S.diff.to.slice(0,8))}</code></p>${bars(Object.entries(S.diff.summary).filter(([k,v])=>v&&k!=='modules_touched').map(([k,v])=>[k.replace(/_/g,' '),v,'#ff8fa3']),'')}<div class="act"><button id="bDiff">Show changes on the map</button></div>`:''}
   <h3>Deployment (from drvo-infrastructure)</h3>
   <p class="sub">${esc(meta.deployment.host)} · ${esc(meta.deployment.service)} · ${esc(meta.deployment.runtime)} · ${esc(meta.deployment.db)} · ${esc(meta.deployment.proxy)} · ${meta.deployment.workers} workers</p>
-  <div class="note">Static analysis of the source tree: it shows every module that <i>can</i> be installed. Which modules are actually installed on ${esc(meta.deployment.host)} is not verified yet — that needs a read-only database reader.</div>`;
+  ${S.installed?'':`<div class="note">Static analysis of the source tree: it shows every module that <i>can</i> be installed. Which modules are actually installed on ${esc(meta.deployment.host)} is not verified yet.</div>`}`;
+  const bi=$('bInst'); if(bi) bi.onclick=()=>{ S.instOnly=!S.instOnly; mapView(); };
+  const bd=$('bDiff'); if(bd) bd.onclick=showDiff;
 }
 
 function domainPanel(did){
@@ -562,6 +584,7 @@ function profileSet(entry){
   if(F.profile==='all') return installSet(S.G.modules.filter(m=>m.domain!=='tests'&&m.installable!==false).map(m=>m.name));
   if(F.profile==='trigger') return installSet(entry?entry.tmods:[]);
   if(F.profile==='custom') return installSet([...F.custom]);
+  if(F.profile==='server'&&S.instSet) return S.instSet;
   return installSet(F.ent.typical_apps);
 }
 class FlowEngine{
@@ -739,6 +762,7 @@ function crumbs(){
   $('vMods').setAttribute('aria-pressed',!wf); $('vFlows').setAttribute('aria-pressed',wf); $('persp').style.display=wf?'none':''; $('legend').style.display=wf?'none':'';
   if(!wf) $('player').hidden=true;
   if(S.view!=='flow') $('lanes').hidden=true;
+  $('foot').style.display=S.view==='flow'?'none':'';
   if(wf){ $('crumbs').innerHTML=`<button data-go="flows">Workflows</button>`+(S.view==='flow'&&F.flow?`<span>/</span><span>${esc(F.flow.label)}</span>`:''); return; }
   const parts=[`<button data-go="universe">Universe</button>`];
   if(S.view==='map'||S.view==='focus'||S.view==='model'){
@@ -835,6 +859,8 @@ document.addEventListener('click',e=>{ if(!e.target.closest('.search')) res.styl
   for(const e of S.G.edges){ if(!S.mods[e.t]) continue; S.out[e.s].push(e); S.inn[e.t].push(e); }
   const meta=S.G.meta;
   $('foot').innerHTML=`<span>Commit <code>${esc(meta.sha.slice(0,8))}</code></span><span>Analyzed ${esc(meta.generated_at.slice(0,16).replace('T',' '))} UTC</span><span>${fmt(S.G.edges.length)} typed relations, each linked to source</span><span>Static analysis · installed set not verified</span>`;
+  for(const [k,u] of [['diff','data/diff.json'],['installed','data/installed.json']]){ try{ const r=await fetch(u); if(r.ok) S[k]=await r.json(); }catch(e){} }
+  if(S.installed){ S.instSet=new Set(S.installed.modules); PROFILES.server=`Installed on ${S.installed.host} (${S.installed.modules.length} modules)`; F.profile='server'; }
   renderPersp(); route(); $('loading').remove(); requestAnimationFrame(flowLoop);
 })();
 }

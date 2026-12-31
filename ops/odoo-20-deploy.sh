@@ -180,7 +180,8 @@ if [[ "$domain" != - ]]; then
   site=/etc/nginx/sites-available/odoo20.conf
   link=/etc/nginx/sites-enabled/odoo20.conf
   grep -rlE "include +/etc/nginx/sites-enabled/" /etc/nginx/nginx.conf >/dev/null || { echo ODOO20_NGINX_LAYOUT_UNKNOWN; exit 1; }
-  conflict=$(nginx -T 2>/dev/null | awk '/^# configuration file /{f=$4} /server_name/{print f, $0}' | grep -v 'odoo20' | grep -F -- "$domain" | head -n 3 || true)
+  domain_re=${domain//./\\.}
+  conflict=$(nginx -T 2>/dev/null | awk '/^# configuration file /{f=$4} /server_name/{print f, $0}' | grep -v 'odoo20' | grep -E "(^|[[:space:]])${domain_re}([[:space:];]|$)" | head -n 3 || true)
   if [[ -n "$conflict" ]]; then
     echo "ODOO20_DOMAIN_IN_USE: $conflict"
     exit 1

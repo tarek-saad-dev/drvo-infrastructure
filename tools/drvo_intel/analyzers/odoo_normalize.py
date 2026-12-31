@@ -165,7 +165,7 @@ def build(raw, meta):
                 "class": c["class"], "kind": c["kind"], "role": c["role"], "model": c["model"],
                 "owner": owner(c["model"]), "mixins": c["mixins"], "delegates": c["delegates"],
                 "description": c["description"], "explanation": c.get("explanation"), "file": c["file"], "line": c["line"],
-                "fields": c["fields"], "methods": c["methods"],
+                "fields": c["fields"], "methods": [{k: v for k, v in x.items() if k not in ("calls", "sl")} for x in c["methods"]],
             } for c in m["models"]],
             "controllers": m["controllers"],
             "xml": {k: v for k, v in m["xml"].items() if not k.startswith("_")},

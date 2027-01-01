@@ -258,8 +258,8 @@ restore_into() {  # restore_into <database>: only demo or the scratch check data
 
 scenario_check() {  # scenario_check <database>: the approved seeded figures, read-only
   local db=$1 rev exp adj
-  rev=$(psql_ro "SELECT round(sum(l.amount)) FROM account_analytic_line l JOIN account_account a ON a.id = l.general_account_id JOIN project_project p ON p.account_id = l.account_id WHERE p.drvo_code = 'PRJ-001' AND a.internal_group = 'income'" "$db")
-  exp=$(psql_ro "SELECT round(-sum(l.amount)) FROM account_analytic_line l JOIN account_account a ON a.id = l.general_account_id JOIN project_project p ON p.account_id = l.account_id WHERE p.drvo_code = 'PRJ-001' AND a.internal_group = 'expense'" "$db")
+  rev=$(psql_ro "SELECT round(sum(l.amount)) FROM account_analytic_line l JOIN account_account a ON a.id = l.general_account_id JOIN project_project p ON p.account_id = l.account_id WHERE p.drvo_code = 'PRJ-001' AND a.account_type LIKE 'income%'" "$db")
+  exp=$(psql_ro "SELECT round(-sum(l.amount)) FROM account_analytic_line l JOIN account_account a ON a.id = l.general_account_id JOIN project_project p ON p.account_id = l.account_id WHERE p.drvo_code = 'PRJ-001' AND a.account_type LIKE 'expense%'" "$db")
   adj=$(psql_ro "SELECT count(*) FROM drvo_management_adjustment WHERE state = 'confirmed'" "$db")
   echo "DEMO_SCENARIO db=$db prj001_revenue=$rev prj001_expenses=$exp confirmed_adjustments=$adj"
   [[ "$rev" == 15000000 && "$exp" == 8000000 && "$adj" == 0 ]]

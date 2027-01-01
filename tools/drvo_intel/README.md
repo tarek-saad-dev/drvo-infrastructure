@@ -24,10 +24,10 @@ Design work that is not approved lives in `proposals/<id>/`, apart from the comm
 - Status goes draft → in_review → approved → adopted. `approved`/`adopted` are refused without a recorded approval; change `proposal.json` by pull request so git is the audit trail.
 - The explorer shows a **Committed | Preview** switch only when `data/proposals/index.json` exists. Committed mode never reads proposal data.
 - The requirement → add-on grouping is inferred from section structure and is labelled as such in the UI.
-- **Kept out of this public repo:** `proposals/` is git-ignored. To ship a proposal, build it locally, then
-  `./seal_proposals.sh <server_pubkey_b64_file>` encrypts `site/data/proposals` to the server's key
-  (printed as `INTEL_PROPOSALS_PUBKEY=` in the publish log) into `proposals.enc`, which is safe to commit.
-  Only the server can decrypt it, at publish time.
-- https://erp.drvotech.com/intel/ is behind a team login (user `drvo`). A new password is created on first publish,
-  or with the `new_login` input, and is printed only encrypted to the one-time `pubkey` given at dispatch.
+- **Kept out of this public repo:** `proposals/` (requirements documents and their versions) is git-ignored and lives
+  only with its author. https://erp.drvotech.com/intel/ is public, so only a reviewed public preview goes there:
+  `./publish_preview.sh proposals/<id>/` builds it against the committed analysis and dispatches the
+  *DRVO intelligence · odoo-20* workflow with `preview_action=replace`; the content travels in the dispatch payload,
+  is read from the event file (never logged, never committed) and stays on the server across later hourly publishes
+  (`keep`). `preview_action=remove` takes it down. Check it holds no client names, contacts, prices or credentials first.
 - **Big map** (preview): existing Odoo modules the proposal touches carry a stake with red bands (one band per proposed add-on that depends on it or links to its models); proposed add-ons glow in a separate district; yellow lines = depends on, red dashes = model links. **▶ اشرح للتيم** runs a 7-step walkthrough (today → what we build on → layers 1–3 → links → status and next steps); arrow keys move between steps, Esc closes.

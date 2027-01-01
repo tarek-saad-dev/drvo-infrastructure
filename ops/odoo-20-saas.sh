@@ -8,7 +8,7 @@
 #   tenant-list
 #
 # Touches only: odoo20 service/config/filestore/databases, /etc/nginx/sites-*/odoo20-tenants.conf,
-# /var/www/odoo20-acme, Let's Encrypt certificates for *.erp.drvotech.com hosts, /var/backups/odoo20,
+# /var/www/odoo20-acme, /etc/nginx/odoo20-tenants.d, /etc/nginx/snippets/odoo20-proxy.conf, Let's Encrypt certificates for *.erp.drvotech.com hosts, /var/backups/odoo20,
 # and (prepare, only if missing) the Ubuntu wkhtmltopdf package. Secrets leave the server only encrypted.
 set -Eeuo pipefail
 set +x
@@ -25,6 +25,8 @@ ACME=/var/www/odoo20-acme
 BK=/var/backups/odoo20
 SITE=/etc/nginx/sites-available/odoo20-tenants.conf
 LINK=/etc/nginx/sites-enabled/odoo20-tenants.conf
+TDIR=/etc/nginx/odoo20-tenants.d
+PROXY=/etc/nginx/snippets/odoo20-proxy.conf
 MAIN_DB=erp
 OLD_DB=drvo_erp
 MAX_TENANTS=15          # shared VPS: hard cap until Odoo moves to dedicated capacity
@@ -111,7 +113,7 @@ prepare() {
       systemctl stop odoo20.service
       odoo_as "$PY" "$BIN" db -c "$CONF" rename "$MAIN_DB" "$OLD_DB" >/dev/null 2>&1 || echo SAAS_ROLLBACK_RENAME_FAILED
     fi
-    rm -f "$LINK" "$SITE"
+    rm -f "$LINK" "$SITE" "$PROXY"
     nginx -t >/dev/null 2>&1 && systemctl reload nginx
     systemctl restart odoo20.service
     wait_up && echo SAAS_ROLLBACK_HEALTHY || echo SAAS_ROLLBACK_UNHEALTHY
@@ -134,45 +136,46 @@ prepare() {
   install -d -m 0755 "$ACME"
   if [[ ! -f "$SITE" ]]; then
     local port; port=$(http_port)
-    cat > "$SITE" <<EOF
-# odoo20 tenants: <slug>.$BASE, one database per tenant (dbfilter ^%d\$). Certificates per host via HTTP-01.
+    install -d -m 0755 "$TDIR" /etc/nginx/snippets
+    cat > "$PROXY" <<NGXEOF
+# odoo20 proxy settings shared by tenant server blocks (managed by ops/odoo-20-saas.sh)
+proxy_read_timeout 720s;
+proxy_connect_timeout 720s;
+proxy_send_timeout 720s;
+client_max_body_size 100m;
+location /websocket {
+    proxy_pass http://127.0.0.1:8072;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade \$http_upgrade;
+    proxy_set_header Connection \$odoo20_connection_upgrade;
+    proxy_set_header Host \$http_host;
+    proxy_set_header X-Forwarded-Host \$http_host;
+    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+    proxy_set_header X-Real-IP \$remote_addr;
+}
+location / {
+    proxy_pass http://127.0.0.1:$port;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$http_host;
+    proxy_set_header X-Forwarded-Host \$http_host;
+    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+    proxy_set_header X-Real-IP \$remote_addr;
+}
+NGXEOF
+    chmod 0644 "$PROXY"
+    cat > "$SITE" <<NGXEOF
+# odoo20 tenants: <slug>.$BASE, one database per tenant (dbfilter ^%d\$). Managed by ops/odoo-20-saas.sh
+# Port 80: ACME HTTP-01 challenges and redirect. Port 443: one static server block per tenant in $TDIR.
 server {
     listen 80;
-    server_name ~^(?<odoo20_tenant>[a-z][a-z0-9]{2,30})\.erp\.drvotech\.com\$;
+    server_name "~^(?<odoo20_tenant>[a-z][a-z0-9]{2,30})\.erp\.drvotech\.com\$";
     location ^~ /.well-known/acme-challenge/ { root $ACME; default_type text/plain; }
     location / { return 301 https://\$host\$request_uri; }
 }
-server {
-    listen 443 ssl;
-    server_name ~^(?<odoo20_tenant>[a-z][a-z0-9]{2,30})\.erp\.drvotech\.com\$;
-    ssl_certificate /etc/letsencrypt/live/\$ssl_server_name/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/\$ssl_server_name/privkey.pem;
-    proxy_read_timeout 720s;
-    proxy_connect_timeout 720s;
-    proxy_send_timeout 720s;
-    client_max_body_size 100m;
-    location /websocket {
-        proxy_pass http://127.0.0.1:8072;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection \$odoo20_connection_upgrade;
-        proxy_set_header Host \$http_host;
-        proxy_set_header X-Forwarded-Host \$http_host;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_set_header X-Real-IP \$remote_addr;
-    }
-    location / {
-        proxy_pass http://127.0.0.1:$port;
-        proxy_http_version 1.1;
-        proxy_set_header Host \$http_host;
-        proxy_set_header X-Forwarded-Host \$http_host;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_set_header X-Real-IP \$remote_addr;
-    }
-}
-EOF
+include $TDIR/*.conf;
+NGXEOF
     chmod 0644 "$SITE"
     ln -sfn "$SITE" "$LINK"
     if ! nginx -t >"$tmp/nginx-t.log" 2>&1; then
@@ -247,9 +250,20 @@ PYEOF
   if [[ ! -f "/etc/letsencrypt/live/$host/fullchain.pem" ]]; then
     timeout 180 certbot certonly --webroot -w "$ACME" -d "$host" --non-interactive --agree-tos --keep-until-expiring -q >/dev/null 2>&1 || fail certificate
   fi
-  nginx -t >/dev/null 2>&1 && systemctl reload nginx
+  cat > "$TDIR/$slug.conf" <<NGXEOF
+server {
+    listen 443 ssl;
+    server_name $host;
+    ssl_certificate /etc/letsencrypt/live/$host/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/$host/privkey.pem;
+    include $PROXY;
+}
+NGXEOF
+  chmod 0644 "$TDIR/$slug.conf"
+  if ! nginx -t >/dev/null 2>&1; then rm -f "$TDIR/$slug.conf"; fail nginx; fi
+  systemctl reload nginx
   sleep 1
-  [[ "$(code_tls "$host" /web/login)" == 200 ]] || fail https
+  [[ "$(code_tls "$host" /web/login)" == 200 ]] || { rm -f "$TDIR/$slug.conf"; nginx -t >/dev/null 2>&1 && systemctl reload nginx; fail https; }
   local nmods size
   nmods=$(su - postgres -c "PGOPTIONS='-c default_transaction_read_only=on' psql -X -tA -d '$slug' -c \"SELECT count(*) FROM ir_module_module WHERE state = 'installed'\"")
   size=$(psql_ro "SELECT pg_database_size('$slug')/1048576")

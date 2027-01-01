@@ -1,0 +1,76 @@
+name: odoo-20 finance demo
+# DRVO finance sales preview: isolated demo database "demo" on the odoo20 service, served at demo.drvotech.com.
+# Fixed actions only; ops/odoo-20-demo.sh validates everything again on the server.
+# Secrets (demo passwords) leave the server encrypted to a one-time public key, because this repository's logs are public.
+on:
+  pull_request:
+    paths: ['ops/odoo-20-demo.sh', '.github/workflows/odoo-20-demo.yml']
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'facts and status are read-only; reset needs confirm=CONFIRM-DEMO'
+        required: true
+        type: choice
+        options: [facts, status, setup, domain, passwords, verify-restore, reset]
+      confirm:
+        description: 'reset only: type CONFIRM-DEMO'
+        required: false
+        type: string
+      pubkey:
+        description: 'Base64 of a one-time RSA public key (PEM) to encrypt secrets to'
+        required: true
+        type: string
+permissions: {}
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - run: bash -n ops/odoo-20-demo.sh && shellcheck -S warning ops/odoo-20-demo.sh
+
+  run:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository == 'tarek-saad-dev/drvo-infrastructure' && github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions: { contents: read }
+    concurrency: { group: drvo-production-admin, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
+      - name: Run fixed demo action
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          ACTION: ${{ inputs.action }}
+          CONFIRM: ${{ inputs.confirm }}
+          PUBKEY: ${{ inputs.pubkey }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$PUBKEY" =~ ^[A-Za-z0-9+/=]{200,2000}$ ]] || { echo INVALID_PUBKEY; exit 1; }
+          case "$ACTION" in
+            facts|status|setup|domain|passwords|verify-restore) line="$ACTION" ;;
+            reset) [[ "$CONFIRM" == CONFIRM-DEMO ]] || { echo RESET_NOT_CONFIRMED; exit 1; }; line="reset CONFIRM-DEMO" ;;
+            *) echo INVALID_ACTION; exit 1 ;;
+          esac
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          bash -n ops/odoo-20-demo.sh
+          remote=$(cat ops/odoo-20-demo.sh)
+          printf '%s\n%s\n' "$line" "$PUBKEY" | timeout 2800 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=25 -o ServerAliveInterval=20 \
+            -o ConnectionAttempts=3 -i "$tmp/key" "drvo-automation@$VPS_HOST" "admin $remote"

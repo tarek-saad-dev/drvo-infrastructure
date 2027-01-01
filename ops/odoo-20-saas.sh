@@ -71,7 +71,7 @@ set_conf() {  # set_conf key value — replace or append under [options]
     printf '%s = %s\n' "$1" "$2" >> "$CONF"
   fi
 }
-tenants() { psql_ro "SELECT d.datname FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba WHERE r.rolname = 'odoo20' AND NOT d.datistemplate AND d.datname <> '$MAIN_DB' AND d.datname <> '$OLD_DB' ORDER BY 1"; }
+tenants() { psql_ro "SELECT d.datname FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba WHERE r.rolname = 'odoo20' AND NOT d.datistemplate AND d.datname <> '$MAIN_DB' AND d.datname <> '$OLD_DB' AND d.datname NOT IN ('demo', 'demo_restore_check') ORDER BY 1"; }
 
 # ----------------------------------------------------------------------------- prepare
 prepare() {

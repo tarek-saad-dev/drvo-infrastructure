@@ -245,7 +245,8 @@ restore_into() {  # restore_into <database>: only demo or the scratch check data
   su - postgres -c "psql -X -q -v ON_ERROR_STOP=1 -d postgres -c \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$target' AND pid <> pg_backend_pid();\"" >/dev/null
   su - postgres -c "dropdb --if-exists '$target'"
   su - postgres -c "createdb -O odoo20 '$target'"
-  su - postgres -c "pg_restore --no-owner --role=odoo20 -d '$target' '$BK/baseline.dump'" 2>"$tmp/restore.err" || {
+  # root opens the root-only baseline and streams it, so /var/backups stays unreadable to postgres
+  su - postgres -c "pg_restore --no-owner --role=odoo20 -d '$target'" < "$BK/baseline.dump" 2>"$tmp/restore.err" || {
     grep -iE 'error' "$tmp/restore.err" | head -n 3 | cut -c1-200 | sed 's/^/DEMO_RESTORE_ERR: /'; }
   rm -rf -- "${FILESTORE:?}/$target"
   if [[ -s "$BK/baseline-filestore.tgz" ]]; then

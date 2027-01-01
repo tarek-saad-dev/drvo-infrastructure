@@ -25,16 +25,17 @@ on:
         default: committed
         type: choice
         options: [committed, proposed]
-      pubkey:
-        description: 'Optional base64 one-time RSA public key (PEM): a newly created team login for /intel/ is printed only encrypted to it'
+      preview_action:
+        description: 'Public preview of proposals on /intel/: keep the published one, replace it with "preview", or remove it'
+        required: false
+        default: keep
+        type: choice
+        options: [keep, replace, remove]
+      preview:
+        description: 'For replace: base64 gzip tar of proposals/*.json built by tools/drvo_intel/publish_preview.sh (read from the event file, never logged)'
         required: false
         default: ''
         type: string
-      new_login:
-        description: 'Replace the /intel/ team login (needs pubkey)'
-        required: false
-        default: false
-        type: boolean
 permissions: {}
 concurrency: { group: drvo-intel-odoo, cancel-in-progress: false }
 env:
@@ -164,15 +165,35 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
           SHA: ${{ needs.analyze.outputs.sha }}
-          PUBKEY: ${{ inputs.pubkey }}
-          NEW_LOGIN: ${{ inputs.new_login }}
+          PV_MODE: ${{ inputs.preview_action || 'keep' }}
         run: |
           set -Eeuo pipefail
           set +x
           : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
           [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
-          pk=${PUBKEY:--}; [[ "$pk" == - || "$pk" =~ ^[A-Za-z0-9+/=]{200,2000}$ ]] || { echo INVALID_PUBKEY; exit 1; }
-          mode=-; [[ "$NEW_LOGIN" == true ]] && mode=new-login
+          [[ "$PV_MODE" == keep || "$PV_MODE" == replace || "$PV_MODE" == remove ]] || { echo INVALID_PREVIEW_ACTION; exit 1; }
+          rm -rf site/data/proposals site/data/proposals.enc
+          if [[ "$PV_MODE" == replace ]]; then
+            # the preview is read from the event payload file so its content never appears in this public log
+            jq -r '.inputs.preview // ""' "$GITHUB_EVENT_PATH" > preview.b64
+            [[ -s preview.b64 && $(wc -c < preview.b64) -lt 65000 ]] && ! grep -q '[^A-Za-z0-9+/=]' <(tr -d '\n' < preview.b64) || { echo INVALID_PREVIEW; exit 1; }
+            base64 -d preview.b64 > preview.tgz
+            tar -tzf preview.tgz > preview.list
+            ! grep -qvE '^(\./)?proposals/([A-Za-z0-9._-]+\.json)?$' preview.list || { echo INVALID_PREVIEW_ENTRIES; exit 1; }
+            tar -xzf preview.tgz -C site/data --no-same-owner --no-same-permissions
+            python3 -c "import json,glob; [json.load(open(f)) for f in glob.glob('site/data/proposals/*.json')]; json.load(open('site/data/proposals/index.json'))"
+            echo "preview files: $(grep -c '\.json$' preview.list)"
+            rm -f preview.b64 preview.tgz preview.list
+          fi
+          # public copy: no server paths, database roles or ports
+          python3 - <<'PY'
+          import json
+          p = 'site/data/graph.json'; g = json.load(open(p))
+          d = g.get('meta', {}).get('deployment')
+          if isinstance(d, dict):
+              g['meta']['deployment'] = {'host': d.get('host', '')}
+          json.dump(g, open(p, 'w'), ensure_ascii=False, separators=(',', ':'))
+          PY
           test -f site/index.html && test -f site/data/graph.json
           rm -f site/data/installed.json
           tar -C site -czf bundle.tgz .
@@ -184,6 +205,6 @@ jobs:
           unset VPS_SSH_KEY VPS_KNOWN_HOSTS
           bash -n ops/drvo-intel-publish.sh
           remote=$(cat ops/drvo-intel-publish.sh)
-          { printf '%s\n%s %s\n' "$SHA" "$pk" "$mode"; cat bundle.tgz; } | timeout 300 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+          { printf '%s\n%s\n' "$SHA" "$PV_MODE"; cat bundle.tgz; } | timeout 300 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=25 -o ConnectionAttempts=3 \
             -i "$tmp/key" "drvo-automation@$VPS_HOST" "admin $remote"

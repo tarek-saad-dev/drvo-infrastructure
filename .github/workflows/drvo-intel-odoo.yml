@@ -25,6 +25,16 @@ on:
         default: committed
         type: choice
         options: [committed, proposed]
+      pubkey:
+        description: 'Optional base64 one-time RSA public key (PEM): a newly created team login for /intel/ is printed only encrypted to it'
+        required: false
+        default: ''
+        type: string
+      new_login:
+        description: 'Replace the /intel/ team login (needs pubkey)'
+        required: false
+        default: false
+        type: boolean
 permissions: {}
 concurrency: { group: drvo-intel-odoo, cancel-in-progress: false }
 env:
@@ -154,11 +164,15 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
           SHA: ${{ needs.analyze.outputs.sha }}
+          PUBKEY: ${{ inputs.pubkey }}
+          NEW_LOGIN: ${{ inputs.new_login }}
         run: |
           set -Eeuo pipefail
           set +x
           : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
           [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          pk=${PUBKEY:--}; [[ "$pk" == - || "$pk" =~ ^[A-Za-z0-9+/=]{200,2000}$ ]] || { echo INVALID_PUBKEY; exit 1; }
+          mode=-; [[ "$NEW_LOGIN" == true ]] && mode=new-login
           test -f site/index.html && test -f site/data/graph.json
           rm -f site/data/installed.json
           tar -C site -czf bundle.tgz .
@@ -170,6 +184,6 @@ jobs:
           unset VPS_SSH_KEY VPS_KNOWN_HOSTS
           bash -n ops/drvo-intel-publish.sh
           remote=$(cat ops/drvo-intel-publish.sh)
-          { printf '%s\n' "$SHA"; cat bundle.tgz; } | timeout 300 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+          { printf '%s\n%s %s\n' "$SHA" "$pk" "$mode"; cat bundle.tgz; } | timeout 300 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=25 -o ConnectionAttempts=3 \
             -i "$tmp/key" "drvo-automation@$VPS_HOST" "admin $remote"

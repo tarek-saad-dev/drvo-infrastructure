@@ -41,6 +41,7 @@ h1 b{font-weight:700;color:var(--rose)}
 <header>
   <h1>Odoo 20 <b>module universe</b></h1>
   <div class="seg" id="vsw" role="group" aria-label="View"><button data-go="universe" aria-pressed="true" id="vMods">Modules</button><button data-go="flows" aria-pressed="false" id="vFlows">Workflows</button></div>
+  <div class="seg" id="mode" role="group" aria-label="Data layer" hidden><button data-mode="committed" aria-pressed="true" title="What exists in the code">Committed</button><button data-mode="preview" aria-pressed="false" title="Unapproved proposals, kept apart from the committed model">Preview</button></div>
   <nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav>
   <div class="seg" id="persp" role="group" aria-label="Perspective"></div>
   <div class="search"><input id="q" type="search" placeholder="Search a module or model…" autocomplete="off" aria-label="Search modules and models"><div class="results" id="results"></div></div>
@@ -55,13 +56,15 @@ h1 b{font-weight:700;color:var(--rose)}
 .legend button{display:flex;align-items:center;gap:6px;background:var(--bg2);border:1px solid var(--line);border-radius:20px;padding:4px 10px;font-size:12.5px;min-height:32px;color:var(--ink)}
 .legend button[aria-pressed=false]{opacity:.38}
 .legend i{width:16px;height:3px;border-radius:2px;display:inline-block}
-.foot{position:fixed;left:16px;bottom:12px;z-index:4;font-size:12.5px;color:var(--mut);display:flex;gap:12px;flex-wrap:wrap;max-width:calc(100vw - 460px)}
+.foot{position:fixed;left:16px;bottom:12px;z-index:4;font-size:12.5px;color:var(--mut);display:flex;gap:12px;flex-wrap:wrap;max-width:calc(100vw - 580px)}
 .hint{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:4;background:var(--bg2);border:1px solid var(--line);border-radius:20px;padding:6px 14px;font-size:13px;color:var(--mut);pointer-events:none;transition:opacity .4s}
 .tools{position:fixed;right:452px;bottom:14px;z-index:4;display:flex;gap:6px}
 .tools button{background:var(--bg2);border:1px solid var(--line);border-radius:10px;min-width:44px;min-height:44px;font-size:18px}
 @media(max-width:900px){#cy{inset:0 0 52vh 0}header{right:0}.legend{display:none}.seg{flex-wrap:nowrap;overflow-x:auto;max-width:100%}.seg button{flex:none}.hint{display:none}.legend,.foot{max-width:calc(100vw - 32px)}.legend{bottom:calc(52vh + 46px)}.foot{display:none}.tools{right:12px;bottom:calc(52vh + 10px)}}
 </style>
 <div id="cy" role="application" aria-label="Interactive module graph"></div>
+<div id="pvbar" hidden role="status"></div>
+<div id="tour" hidden dir="rtl" role="region" aria-label="شرح المقترح"></div>
 <div id="loading"><div><div class="big">Mapping 674 modules</div><p id="prog">Loading the knowledge model…</p></div></div>
 <div class="hint" id="hint">Click a domain to open it</div>
 <div class="legend" id="legend" aria-label="Relation types"></div>
@@ -122,6 +125,53 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{padding:4px 6px
 .find b{font:500 20px/1.2 var(--hd);color:var(--rose)}
 @media(max-width:900px){aside{top:auto;width:100%;height:52vh;border-left:0;border-top:1px solid var(--line);padding:16px 16px 40px;border-radius:16px 16px 0 0}header{padding:8px 12px}h1{font-size:20px}}
 </style>
+<style>
+#mode[hidden],#pvbar[hidden]{display:none}
+#pvbar{position:fixed;top:0;left:0;right:440px;height:30px;z-index:8;display:flex;gap:14px;align-items:center;padding:0 16px;background:repeating-linear-gradient(135deg,#3a2c12 0 12px,#2f2410 12px 24px);color:#ffe9a8;font-size:12.5px;border-bottom:1px solid #ffd166;overflow:hidden;white-space:nowrap}
+#pvbar b{letter-spacing:.08em}#pvbar .pvst{background:#ffd166;color:#2a1c00;border-radius:10px;padding:1px 8px;font-weight:600}
+#pvbar .pvmsg{overflow:hidden;text-overflow:ellipsis;flex:1}
+#pvbar button,#pvbar select{background:none;border:1px solid #ffd166;color:#ffe9a8;border-radius:8px;padding:2px 10px;font-size:12px}#pvbar select{background:#2f2410;max-width:220px}
+body.pv header{top:30px}body.pv .hint{top:118px}
+.pvchip{background:#3a2c12;color:#ffe9a8;border:1px dashed #ffd166}.pvnote{border-left-color:#ffd166}
+.steps{display:flex;gap:4px;margin:12px 0 4px}.steps span{flex:1;text-align:center;font-size:12px;padding:6px 4px;border-radius:8px;background:var(--bg3);color:var(--mut)}.steps .done{color:var(--ink)}.steps .cur{background:#ffd166;color:#2a1c00;font-weight:600}
+.vrow{display:grid;gap:2px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}.vrow small{color:var(--mut)}
+.rq{display:flex;gap:6px;align-items:baseline;padding:3px 0;font-size:13px}
+.rqtools{display:flex;gap:8px;margin-bottom:8px}.rqtools select,.rqtools input,#pvNote{background:var(--bg3);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:14px}.rqtools input{flex:1}#pvNote{width:100%}
+.pvbox{border:1px dashed #ffd166;border-radius:10px;padding:10px 12px;margin:14px 0;background:#ffd16610}
+.tag.hot{background:#5a1f2a;color:#ffb3c0}
+#tour{position:fixed;left:16px;right:456px;bottom:14px;z-index:9;background:rgba(26,15,31,.96);border:1px solid #ffd166;border-radius:14px;padding:10px 18px 10px;box-shadow:0 10px 40px #0008;font-size:15.5px;line-height:1.6;max-width:820px}
+#tour h3{margin:0 0 4px;font-size:20px;color:#ffe9a8}#tour p{margin:0 0 8px}#tour .tstep{font-size:13px;color:var(--mut)}
+.tnav{display:flex;gap:10px;align-items:center}.tnav button{background:var(--bg3);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:6px 14px;font-size:14px}.tnav button:disabled{opacity:.35}.tnav .tgo{background:#ffd166;color:#2a1c00;border-color:#ffd166;font-weight:600}.tnav .tx{margin-inline-start:auto;padding:8px 12px}
+.tdots{display:flex;gap:6px}.tdots i{width:10px;height:10px;border-radius:50%;background:var(--line);cursor:pointer}.tdots i.on{background:#ffd166}
+body.touring .legend,body.touring .foot,body.touring .hint{display:none}
+#pvbar .pvgo{background:#ffd166;color:#2a1c00;font-weight:600}
+.tcard{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}.tcard p{margin:4px 0}.tcard small{color:var(--mut);display:block;margin-top:2px}.tcard .tag{margin-inline-start:6px}.marks{color:#ff4d4d;letter-spacing:2px}.tbody h3{margin-top:16px}
+@media(max-width:900px){#tour{right:16px;bottom:calc(52vh + 10px);font-size:15px}#pvbar{right:0}#pvbar .pvmsg{display:none}}
+
+/* ---- phones: the map gets most of the screen; details live in a bottom sheet you can pull down or up */
+#sheetBtn{display:none}
+@media(max-width:900px){
+  body{--sheet:40vh}body[data-sheet=min]{--sheet:58px}body[data-sheet=full]{--sheet:86vh}
+  #cy{inset:0 0 var(--sheet) 0!important;transition:bottom .25s}
+  aside{box-sizing:border-box;height:var(--sheet)!important;padding:50px 14px 40px!important;transition:height .25s}
+  body[data-sheet=min] aside{overflow:hidden;padding-bottom:0!important}
+  #sheetBtn{display:flex;position:fixed;left:0;right:0;bottom:calc(var(--sheet) - 46px);height:46px;z-index:8;align-items:center;gap:10px;padding:0 16px;background:var(--bg2);border:0;border-top:1px solid var(--line);border-radius:16px 16px 0 0;color:var(--ink);font-size:14px;touch-action:none;transition:bottom .25s;text-align:start}
+  #sheetBtn::before{content:'';position:absolute;top:6px;left:50%;width:40px;height:4px;margin-left:-20px;border-radius:2px;background:var(--mut);opacity:.6}
+  #sheetBtn span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-top:6px}#sheetBtn b{padding-top:6px;color:var(--mut);font-weight:400;font-size:13px}
+  h1,.crumbs{display:none}
+  header{padding:6px 10px;gap:6px}
+  body.pv header{top:34px}body.pv #persp{display:none}
+  .search{flex:1 1 100%;max-width:none}#q{padding:8px 12px;font-size:15px}
+  .tools{bottom:calc(var(--sheet) + 8px)!important;transition:bottom .25s}
+  #player{bottom:calc(var(--sheet) + 8px)!important}
+  #pvbar{right:0;height:34px;overflow-x:auto;gap:8px;padding:0 10px;scrollbar-width:none}#pvbar::-webkit-scrollbar{display:none}
+  #pvbar .pvtitle,#pvbar .pvmsg{display:none}#pvbar>*{flex:none}
+  .seg button{padding:6px 10px;font-size:13px}
+  #tour{left:8px!important;right:8px!important;bottom:calc(var(--sheet) + 8px)!important;padding:8px 12px!important;font-size:14px!important;line-height:1.5!important;max-height:38vh;overflow:auto;border-radius:12px}
+  #tour h3{font-size:16px!important}#tour p{margin:0 0 6px!important}.tnav{gap:6px}.tnav button{padding:6px 10px!important;font-size:13px!important}.tdots i{width:7px;height:7px}
+}
+</style>
+<button id="sheetBtn" type="button" aria-label="Details panel: tap to show more or less"><span id="sheetLbl">Details</span><b id="sheetHint">▲</b></button>
 <aside id="panel" aria-live="polite"></aside>
 
 <script src="https://cdn.jsdelivr.net/npm/cytoscape@3.34.5/dist/cytoscape.min.js" integrity="sha384-LFcF7GCXXIXPz3XMX+vCw/WTYgkytSemMjU7zGvpJnG7Ujn2vYV4jaQIzLI5p7dg" crossorigin="anonymous"></script>
@@ -197,6 +247,27 @@ const cy = window.cy = cytoscape({container:$('cy'), minZoom:0.03, maxZoom:3, bo
     {selector:'node.step.entry',style:{'border-width':3,'border-color':'#fff'}},
     {selector:'node.fail',style:{'shape':'round-rectangle','width':'data(mw)','height':20,'background-opacity':0.2,'border-width':1,'border-color':'#ff6b6b','color':'#ff9a9a','text-valign':'center','text-margin-y':0,'text-outline-width':0}},
     {selector:'.future',style:{'opacity':0.22}},
+    {selector:'node.ghost',style:{'background-opacity':0.14,'background-color':'#ffd166','border-width':2,'border-style':'dashed','border-color':'#ffd166','color':'#ffe9a8'}},
+    {selector:'node.colh',style:{'shape':'rectangle','background-opacity':0,'width':520,'height':80,'label':'data(l)','text-wrap':'wrap','text-valign':'center','text-margin-y':0,'color':'data(c)','font-family':'Inter Tight','font-size':28,'font-weight':600,'text-outline-width':0,'min-zoomed-font-size':0}},
+    {selector:'node.bm',style:{'shape':'round-rectangle','width':'data(mw)','height':78,'background-opacity':0.9,'text-wrap':'wrap','text-valign':'center','text-margin-y':0,'font-size':24,'font-weight':600,'color':'#1a0f1f','text-outline-width':0,'min-zoomed-font-size':0}},
+    {selector:'node.pa',style:{'shape':'round-rectangle','width':'data(mw)','height':'data(mh)','background-color':'#3a2c12','background-opacity':1,'border-width':3,'border-style':'dashed','border-color':'#ffd166','color':'#ffe9a8','text-wrap':'wrap','text-valign':'center','text-margin-y':0,'font-size':25,'font-weight':600,'text-outline-width':0,'min-zoomed-font-size':0}},
+    {selector:'node.pa',style:{'underlay-color':'#ffd166','underlay-shape':'round-rectangle'}},
+    {selector:'node.pa.focus',style:{'background-color':'#7a5c1a','border-color':'#fff','border-style':'solid'}},
+    {selector:'edge.bpe',style:{'curve-style':'bezier','line-style':'solid','opacity':0.55,'arrow-scale':1.4}},
+    {selector:'edge.bpe.dim',style:{'opacity':0.05}},
+    {selector:'node.colh.dim',style:{'opacity':1}},
+    {selector:'node.pvnode',style:{'shape':'round-rectangle','width':500,'height':220,'background-color':'#3a2c12','background-opacity':1,'border-width':6,'border-style':'dashed','border-color':'#ffd166','color':'#ffe9a8','label':'data(l)','text-wrap':'wrap','text-valign':'center','text-margin-y':0,'font-size':54,'font-weight':600,'text-outline-width':0,'min-zoomed-font-size':0,'underlay-color':'#ffd166','underlay-shape':'round-rectangle','underlay-opacity':0.3,'underlay-padding':30}},
+    {selector:'node.dom.pvnode',style:{'shape':'ellipse','width':'data(sz)','height':'data(sz)','font-size':'data(fs)','border-width':3,'underlay-shape':'ellipse'}},
+    {selector:'node.pvgroup',style:{'background-color':'#ffd166','background-opacity':0.05,'border-color':'#ffd166','border-style':'dashed','border-width':4,'border-opacity':0.8,'color':'#ffd166','font-size':64,'padding':90}},
+    {selector:'node.stake',style:{'z-compound-depth':'top','shape':'rectangle','width':'data(sw)','height':'data(sh)','background-opacity':0,'background-image':'data(img)','background-fit':'contain','background-clip':'none','border-width':0,'label':'','events':'yes'}},
+    {selector:'node.touched',style:{'border-width':8,'border-color':'#ff4d4d','underlay-color':'#ff4d4d','underlay-opacity':0.28,'underlay-padding':16,'underlay-shape':'ellipse','font-size':32,'font-weight':600,'color':'#fff','text-outline-color':'#7a1f2a','text-outline-width':6,'text-margin-y':10,'z-compound-depth':'top','z-index':20}},
+    {selector:'node.touched.tonly',style:{'border-width':0,'underlay-opacity':0,'font-size':'data(fs)','text-outline-color':'#1a0f1f','text-outline-width':2,'text-margin-y':4}},
+    {selector:'.pvfade',style:{'opacity':0.28}},{selector:'.pvfade0',style:{'opacity':1}},
+    {selector:'node.pvinst',style:{'border-width':6,'border-color':'#fff','opacity':1}},
+    {selector:'.pvhide',style:{'display':'none'}},
+    {selector:'edge.pvlink',style:{'line-style':'dashed','line-dash-pattern':[18,12],'label':'data(l)','font-size':26,'color':'#ff9a9a','text-background-color':'#1a0f1f','text-background-opacity':1,'text-background-padding':4,'text-rotation':'autorotate'}},
+    {selector:'edge.pvdep',style:{'opacity':0.9}},
+    {selector:'edge.pv',style:{'line-color':'#ffd166','target-arrow-color':'#ffd166','opacity':0.85}},
     {selector:'node.cur',style:{'border-width':5,'border-color':'#fff','underlay-color':'#ff8fa3','underlay-opacity':0.35,'underlay-padding':10,'underlay-shape':'round-rectangle'}},
     {selector:'edge',style:{'width':'data(w)','line-color':'data(c)','target-arrow-color':'data(c)','target-arrow-shape':'triangle','arrow-scale':0.8,'curve-style':'bezier','opacity':0.75,'line-dash-pattern':[8,6]}},
     {selector:'edge.solid',style:{'line-style':'solid'}},
@@ -241,8 +312,8 @@ function domainsView(){
     const top = Object.entries(e.types).filter(([t])=>types.has(t)).sort((a,b)=>b[1]-a[1])[0][0];
     els.push({group:'edges',classes:'flow',data:{id:`DE:${e.s}>${e.t}`,source:'D:'+e.s,target:'D:'+e.t,w:1.5+12*Math.sqrt(w/max),c:S.persp==='business'?'#bba9c9':ETYPE[top].c,l:fmt(w)}});
   }
-  addEls(els);
-  cy.fit(undefined, pad()); setFlow();
+  addEls(els); pvOverlay();
+  cy.fit(undefined, pad()); if(isPhone()) pvFitTo(cy.nodes()); setFlow();
   setHint('Click a domain to open it · drag to pan · scroll to zoom');
   crumbs(); overviewPanel();
 }
@@ -256,10 +327,10 @@ function mapView(focusDomain){
     const sz = 10 + Math.min(46, Math.sqrt(k)*2.2);
     els.push({group:'nodes',data:{id:m.name,parent:'G:'+m.domain,l:m.name,c:dcol(m.domain),sz,fs:Math.max(9,sz/2.6)},position:{x:m.x,y:m.y}});
   }
-  addEls(els);
+  addEls(els); pvOverlay();
   if(S.instOnly&&S.instSet) cy.nodes().not('.group').forEach(n=>{ if(!S.instSet.has(n.id())) n.addClass('notinst'); });
   if(focusDomain){ S.domain=focusDomain; setHash('d-'+enc(focusDomain)); highlightDomain(focusDomain); }
-  else { S.domain=null; setHash('map'); cy.fit(undefined,pad()); overviewPanel(); }
+  else { S.domain=null; setHash('map'); cy.fit(undefined,pad()); if(S.pvOn&&S.pv) pvFitTo(cy.nodes('.pvnode,.stake,.touched')); else if(isPhone()) pvFitTo(cy.nodes()); overviewPanel(); }
   setHint('Click a module · double-click to focus its connections');
   crumbs();
 }
@@ -309,6 +380,7 @@ function selectInMap(name){
     const k=e.s+'>'+e.t; const p=pair.get(k)||{s:e.s,t:e.t,w:0,top:e.type,tw:0}; p.w+=e.w; if(e.w>p.tw){p.tw=e.w;p.top=e.type} pair.set(k,p);
   }
   for(const p of pair.values()) els.push(edgeEl(p.s,p.t,p.w,p.top));
+  pvSelEdges(name,nb,els);
   cy.add(els);
   cy.nodes().not('.group').forEach(n => { if(!nb.has(n.id())) n.addClass('dim'); else if(n.id()!==name) n.addClass('hl'); });
   cy.getElementById(name).addClass('focus');
@@ -416,6 +488,7 @@ function kpis(list){ return `<div class="kpis">${list.map(([v,l])=>`<div><b>${fm
 function bars(rows, onclickAttr){ const max=Math.max(1,...rows.map(r=>r[1])); return rows.map(([label,v,color,id])=>`<div class="bar">${id?`<button data-${onclickAttr}="${esc(id)}">${esc(label)}</button>`:`<span>${esc(label)}</span>`}<div><i style="width:${(v/max*100).toFixed(1)}%;background:${esc(color)}"></i></div><span>${fmt(v)}</span></div>`).join(''); }
 
 function overviewPanel(){
+  if(S.pvOn&&S.pv) return pvHomePanel();
   const T=S.G.meta.totals, meta=S.G.meta;
   const hubs=[...S.G.modules].sort((a,b)=>b.metrics.dependents_all-a.metrics.dependents_all).slice(0,10);
   const ext=Object.entries(S.M.models).sort((a,b)=>b[1].extenders.length-a[1].extenders.length).slice(0,8);
@@ -482,6 +555,7 @@ async function modulePanel(name){
   ${kpis([[mt.deps_direct,'depends on'],[mt.dependents_direct,'directly used by'],[mt.dependents_all,'affected if changed'],[st.py_loc||0,'lines of Python'],[st.test_methods||0,'tests'],[mt.level,'dependency level']])}
   <div class="act"><button id="bFocus">Focus connections</button><button class="ghost" id="bImpact">Animate impact</button><a class="chip" href="${esc(SRC_BASE+S.G.meta.sha+'/'+m.path)}" target="_blank" rel="noopener">Source ↗</a></div>
   <p class="sub" id="waveCount"></p>
+  ${S.pvOn?pvModuleBlock(name):''}
   <div class="tabs" role="tablist">${['Talks to','Used by','Models','Database','Security','UI & API','Automation','Impact','Workflows'].map((t,i)=>`<button role="tab" aria-selected="${i===0}" data-tab="${i}">${t}</button>`).join('')}</div>
   <div id="tab"></div>`;
   $('bFocus').onclick=()=>focusView(name);
@@ -758,6 +832,7 @@ document.addEventListener('click',e=>{ const b=e.target.closest('[data-step],[da
 
 // ---------------------------------------------------------------- chrome
 function crumbs(){
+  if(S.view==='pvgraph'){ $('vMods').setAttribute('aria-pressed',true); $('vFlows').setAttribute('aria-pressed',false); $('persp').style.display='none'; $('legend').style.display='none'; $('player').hidden=true; $('lanes').hidden=true; $('foot').style.display=''; $('crumbs').innerHTML='<span>Proposal blueprint</span>'; return; }
   const wf=S.view==='flows'||S.view==='flow';
   $('vMods').setAttribute('aria-pressed',!wf); $('vFlows').setAttribute('aria-pressed',wf); $('persp').style.display=wf?'none':''; $('legend').style.display=wf?'none':'';
   if(!wf) $('player').hidden=true;
@@ -774,8 +849,10 @@ function crumbs(){
   $('crumbs').innerHTML=parts.join('<span>/</span>');
 }
 function renderPersp(){
+  const pvLegend=S.pvOn?`<span class="chip pvchip"><img src="${pvStakeSvg(3)}" alt="" style="height:18px"> existing module that gets new work</span><span class="chip pvchip">glowing = new add-on</span><span class="chip pvchip" style="color:#ff9a9a">red dashes = data link</span>`:'';
   $('persp').innerHTML=Object.entries(PERSP).map(([k,p])=>`<button aria-pressed="${k===S.persp}" data-p="${k}" title="${esc(p.d)}">${esc(p.l)}</button>`).join('');
-  $('legend').innerHTML=PERSP[S.persp].t.map(t=>`<button aria-pressed="${S.on.has(t)}" data-et="${t}"><i style="background:${ETYPE[t].c}"></i>${esc(ETYPE[t].l)}</button>`).join('');
+  if(S.pvOn){ $('legend').innerHTML=pvLegend; return; }
+  $('legend').innerHTML=PERSP[S.persp].t.map(t=>`<button aria-pressed="${S.on.has(t)}" data-et="${t}"><i style="background:${ETYPE[t].c}"></i>${esc(ETYPE[t].l)}</button>`).join('')+pvLegend;
 }
 function rerender(){
   if(S.view==='domains') domainsView();
@@ -785,9 +862,16 @@ function rerender(){
   else if(S.view==='flow') flowView(F.flow.id,true);
 }
 let hashLock=false;
-function setHash(h){ if(location.hash.slice(1)!==h){ hashLock=true; history.replaceState(null,'','#'+h); hashLock=false; } }
-function route(){
-  const h=location.hash.slice(1);
+function setHash(h){ if(S.pvOn) h='pv~'+h; if(location.hash.slice(1)!==h){ hashLock=true; history.replaceState(null,'','#'+h); hashLock=false; } }
+async function route(){
+  let h=location.hash.slice(1);
+  if(h==='pv'||h.startsWith('pv~')){ if(S.pvIdx&&S.pvIdx.length){ if(!S.pvOn) await pvEnter(); h=h==='pv'?'':h.slice(3); } else { history.replaceState(null,'',location.pathname+location.search); h=''; } }
+  else if(S.pvOn) pvLeave(true);
+  if(S.pvOn&&h.startsWith('tour-')){ return pvTourStart((+h.slice(5)||1)-1); }
+  if(TOUR.on&&!h.startsWith('tour-')) pvTourEnd();
+  if(S.pvOn&&(h===''||h==='blueprint')) return pvBlueprint();
+  if(S.pvOn&&h.startsWith('pa-')&&S.pv.byAddon[dec(h.slice(3))]) return addonPanel(dec(h.slice(3)));
+  if(S.pvOn&&h.startsWith('pr-')&&S.pv.byReq[h.slice(3)]){ if(S.view!=='pvgraph') pvBlueprint(); return reqPanel(h.slice(3)); }
   if(h.startsWith('m-')&&S.mods[dec(h.slice(2))]) return selectInMap(dec(h.slice(2)));
   if(h.startsWith('f-')&&S.mods[dec(h.slice(2))]) return focusView(dec(h.slice(2)));
   if(h.startsWith('d-')&&S.doms[dec(h.slice(2))]) return mapView(dec(h.slice(2)));
@@ -812,6 +896,12 @@ document.addEventListener('click',e=>{
 });
 cy.on('tap','node',ev=>{
   const n=ev.target, id=n.id();
+  if(id.startsWith('P:')||id.startsWith('PD:')) return pvTap(id);
+  if(id.startsWith('S:')) return selectInMap(n.data('mod'));
+  if(id.startsWith('SD:')) return mapView(id.slice(3));
+  if(id==='PG') return pvHomePanel();
+  if(id.startsWith('BM:')){ cy.elements().removeClass('dim hl focus'); return pvBpModule(id.slice(3)); }
+  if(n.hasClass('colh')) return;
   if(id.startsWith('D:')) return mapView(id.slice(2));
   if(id.startsWith('G:')) return highlightDomain(id.slice(2));
   if(id.startsWith('LBL:')||id.startsWith('MORE:')) return;
@@ -826,7 +916,9 @@ cy.on('tap','node',ev=>{
   if(S.mods[id]) selectInMap(id);
 });
 cy.on('dbltap','node',ev=>{ const id=ev.target.id(); if(S.view==='map'&&S.mods[id]) focusView(id); });
-cy.on('tap',ev=>{ if(ev.target===cy&&S.view==='map'){ if(S.domain) highlightDomain(S.domain); else { S.sel=null; cy.edges().remove(); cy.elements().removeClass('dim hl focus wave wave0'); overviewPanel(); crumbs(); } } });
+cy.on('tap',ev=>{ if(ev.target===cy&&TOUR.on){ return pvTourShow(TOUR.i); }
+  if(ev.target===cy&&S.view==='pvgraph'){ pvBpReset(); pvHomePanel(); setHash('blueprint'); }
+  if(ev.target===cy&&S.view==='map'){ if(S.domain) highlightDomain(S.domain); else { S.sel=null; cy.edges().remove(); cy.elements().removeClass('dim hl focus wave wave0'); overviewPanel(); crumbs(); } } });
 $('fit').onclick=()=>cy.animate({fit:{eles:cy.elements(),padding:pad()},duration:400});
 $('back').onclick=()=>{ if(S.view==='flow') return flowsHome(); if(S.view==='flows') return domainsView(); if(S.view==='model'||S.view==='focus'){ const d=S.sel?S.mods[S.sel].domain:S.mods[S.M.models[S.model].module].domain; mapView(d);} else if(S.view==='map') domainsView(); };
 let rz; addEventListener('resize',()=>{ clearTimeout(rz); rz=setTimeout(()=>{ cy.resize(); cy.fit(undefined,pad()); },150); });
@@ -848,6 +940,345 @@ q.addEventListener('keydown',e=>{ if(e.key==='Enter'){e.preventDefault();pick(hi
 res.addEventListener('click',e=>{ const b=e.target.closest('button[data-i]'); if(b) pick(+b.dataset.i); });
 document.addEventListener('click',e=>{ if(!e.target.closest('.search')) res.style.display='none'; });
 
+// ---------------------------------------------------------------- preview: unapproved proposals (kept apart from the committed model)
+const PV_STATUS={draft:'Draft',in_review:'In review',approved:'Approved',adopted:'Adopted',rejected:'Rejected',abandoned:'Abandoned'};
+const PV_STEPS=['draft','in_review','approved','adopted'];
+Object.assign(S,{pvIdx:null,pv:null,pvOn:false,pvCache:{}});
+async function pvInit(){
+  try{ const r=await fetch('data/proposals/index.json'); if(!r.ok) return; S.pvIdx=(await r.json()).proposals; }catch(e){ return; }
+  if(S.pvIdx&&S.pvIdx.length) $('mode').hidden=false;
+}
+async function pvLoad(id){
+  if(!S.pvCache[id]){
+    const r=await fetch(`data/proposals/${encodeURIComponent(id)}.json`); if(!r.ok) throw new Error('proposal '+r.status);
+    const p=await r.json(); p.byAddon={}; p.byReq={}; p.byModel={};
+    p.addons.forEach(a=>p.byAddon[a.name]=a); p.requirements.forEach(r=>p.byReq[r.id]=r); p.models.forEach(m=>p.byModel[m.name]=m);
+    S.pvCache[id]=p;
+  }
+  return S.pvCache[id];
+}
+function pvModeButtons(){ $('mode').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.mode==='preview')===S.pvOn)); }
+async function pvEnter(id){
+  S.pv=await pvLoad(id||(S.pv&&S.pv.id)||S.pvIdx[0].id); S.pvOn=true; document.body.classList.add('pv');
+  const p=S.pv, bar=$('pvbar'); bar.hidden=false;
+  const sel=S.pvIdx.length>1?`<select id="pvSel" aria-label="Proposal">${S.pvIdx.map(x=>`<option value="${esc(x.id)}" ${x.id===p.id?'selected':''}>${esc(x.title)}</option>`).join('')}</select>`:'';
+  bar.innerHTML=`<b>PREVIEW</b><span class="pvtitle">${esc(p.title)}</span><span class="pvst">${esc(PV_STATUS[p.status])}</span><span class="pvmsg">${p.approved?'Approved':'Not approved'} — design only, nothing here is built</span>${sel}<button data-pvview="tour" class="pvgo">▶ اشرح للتيم</button><button data-pvview="blueprint">Blueprint</button><button data-pvview="map">Big map</button><button data-mode="committed">Back to committed</button>`;
+  const s=$('pvSel'); if(s) s.onchange=async()=>{ await pvEnter(s.value); pvBlueprint(); };
+  pvModeButtons(); renderPersp();
+}
+function pvLeave(silent){
+  pvTourEnd();
+  S.pvOn=false; document.body.classList.remove('pv'); $('pvbar').hidden=true; pvModeButtons(); renderPersp();
+  if(!silent&&['domains','map','focus','model'].indexOf(S.view)<0) domainsView();
+}
+// ---------------------------------------------------------------- preview on the big map: stakes on touched Odoo modules, glowing new add-ons, links
+const PV_RED='#ff4d4d', PV_AMB='#ffd166';
+function pvStakeSvg(n){
+  let b=''; for(let i=0;i<n;i++) b+=`<rect x="5" y="${10+i*13}" width="14" height="8" rx="1" fill="${PV_RED}"/>`;
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="110" viewBox="0 0 24 110"><rect x="8" y="3" width="8" height="90" rx="2" fill="#f4ead4"/>${b}<polygon points="8,93 16,93 12,108" fill="#f4ead4"/><rect x="6" y="1" width="12" height="4" rx="1.5" fill="#fff"/></svg>`;
+  return 'data:image/svg+xml;utf8,'+encodeURIComponent(svg);
+}
+// Which existing Odoo modules the proposal touches, and how (only what the document states: dependencies and model links)
+function pvTouch(){
+  const p=S.pv; if(p._touch) return p._touch; const t={};
+  const add=(mod,addon,how,detail)=>{ if(!S.mods[mod]) return; const x=t[mod]||(t[mod]={addons:new Set(),items:[]}); x.addons.add(addon); x.items.push({addon,how,detail}); };
+  p.addons.forEach(a=>a.depends.forEach(d=>add(d,a.name,'depends')));
+  p.models.forEach(m=>(m.links||[]).forEach(l=>{ const mm=S.M.models[l.to]; if(mm&&m.addon) add(mm.module,m.addon,l.kind,{from:m.name,to:l.to,note:l.note}); }));
+  return p._touch=t;
+}
+function pvLinks(){ // one edge per (add-on, module, kind) for model links into existing Odoo
+  const p=S.pv, seen=new Map();
+  p.models.forEach(m=>(m.links||[]).forEach(l=>{ const mm=S.M.models[l.to]; if(!mm||!m.addon) return; const k=m.addon+'>'+mm.module;
+    const e=seen.get(k)||{addon:m.addon,mod:mm.module,pairs:[]}; e.pairs.push(m.name+' → '+l.to); seen.set(k,e); }));
+  return [...seen.values()];
+}
+function pvDistrict(){ // new add-ons as a glowing district beside the map, in dependency layers (layer 1 nearest Odoo)
+  const p=S.pv, lvl=pvLevels(p), maxL=Math.max(...Object.values(lvl)), touch=pvTouch();
+  const mods=cy.nodes().not('.group'); const bb=mods.boundingBox();
+  const tm=Object.keys(touch).map(m=>S.mods[m]); const cyY=tm.reduce((s,m)=>s+m.y,0)/tm.length;
+  const COLW=700, ROWH=360, els=[];
+  els.push({group:'nodes',classes:'group pvgroup',data:{id:'PG',l:'DRVO · proposed add-ons (not built yet)',c:PV_AMB}});
+  for(let l=1;l<=maxL;l++){
+    const row=p.addons.filter(a=>lvl[a.name]===l); const x=bb.x1-640-(l-1)*COLW;
+    row.forEach((a,i)=>{ const y=cyY+(i-(row.length-1)/2)*ROWH;
+      els.push({group:'nodes',classes:'pvnode glow',data:{id:'P:'+a.name,parent:'PG',lvl:l,l:a.name.replace(/^drvo_/,'drvo_\n')+'\n'+a.requirements.length+' req',c:PV_AMB},position:{x,y}}); });
+  }
+  for(const [m,x] of Object.entries(touch)){ const n=cy.getElementById(m); if(!n.length) continue; const sz=n.data('sz')||20, pos=n.position();
+    els.push({group:'nodes',classes:'stake',data:{id:'S:'+m,mod:m,sw:60,sh:272,img:pvStakeSvg(Math.min(6,x.addons.size))},position:{x:pos.x+sz*0.35,y:pos.y-sz/2-136}}); }
+  for(const a of p.addons) for(const d of a.depends){ const t=S.mods[d]?d:(p.byAddon[d]?'P:'+d:null); if(!t) continue;
+    els.push({group:'edges',classes:'pv flow pvdep',data:{id:'PE'+(eid++),source:'P:'+a.name,target:t,w:9,c:PV_AMB,lvl:lvl[a.name]}}); }
+  for(const e of pvLinks()) els.push({group:'edges',classes:'pv flow pvlink',data:{id:'PE'+(eid++),source:'P:'+e.addon,target:e.mod,w:7,c:PV_RED,lvl:lvl[e.addon],l:e.pairs.length+' link'+(e.pairs.length>1?'s':'')}});
+  cy.add(els);
+  cy.nodes().not('.group').not('.pvnode').not('.stake').forEach(n=>{ if(touch[n.id()]) n.addClass('touched'); else n.addClass('pvfade'); });
+}
+function pvOverlay(){
+  if(!S.pvOn||!S.pv) return;
+  if(S.view==='map') return pvDistrict();
+  if(S.view!=='domains') return;
+  const touch=pvTouch(), cnt={}; Object.keys(touch).forEach(m=>{ const d=S.mods[m].domain; cnt[d]=(cnt[d]||0)+1; });
+  const all=S.G.domains.filter(d=>d.count), els=[]; const minX=Math.min(...all.map(d=>d.x*0.32)), acc=S.doms[S.mods.account.domain];
+  els.push({group:'nodes',classes:'dom pvnode glow',data:{id:'PD:drvo',l:`DRVO proposed\n${S.pv.addons.length} add-ons`,c:PV_AMB,sz:150,fs:18,tw:130},position:{x:minX-330,y:acc.y*0.32}});
+  for(const [k,n] of Object.entries(cnt)){ const d=S.doms[k]; const sz=70+Math.sqrt(d.count)*15;
+    els.push({group:'nodes',classes:'stake',data:{id:'SD:'+k,sw:20,sh:92,img:pvStakeSvg(Math.min(6,n))},position:{x:d.x*0.32+sz*0.36,y:d.y*0.32-sz/2-30}});
+    els.push({group:'edges',classes:'pv flow pvdep',data:{id:'PE'+(eid++),source:'PD:drvo',target:'D:'+k,w:3+n,c:PV_AMB,l:n+' module'+(n>1?'s':'')}}); }
+  cy.add(els);
+}
+function pvSelEdges(){}
+function pvMapFocus(name){
+  const id='P:'+name, n=cy.getElementById(id); if(!n.length) return;
+  cy.elements().removeClass('dim hl focus'); const keep=n.connectedEdges().union(n.connectedEdges().connectedNodes()).union(n);
+  keep.forEach(x=>{ if(x.isNode()&&x.id().startsWith('P:')===false){ const s=cy.getElementById('S:'+x.id()); if(s.length) keep.merge(s); } });
+  cy.elements().not(keep).not('.group').addClass('dim'); n.addClass('focus');
+  cy.animate({fit:{eles:keep.nodes(),padding:120},duration:500});
+}
+// ---------------------------------------------------------------- walkthrough for explaining the proposal to the team (Arabic)
+const TOUR={i:0,on:false};
+function pvTourSteps(){
+  const p=S.pv, lvl=pvLevels(p), maxL=Math.max(...Object.values(lvl)), touch=pvTouch(), links=pvLinks();
+  const T=S.G.meta.totals, inst=S.instSet?S.instSet.size:0, st=p.stats;
+  const stakesList=Object.entries(touch).sort((a,b)=>b[1].addons.size-a[1].addons.size);
+  const steps=[{k:'today',t:'إحنا فين النهارده',
+    s:`ده Odoo 20 كامل: <b>${fmt(T.modules)}</b> موديول في ${T.domains} مجال، كل نقطة موديول. ${inst?`منهم <b>${inst}</b> بس متسطّبين على erp.drvotech.com (عليهم حلقة بيضا).`:''} مفيش ولا add-on من مشروع المحاسبة اتبنى لسه.`},
+   {k:'stakes',t:'هنبني على إيه في Odoo',
+    s:`<b>${stakesList.length}</b> موديولات أساسية عليها عصاية بعلامات حمرا: دول اللي الشغل الجديد هيتركّب عليهم أو يربط ببياناتهم. كل علامة حمرا = add-on جديد بيلمس الموديول ده.`}];
+  for(let l=1;l<=maxL;l++){ const row=p.addons.filter(a=>lvl[a.name]===l);
+    steps.push({k:'L'+l,l,t:`الجديد — الطبقة ${l} (${row.length} add-ons)`,
+      s:l===1?`دول بيتبنوا مباشرة على موديولات Odoo. الخط الأصفر = «بيعتمد على». اللي بينوّر ده جديد ومش موجود في الكود لسه.`:`الطبقة دي بتتبني فوق الطبقة ${l-1}، فترتيب البناء بيمشي مع الاعتماد: الطبقة ${l-1} تخلص الأول.`}); }
+  steps.push({k:'links',t:'الربط ببيانات Odoo الموجودة',
+    s:`الخط الأحمر المتقطّع = model جديد بيشاور على بيانات موجودة في Odoo (زي عقد ← مشروع، أو سلفة ← دفعة). ${links.length} ربط من ${st.models} model جديد.`});
+  steps.push({k:'next',t:'إحنا واقفين فين وهنروح فين',
+    s:`المقترح دلوقتي <b>${esc(PV_STATUS[p.status])}</b> ومش معتمد. الخطوة الجاية مراجعة، بعدها اعتماد، بعدها بناء. قبل البناء: <b>${st.decisions}</b> قرارات لازم تتاخد و<b>${st.questions}</b> سؤال مفتوح.`});
+  return {steps,lvl,touch,links,stakesList,maxL};
+}
+function pvTourPanel(step,ctx){
+  const p=S.pv, row=a=>`<div class="tcard"><button class="lnk" data-pa="${esc(a.name)}">${esc(a.name)}</button><span class="tag">${a.requirements.length} req</span><span class="tag">${a.models.length} models</span><p dir="auto">${esc(a.does)}</p>${a.depends.length?`<small>بيعتمد على: ${a.depends.map(esc).join('، ')}</small>`:'<small>مفيش اعتماد مذكور في الوثيقة</small>'}</div>`;
+  let h='';
+  if(step.k==='today'){ const T=S.G.meta.totals; h=`${kpis([[T.modules,'موديول في Odoo 20'],[S.instSet?S.instSet.size:0,'متسطّب على السيرفر'],[0,'add-on محاسبة مبني']])}<p>الكود اللي اتحلّل: commit <code>${esc(S.G.meta.sha.slice(0,8))}</code>. الوثيقة اتراجعت على نفس الـ commit.</p>`; }
+  else if(step.k==='stakes') h=ctx.stakesList.map(([m,x])=>`<div class="tcard"><button class="lnk" data-mod="${esc(m)}">${esc(m)}</button> <span class="marks">${'▮'.repeat(Math.min(6,x.addons.size))}</span><small>${x.addons.size} add-on: ${[...x.addons].map(esc).join('، ')}</small>${x.items.filter(i=>i.detail).slice(0,4).map(i=>`<small>${esc(i.detail.from)} ← <code>${esc(i.detail.to)}</code></small>`).join('')}</div>`).join('')+`<p class="sub">العلامات محسوبة من الاعتماديات وروابط الـ models في الوثيقة. الموديولات اللي اسمها مذكور في نص متطلب بس مش عليها عصاية.</p>`;
+  else if(step.l) h=p.addons.filter(a=>ctx.lvl[a.name]===step.l).map(row).join('')+`<p class="sub">ربط المتطلبات بالـ add-ons استنتاج من أقسام الوثيقة.</p>`;
+  else if(step.k==='links') h=ctx.links.map(e=>`<div class="tcard"><b><button class="lnk" data-pa="${esc(e.addon)}">${esc(e.addon)}</button></b> بيشاور على بيانات <button class="lnk" data-mod="${esc(e.mod)}">${esc(e.mod)}</button>${e.pairs.map(x=>`<small dir="ltr"><code>${esc(x)}</code></small>`).join('')}</div>`).join('')+`<h3>اللي مش هيتغيّر (حسب الوثيقة)</h3>${p.addons.filter(a=>a.not&&a.not.trim()&&a.not.trim()!=='—').slice(0,6).map(a=>`<small dir="auto">• ${esc(a.name)}: ${esc(a.not)}</small>`).join('<br>')}`;
+  else if(step.k==='next') h=`${pvStepper(p)}${kpis([[p.stats.priority.P0||0,'متطلب أساسي (P0)'],[p.stats.decisions,'قرار مطلوب'],[p.stats.questions,'سؤال مفتوح']])}<h3>القرارات المطلوبة</h3>${p.decisions.map(d=>`<div class="ev" dir="auto">${esc(d.title)} <span class="sub">— ${esc(d.owner)}</span></div>`).join('')}<div class="note">الاعتماد بيتسجّل في <code>proposal.json</code> بـ pull request (مين اعتمد وإمتى)، وبعدها بس الحالة تبقى Approved.</div>`;
+  $('panel').innerHTML=`<span class="chip pvchip">شرح للتيم · خطوة ${TOUR.i+1} من ${ctx.steps.length}</span><h2 dir="rtl">${step.t}</h2><div dir="rtl" class="tbody">${h}</div>`;
+}
+function pvFitTo(eles){
+  if(!eles.length) return; const bb=eles.boundingBox(), W=cy.width(), H=cy.height(), top=Math.min(H*0.4,document.querySelector('header').getBoundingClientRect().bottom+16), bot=TOUR.on?Math.min(H*0.5,($('tour').offsetHeight||150)+24):30, side=isPhone()?12:50;
+  const z=Math.min((W-2*side)/Math.max(bb.w,1),(H-top-bot)/Math.max(bb.h,1),1.2);
+  cy.animate({zoom:z,pan:{x:W/2-z*(bb.x1+bb.w/2),y:top+(H-top-bot)/2-z*(bb.y1+bb.h/2)}},{duration:800,easing:'ease-in-out-cubic'});
+}
+function pvTourShow(i){
+  const ctx=pvTourSteps(); TOUR.i=Math.max(0,Math.min(ctx.steps.length-1,i)); const step=ctx.steps[TOUR.i];
+  const L=step.l||(['links','next'].includes(step.k)?ctx.maxL:0), showStakes=step.k!=='today', showLinks=['links','next'].includes(step.k);
+  cy.batch(()=>{
+    cy.elements().removeClass('dim hl focus pvhide pvinst pvnew');
+    cy.nodes('.pvnode').forEach(n=>{ if(n.data('lvl')>L) n.addClass('pvhide'); else if(n.data('lvl')===step.l) n.addClass('pvnew'); });
+    cy.getElementById('PG').toggleClass('pvhide',L===0);
+    cy.nodes('.stake').toggleClass('pvhide',!showStakes);
+    cy.edges('.pvdep').forEach(e=>e.toggleClass('pvhide',e.data('lvl')>L));
+    cy.edges('.pvlink').forEach(e=>e.toggleClass('pvhide',!showLinks));
+    cy.nodes('.touched').toggleClass('tonly',step.k==='today');
+    cy.nodes('.pvfade').toggleClass('pvfade0',step.k==='today');
+    if(step.k==='today'&&S.instSet) cy.nodes().not('.group').forEach(n=>{ if(S.instSet.has(n.id())) n.addClass('pvinst'); });
+    if(step.k==='links') cy.edges('.pvdep').addClass('dim');
+  });
+  let f;
+  if(step.k==='today') f=cy.nodes().not('.pvhide').not('.group');
+  else if(step.k==='next') f=cy.nodes('.pvnode,.stake,.touched');
+  else if(step.k==='stakes') f=cy.nodes('.stake,.touched');
+  else if(step.l) { const ns=cy.nodes('.pvnode').filter(n=>n.data('lvl')===step.l); f=ns.union(ns.connectedEdges().not('.pvhide').connectedNodes()); }
+  else f=cy.edges('.pvlink').connectedNodes();
+  pvFitTo(f);
+  const n=ctx.steps.length;
+  $('tour').innerHTML=`<div class="tstep">خطوة ${TOUR.i+1} من ${n}</div><h3>${step.t}</h3><p>${step.s}</p>
+   <div class="tnav"><button data-tour="prev" ${TOUR.i?'':'disabled'}>→ السابق</button><span class="tdots">${ctx.steps.map((_,j)=>`<i class="${j===TOUR.i?'on':''}" data-tour="${j}"></i>`).join('')}</span>${TOUR.i<n-1?'<button data-tour="next" class="tgo">التالي ←</button>':'<button data-tour="end" class="tgo">خلّص الشرح</button>'}<button data-tour="end" class="tx" aria-label="Close">✕</button></div>`;
+  pvTourPanel(step,ctx); setHash('tour-'+(TOUR.i+1));
+}
+function pvTourStart(i){ if(isPhone()) setSheet('min'); TOUR.on=true; document.body.classList.add('touring'); if(S.view!=='map') mapView(); $('tour').hidden=false; pvTourShow(i||0); }
+function pvTourEnd(){ if(!TOUR.on) return; TOUR.on=false; document.body.classList.remove('touring'); $('tour').hidden=true; cy.elements().removeClass('pvhide dim pvinst pvnew tonly pvfade0'); cy.fit(undefined,pad()); pvHomePanel(); setHash('map'); }
+document.addEventListener('click',e=>{ const b=e.target.closest('[data-tour]'); if(!b) return; const v=b.dataset.tour;
+  if(v==='next') pvTourShow(TOUR.i+1); else if(v==='prev') pvTourShow(TOUR.i-1); else if(v==='end') pvTourEnd(); else pvTourShow(+v); });
+document.addEventListener('keydown',e=>{ if(!TOUR.on||e.target.closest('input,select,textarea')) return;
+  if(['ArrowLeft','PageDown',' '].includes(e.key)){ e.preventDefault(); pvTourShow(TOUR.i+1); } else if(['ArrowRight','PageUp'].includes(e.key)){ e.preventDefault(); pvTourShow(TOUR.i-1); } else if(e.key==='Escape') pvTourEnd(); });
+let pvG=0; function pvGlow(ts){
+  if(ts-pvG>50&&S.pvOn){ pvG=ts; const g=cy.nodes('.glow').not('.pvhide'); if(g.length){ const k=matchMedia('(prefers-reduced-motion: reduce)').matches?0.6:0.5+0.5*Math.sin(ts/360);
+    cy.batch(()=>g.forEach(n=>{ const big=n.hasClass('pvnew')?1.6:1, base=S.view==='domains'?14:40; n.style({'underlay-opacity':(0.25+0.55*k),'underlay-padding':base*(0.5+k)*big}); })); } }
+  requestAnimationFrame(pvGlow); }
+requestAnimationFrame(pvGlow);
+
+function pvLevels(p){
+  const lvl={}; const lv=(a,seen=[])=>{ if(lvl[a.name]!=null) return lvl[a.name]; if(seen.includes(a.name)) return 1;
+    return lvl[a.name]=1+Math.max(0,...a.depends.filter(d=>p.byAddon[d]).map(d=>lv(p.byAddon[d],[...seen,a.name]))); };
+  p.addons.forEach(a=>lv(a)); return lvl;
+}
+function pvBlueprint(focus){
+  const p=S.pv; stopPlay?.(); clearTimers(); S.view='pvgraph'; S.sel=null; S.domain=null; S.model=null; setHash('blueprint');
+  const lvl=pvLevels(p), maxL=Math.max(...Object.values(lvl));
+  const used=[...new Set(p.addons.flatMap(a=>a.depends.filter(d=>S.mods[d])))];
+  used.sort((a,b)=>(S.mods[a].domain>S.mods[b].domain?1:S.mods[a].domain<S.mods[b].domain?-1:a<b?-1:1));
+  const ROW=124, X0=0, DX=520, els=[], y={};
+  used.forEach((m,i)=>y['BM:'+m]=i*ROW);
+  const mid=(used.length-1)*ROW/2;
+  // place add-ons level by level, near the average height of what they depend on, never overlapping
+  const rowH=a=>Math.max(150,110+Math.min(a.requirements.length,60)*1.3);
+  for(let l=1;l<=maxL;l++){
+    const row=p.addons.filter(a=>lvl[a.name]===l).map(a=>({a,t:(()=>{ const ds=a.depends.map(d=>S.mods[d]?y['BM:'+d]:y['P:'+d]).filter(v=>v!=null); return ds.length?ds.reduce((s,v)=>s+v,0)/ds.length:mid; })()})).sort((u,v)=>u.t-v.t);
+    let last=-1e9; row.forEach(r=>{ const h=rowH(r.a); r.y=Math.max(r.t,last+h/2+20+ (last>-1e8?0:0)); r.h=h; last=r.y+h/2+20; });
+    // recentre the column on its ideal centre so it does not drift downward
+    const drift=row.length?(row.reduce((s,r)=>s+r.y,0)-row.reduce((s,r)=>s+r.t,0))/row.length:0; row.forEach(r=>{ y['P:'+r.a.name]=r.y-drift*0.6; });
+  }
+  const head=(id,x,t,sub,c)=>els.push({group:'nodes',classes:'colh',data:{id,l:t+'\n'+sub,c},position:{x,y:-230},selectable:false,grabbable:false});
+  head('H0',X0,'ALREADY IN THE CODE','Odoo 20 modules this would build on','#bba9c9');
+  for(let l=1;l<=maxL;l++) head('H'+l,X0+DX*l,l===1?'PROPOSED · LAYER 1':'PROPOSED · LAYER '+l,l===1?'Builds directly on Odoo':'Builds on layer '+(l-1)+' add-ons','#ffd166');
+  for(const m of used){ const users=p.addons.filter(a=>a.depends.includes(m)).length; const w=Math.max(230,m.length*14+40);
+    els.push({group:'nodes',classes:'bm',data:{id:'BM:'+m,l:m+'\nused by '+users,c:dcol(S.mods[m].domain),mw:w},position:{x:X0,y:y['BM:'+m]}}); }
+  for(const a of p.addons){ const n=a.requirements.length, h=rowH(a), w=330+Math.min(n,60)*1.5;
+    els.push({group:'nodes',classes:'pa glow',data:{id:'P:'+a.name,l:a.name.replace(/^drvo_/,'drvo\n')+'\n'+n+' requirements · '+a.models.length+' models',c:'#ffd166',mw:w,mh:h},position:{x:X0+DX*lvl[a.name],y:y['P:'+a.name]}}); }
+  for(const a of p.addons) for(const d of a.depends){ const t=S.mods[d]?'BM:'+d:(p.byAddon[d]?'P:'+d:null); if(!t) continue;
+    els.push({group:'edges',classes:'bpe',data:{id:'BE'+(eid++),source:'P:'+a.name,target:t,w:3.5,c:'#ffd166'}}); }
+  cy.elements().remove(); cy.add(els);
+  cy.fit(undefined,30); pvFitTo(cy.nodes());
+  setHint('Left: exists today · Right: proposed · Arrow = depends on · Click a box');
+  crumbs(); pvHomePanel();
+  if(focus) pvBpFocus(focus);
+}
+function pvBpFocus(name){
+  if(S.view!=='pvgraph') pvBlueprint();
+  cy.elements().removeClass('dim hl focus'); const id='P:'+name, keep=new Set([id]);
+  cy.edges().forEach(e=>{ if(e.data('source')===id||e.data('target')===id){ keep.add(e.data('source')); keep.add(e.data('target')); keep.add(e.id()); } });
+  cy.elements().forEach(x=>{ if(x.hasClass('colh')) return; if(!keep.has(x.id())) x.addClass('dim'); else if(x.isNode()&&x.id()!==id) x.addClass('hl'); });
+  cy.getElementById(id).addClass('focus');
+  cy.edges().forEach(e=>{ if(keep.has(e.id())) e.style({width:6,opacity:0.95}); else e.style({width:3.5,opacity:0.05}); });
+  cy.animate({fit:{eles:cy.nodes().filter(n=>keep.has(n.id())),padding:110},duration:450});
+}
+function pvBpModule(name){
+  cy.elements().removeClass('dim hl focus'); const id='BM:'+name, keep=new Set([id]);
+  cy.edges().forEach(e=>{ if(e.data('target')===id){ keep.add(e.data('source')); keep.add(e.id()); } });
+  cy.elements().forEach(x=>{ if(x.hasClass('colh')) return; if(!keep.has(x.id())) x.addClass('dim'); else if(x.isNode()&&x.id()!==id) x.addClass('hl'); });
+  cy.edges().forEach(e=>{ if(keep.has(e.id())) e.style({width:6,opacity:0.95}); else e.style({width:3.5,opacity:0.05}); });
+  cy.getElementById(id).addClass('focus'); setHash('pm-'+enc(name));
+  cy.animate({fit:{eles:cy.nodes().filter(n=>keep.has(n.id())),padding:110},duration:450});
+  modulePanel(name);
+}
+function pvBpReset(){ if(S.view!=='pvgraph') return; cy.elements().removeClass('dim hl focus'); cy.edges().style({width:3.5,opacity:0.55}); cy.animate({fit:{padding:80},duration:350}); }
+
+function pvTap(id){ if(id.startsWith('PD:')) return mapView(); addonPanel(id.slice(2)); }
+const pvTagPrio=p=>p?`<span class="tag ${p==='P0'?'hot':''}">${p}</span>`:'';
+const pvTagsImpl=r=>r.impl.map(t=>`<span class="tag">${t}</span>`).join('');
+function pvStepper(p){
+  const cur=PV_STEPS.indexOf(p.status);
+  return `<div class="steps" role="list">${PV_STEPS.map((s,i)=>`<span role="listitem" class="${i<cur?'done':''} ${i===cur?'cur':''}">${PV_STATUS[s]}</span>`).join('')}</div>${cur<0?`<p class="sub">Current status: <b>${esc(PV_STATUS[p.status])}</b>.</p>`:''}`;
+}
+function pvReqRow(r){ const s=r.text||r.title; return `<div class="rq"><button class="lnk" data-req="${esc(r.id)}">${esc(r.id)}</button>${pvTagPrio(r.prio)}<span dir="auto">${esc(((r.title?r.title+' — ':'')+s).slice(0,110))}</span></div>`; }
+function pvHomePanel(){
+  const p=S.pv; if(!p){ return; } const st=p.stats, head=p.versions[p.versions.length-1];
+  const impl={}; p.requirements.forEach(r=>r.impl.forEach(t=>impl[t]=(impl[t]||0)+1));
+  const tagged=p.requirements.filter(r=>r.impl.length).length;
+  const groups=[...new Set(p.requirements.map(r=>r.group))];
+  const sameBase=p.base.sha===S.G.meta.sha;
+  let note=''; try{ note=localStorage.getItem('drvo-intel:pvnotes:'+p.id)||''; }catch(e){}
+  $('panel').innerHTML=`
+  <span class="chip pvchip">Proposal · ${esc(PV_STATUS[p.status])}</span>${p.approved?'':'<span class="chip pvchip">Not approved</span>'}
+  <h2>${esc(p.title)}</h2>
+  <p>${esc(p.summary)}</p>
+  <div class="note pvnote"><b>How to read the blueprint:</b> left = Odoo modules that already exist; right = the add-ons this proposal would create, in layers (each layer builds on the one before). An arrow means “depends on”. Click any box to see what it is.<br><br>${p.approved?'Approved.':'This is a draft.'} The committed map shows what exists in the code; this layer shows what is being planned. Dashed amber items are proposals — they are not built, installed or tested.</div>
+  ${pvStepper(p)}
+  <p class="sub">${p.approvals.length?p.approvals.map(a=>`Approved by ${esc(a.by)} on ${esc(a.at)}${a.note?' — '+esc(a.note):''}`).join('<br>'):'No approvals recorded yet.'}</p>
+  <p class="sub">Based on committed <code>${esc(p.base.sha.slice(0,8))}</code>. ${sameBase?'The committed map is still at that commit.':'<b>The committed map has moved since — re-check the dependencies.</b>'}</p>
+  ${kpis([[st.requirements,'requirements'],[st.priority.P0||0,'must-have (P0)'],[st.addons,'proposed add-ons'],[st.models,'proposed models'],[st.decisions,'decisions to take'],[st.questions,'open questions']])}
+  <h3>Versions (newest first)</h3>
+  ${p.versions.slice().reverse().map(v=>{const c=v.changes.requirements; return `<div class="vrow"><code>${esc(v.id)}</code>${v.id===p.head?'<span class="tag">HEAD</span>':''}<span>${esc(v.message)}</span><small>${esc(v.author)} · ${esc(v.at.slice(0,10))} · +${c.added} −${c.removed} ~${c.changed} requirements</small></div>`}).join('')}
+  <h3>Proposed add-ons (${p.addons.length})</h3>
+  ${p.addons.map(a=>`<div class="rq"><button class="lnk" data-pa="${esc(a.name)}">${esc(a.name)}</button><span class="tag">${a.requirements.length} req</span><span class="tag">${a.models.length} models</span></div>`).join('')}
+  <h3>How the work is meant to be done</h3>
+  ${bars(Object.entries(impl).sort((a,b)=>b[1]-a[1]).map(([k,v])=>[k==='EXTEND'?'Extend existing':k==='NATIVE'?'Use as is':k==='CONFIG'?'Configure':k==='VERIFY'?'Verify first':'Build new',v,'#ff8fa3']),'')}
+  <p class="sub">${tagged} requirements carry an implementation tag; one can have several.</p>
+  <h3>Decisions that must be taken (${p.decisions.length})</h3>
+  ${p.decisions.map(d=>`<div class="ev"><span class="tag">open</span> ${esc(d.title)} <span dir="auto">— ${esc(d.owner)}</span></div>`).join('')}
+  <details><summary>Open questions for discovery<span class="n">${p.questions.length}</span></summary>${p.questions.map(q=>`<div class="ev" dir="auto">${esc(q.text)}</div>`).join('')}</details>
+  <h3>Review notes</h3>
+  ${p.notes.map(n=>`<div class="note"><b>${esc(n.kind)}</b> · ${esc(n.author)} · ${esc(n.at)}<br>${esc(n.text)}</div>`).join('')||'<p class="sub">None.</p>'}
+  <h3>Requirements (${p.requirements.length})</h3>
+  <div class="rqtools"><select id="rqg" aria-label="Group"><option value="">All groups</option>${groups.map(g=>`<option value="${g}">${g}</option>`).join('')}</select><input id="rqs" type="search" placeholder="Filter by ID or text" aria-label="Filter requirements"></div>
+  <div id="rqlist"></div>
+  <h3>My notes (this browser only)</h3>
+  <textarea id="pvNote" rows="4" placeholder="Thoughts, doubts, things to ask… saved only in this browser, not shared." aria-label="My notes"></textarea>
+  <div class="note">To move this forward, open a pull request that changes <code>status</code> in <code>proposals/${esc(p.id)}/proposal.json</code> and records who approved and when. The build refuses an approved status without that record, and git keeps the history.</div>`;
+  $('pvNote').value=note; $('pvNote').oninput=e=>{ try{ localStorage.setItem('drvo-intel:pvnotes:'+p.id,e.target.value); }catch(x){} };
+  const draw=()=>{ const g=$('rqg').value, t=$('rqs').value.trim().toLowerCase();
+    const l=p.requirements.filter(r=>(!g||r.group===g)&&(!t||(r.id+' '+r.title+' '+r.text).toLowerCase().includes(t)));
+    $('rqlist').innerHTML=l.slice(0,60).map(pvReqRow).join('')+(l.length>60?`<p class="sub">Showing 60 of ${l.length} — filter to narrow.</p>`:'')||'<p class="sub">No match.</p>'; };
+  $('rqg').onchange=draw; $('rqs').oninput=draw; draw();
+}
+function addonPanel(name){
+  const p=S.pv, a=p.byAddon[name]; if(!a) return; S.sel=null;
+  if(S.view==='map') pvMapFocus(name); else pvBpFocus(name); setHash('pa-'+enc(name));
+  const reqs=a.requirements.map(id=>p.byReq[id]); const pr={P0:0,P1:0,P2:0}; reqs.forEach(r=>{ if(pr[r.prio]!=null) pr[r.prio]++; });
+  const users=p.addons.filter(o=>o.depends.includes(name));
+  $('panel').innerHTML=`
+  <span class="chip pvchip">Proposed add-on · not in code</span><span class="chip pvchip">${esc(PV_STATUS[p.status])}</span>
+  <h2>${esc(name)}</h2>
+  <p dir="auto">${esc(a.does)}</p>
+  <p class="sub" dir="auto">Does not: ${esc(a.not)}</p>
+  <div class="act"><button class="ghost" id="bPvHome">← Proposal overview</button></div>
+  <h3>Would depend on</h3>
+  ${a.depends.map(d=>S.mods[d]?`<button class="chip" data-mod="${esc(d)}"><i style="background:${esc(dcol(S.mods[d].domain))}"></i>${esc(d)}</button>`:`<button class="chip pvchip" data-pa="${esc(d)}">${esc(d)} (proposed)</button>`).join('')||'<p class="sub">Nothing resolvable.</p>'}
+  ${a.depends_note&&a.depends_note.length?`<p class="sub">The document also mentions: ${esc(a.depends_note.join(', '))} (free text, not a module).</p>`:''}
+  ${users.length?`<h3>Proposed add-ons that would use it</h3>${users.map(o=>`<button class="chip pvchip" data-pa="${esc(o.name)}">${esc(o.name)}</button>`).join('')}`:''}
+  <h3>Models it would add (${a.models.length})</h3>
+  ${a.models.map(m=>{const x=p.byModel[m]; return `<details><summary><code>${esc(m)}</code></summary><div class="ev" dir="auto">Fields: ${esc(x.fields)}</div><div class="ev" dir="auto">Rule: ${esc(x.rule)}</div>${x.links.map(l=>`<div class="ev">${esc(l.kind)} ${S.M.models[l.to]?`<button class="lnk" data-model="${esc(l.to)}">${esc(l.to)}</button>`:esc(l.to)} — ${esc(l.note)}</div>`).join('')}</details>`}).join('')||'<p class="sub">None listed in the document.</p>'}
+  <h3>Requirements it would carry (${reqs.length})</h3>
+  <p class="sub">Suggested grouping, inferred from the document's section structure — the document does not assign every requirement to an add-on. ${pr.P0} must-have, ${pr.P1} P1, ${pr.P2} P2.</p>
+  ${reqs.slice(0,40).map(pvReqRow).join('')}${reqs.length>40?`<p class="sub">+${reqs.length-40} more in the overview list.</p>`:''}`;
+  $('bPvHome').onclick=()=>{ pvBlueprint(); };
+}
+function reqPanel(id){
+  const p=S.pv, r=p.byReq[id]; if(!r) return; setHash('pr-'+id);
+  const tests=p.requirements.filter(x=>x.group==='QA'&&x.links.includes(id)); const a=r.addon&&p.byAddon[r.addon];
+  $('panel').innerHTML=`
+  <span class="chip pvchip">Requirement</span>${pvTagPrio(r.prio)}${pvTagsImpl(r)}<span class="tag">${esc(r.group)}</span>
+  <h2>${esc(r.id)}${r.title?' · '+esc(r.title):''}</h2>
+  <p dir="auto">${esc(r.text)}</p>
+  ${r.accept?`<h3>Acceptance</h3><p dir="auto">${esc(r.accept)}</p>`:''}
+  <p class="sub" dir="auto">Section: ${esc(r.section)}</p>
+  <div class="act"><button class="ghost" id="bPvHome">← Proposal overview</button>${(r.modules.length||a)?'<button id="bReqMap">Show in the blueprint</button>':''}</div>
+  ${a?`<h3>Suggested add-on</h3><button class="chip pvchip" data-pa="${esc(a.name)}">${esc(a.name)}</button><p class="sub">Inferred from the section structure, not stated by the document.</p>`:`<p class="sub">No add-on suggested: this looks like native or configuration work.</p>`}
+  ${r.models.length||r.modules.length?`<h3>Named in the requirement text</h3>${r.models.map(m=>`<button class="chip" data-model="${esc(m)}">${esc(m)}</button>`).join('')}${r.modules.map(m=>`<button class="chip" data-mod="${esc(m)}"><i style="background:${esc(dcol(S.mods[m].domain))}"></i>${esc(m)}</button>`).join('')}`:''}
+  ${r.links.length?`<h3>Verifies</h3>${r.links.map(l=>`<button class="chip pvchip" data-req="${esc(l)}">${esc(l)}</button>`).join('')}`:''}
+  ${tests.length?`<h3>Acceptance tests that cover it (${tests.length})</h3>${tests.map(t=>`<div class="ev"><button class="lnk" data-req="${esc(t.id)}">${esc(t.id)}</button> <span dir="auto">${esc(t.text)}</span></div>`).join('')}<p class="sub">These are written scenarios in the document, not tests that exist in code.</p>`:''}`;
+  $('bPvHome').onclick=()=>pvBlueprint();
+  const bm=$('bReqMap'); if(bm) bm.onclick=()=>{ if(a) pvBpFocus(a.name); else pvBlueprint(); };
+}
+function pvModuleBlock(name){
+  const p=S.pv; if(!p) return ''; const users=p.addons.filter(a=>a.depends.includes(name)); const tx=pvTouch()[name];
+  const lk=tx?tx.items.filter(i=>i.detail):[];
+  const reqs=p.requirements.filter(r=>r.modules.includes(name)); if(!users.length&&!reqs.length&&!lk.length) return '';
+  return `<div class="pvbox"><b>In the proposal</b> <span class="sub">(${esc(p.title)} · ${esc(PV_STATUS[p.status])})</span>
+  ${users.length?`<p class="sub">Proposed add-ons that would depend on it:</p>${users.map(o=>`<button class="chip pvchip" data-pa="${esc(o.name)}">${esc(o.name)}</button>`).join('')}`:''}
+  ${lk.length?`<p class="sub">New models that would point at this module's data:</p>${lk.map(i=>`<div class="ev"><code>${esc(i.detail.from)}</code> → <code>${esc(i.detail.to)}</code> <span class="sub">(${esc(i.addon)})</span></div>`).join('')}`:''}
+  ${reqs.length?`<p class="sub">${reqs.length} requirement${reqs.length>1?'s':''} name it or one of its models (${reqs.filter(r=>r.prio==='P0').length} must-have):</p>${reqs.slice(0,14).map(r=>`<button class="chip" data-req="${esc(r.id)}">${esc(r.id)}</button>`).join('')}${reqs.length>14?` <span class="sub">+${reqs.length-14}</span>`:''}`:''}</div>`;
+}
+document.addEventListener('click',async e=>{
+  const m=e.target.closest('[data-mode]'); if(m){ if(m.dataset.mode==='preview'){ await pvEnter(); pvBlueprint(); } else { pvLeave(); domainsView(); } return; }
+  const vw=e.target.closest('[data-pvview]'); if(vw&&S.pvOn){ pvTourEnd(); const v=vw.dataset.pvview; return v==='map'?mapView():v==='tour'?pvTourStart(0):pvBlueprint(); }
+  const a=e.target.closest('[data-pa]'); if(a&&S.pvOn) return addonPanel(a.dataset.pa);
+  const r=e.target.closest('[data-req]'); if(r&&S.pvOn){ if(S.view!=='pvgraph') pvBlueprint(); reqPanel(r.dataset.req); }
+});
+
+
+// ---------------------------------------------------------------- phone bottom sheet
+function isPhone(){ return matchMedia('(max-width:900px)').matches; }
+function setSheet(st){ if(document.body.dataset.sheet===st) return; document.body.dataset.sheet=st; $('sheetHint').textContent=st==='min'?'▲':st==='full'?'▼':'▲▼'; setTimeout(()=>{ cy.resize(); if(TOUR.on) pvTourShow(TOUR.i); else if(!S.sel) pvFitTo(S.pvOn&&S.view==='map'?cy.nodes('.pvnode,.stake,.touched'):cy.nodes(':visible').not('.group')); },280); }
+document.body.dataset.sheet='half';
+(function(){
+  const b=$('sheetBtn'); let y0=null, dragged=false, skipClick=false;
+  b.addEventListener('pointerdown',e=>{ y0=e.clientY; dragged=false; });
+  addEventListener('pointermove',e=>{ if(y0==null) return; if(!dragged&&Math.abs(e.clientY-y0)<14) return; dragged=true; const h=Math.max(58,Math.min(innerHeight*0.9,innerHeight-e.clientY+23)); document.body.style.setProperty('--sheet',h+'px'); });
+  addEventListener('pointerup',e=>{ if(y0==null) return; y0=null; if(!dragged) return; skipClick=true; setTimeout(()=>skipClick=false,400);
+    const h=innerHeight-e.clientY+23; document.body.style.removeProperty('--sheet'); const opts=[['min',58],['half',innerHeight*0.4],['full',innerHeight*0.86]];
+    const best=opts.reduce((a,o)=>Math.abs(o[1]-h)<Math.abs(a[1]-h)?o:a); document.body.dataset.sheet=''; setSheet(best[0]); });
+  b.addEventListener('click',()=>{ if(skipClick) return; const cur=document.body.dataset.sheet; setSheet(cur==='min'?'half':'min'); });
+  new MutationObserver(()=>{ const h=$('panel').querySelector('h2'); $('sheetLbl').textContent=h?h.textContent.trim():'Details'; }).observe($('panel'),{childList:true});
+})();
+
 // ---------------------------------------------------------------- boot
 (async()=>{
   try{
@@ -861,7 +1292,8 @@ document.addEventListener('click',e=>{ if(!e.target.closest('.search')) res.styl
   for(const [k,u] of [['diff','data/diff.json'],['installed','data/installed.json']]){ try{ const r=await fetch(u); if(r.ok) S[k]=await r.json(); }catch(e){} }
   $('foot').innerHTML=`<span>Commit <code>${esc(meta.sha.slice(0,8))}</code></span><span>Analyzed ${esc(meta.generated_at.slice(0,16).replace('T',' '))} UTC</span><span>${fmt(S.G.edges.length)} typed relations, each linked to source</span><span>Static analysis${S.installed?` · ${S.installed.modules.length} modules installed on ${esc(S.installed.host)}`:' · installed set not verified'}</span>`;
   if(S.installed){ S.instSet=new Set(S.installed.modules); PROFILES.server=`Installed on ${S.installed.host} (${S.installed.modules.length} modules)`; }
-  renderPersp(); route(); $('loading').remove(); requestAnimationFrame(flowLoop);
+  await pvInit();
+  renderPersp(); await route(); $('loading').remove(); requestAnimationFrame(flowLoop);
 })();
 }
 </script>

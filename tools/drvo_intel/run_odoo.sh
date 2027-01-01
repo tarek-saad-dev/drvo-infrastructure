@@ -10,4 +10,11 @@ url=$(git -C "$repo" config --get remote.origin.url | sed 's/\.git$//')
 python3 -I "$here/analyzers/odoo_analyzer.py" "$repo" "$out"
 python3 -I "$here/analyzers/odoo_normalize.py" "$out/raw_facts.json" "$out/km" "$sha" "$url"
 rm -rf "$here/site/data" && cp -r "$out/km" "$here/site/data"
+# Unapproved proposals (Preview mode). Set DRVO_INTEL_PROPOSALS=0 to leave them out of the site.
+if [[ "${DRVO_INTEL_PROPOSALS:-1}" == 1 ]] && compgen -G "$here/proposals/*/proposal.json" >/dev/null; then
+  python3 -I "$here/propose.py" build "$here"/proposals/*/ --km "$here/site/data" --out "$here/site/data"
+elif [[ "${DRVO_INTEL_PROPOSALS:-1}" == 1 && -f "$here/proposals.enc" ]]; then
+  # CI: the built proposals are committed encrypted to the server's key; only the server can open them.
+  cp "$here/proposals.enc" "$here/site/data/proposals.enc"
+fi
 echo "Explorer data rebuilt for $sha → site/data"

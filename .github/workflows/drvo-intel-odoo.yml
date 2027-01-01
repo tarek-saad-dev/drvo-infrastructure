@@ -11,6 +11,7 @@ on:
     paths: ['tools/drvo_intel/**', '.github/workflows/drvo-intel-odoo.yml']
   schedule:
     - cron: '23 * * * *'
+  # publish: after a committed analysis, the explorer goes to https://erp.drvotech.com/intel/
   workflow_dispatch:
     inputs:
       ref:
@@ -48,6 +49,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions: { contents: read, actions: read }
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      published: ${{ steps.plan.outputs.skip != 'true' && (inputs.label || 'committed') == 'committed' }}
     env:
       GH_TOKEN: ${{ github.token }}
       REF: ${{ inputs.ref || 'main' }}
@@ -126,3 +130,46 @@ jobs:
           path: tools/drvo_intel/site
           retention-days: 30
           if-no-files-found: error
+
+  publish:
+    # Publishes the freshly built explorer to https://erp.drvotech.com/intel/ (static files only;
+    # ops/drvo-intel-publish.sh keeps one previous release and rolls back on a failed health check).
+    needs: analyze
+    if: >-
+      needs.analyze.outputs.published == 'true' && github.ref == 'refs/heads/main' &&
+      github.repository == 'tarek-saad-dev/drvo-infrastructure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: read, actions: read }
+    concurrency: { group: drvo-production-admin, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { name: drvo-intel-odoo-site-committed, path: site }
+      - name: Publish explorer
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          SHA: ${{ needs.analyze.outputs.sha }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          : "${VPS_HOST:?}" "${VPS_SSH_KEY:?}" "${VPS_KNOWN_HOSTS:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          test -f site/index.html && test -f site/data/graph.json
+          rm -f site/data/installed.json
+          tar -C site -czf bundle.tgz .
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$tmp/known_hosts"
+          unset VPS_SSH_KEY VPS_KNOWN_HOSTS
+          bash -n ops/drvo-intel-publish.sh
+          remote=$(cat ops/drvo-intel-publish.sh)
+          { printf '%s\n' "$SHA"; cat bundle.tgz; } | timeout 300 ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=25 -o ConnectionAttempts=3 \
+            -i "$tmp/key" "drvo-automation@$VPS_HOST" "admin $remote"

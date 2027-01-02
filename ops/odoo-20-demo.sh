@@ -239,6 +239,18 @@ ensure_domain() {
   echo "DEMO_HTTPS login=$(code_tls "$HOST" /web/login) url=https://$HOST"
 }
 
+upgrade_addons() {
+  # add-ons that newer revisions depend on are installed first, so the upgrade loads cleanly
+  timeout 1800 runuser -u odoo20 -- env HOME=/var/lib/odoo20 "$PY" "$BIN" module install -c "$CONF" -d "$DB" drvo_branding \
+    >/dev/null 2>"$tmp/install.err" || {
+    tail -n 5 "$tmp/install.err" | grep -iE 'error|exception' | head -n 3 | cut -c1-200 | sed 's/^/DEMO_ERR: /'; echo DEMO_UPGRADE_FAILED; exit 1; }
+  timeout 1800 runuser -u odoo20 -- env HOME=/var/lib/odoo20 "$PY" "$BIN" module upgrade -c "$CONF" -d "$DB" \
+    drvo_branding drvo_project_finance drvo_finance_workspace drvo_finance_demo >/dev/null 2>"$tmp/upgrade.err" || {
+    tail -n 5 "$tmp/upgrade.err" | grep -iE 'error|exception' | head -n 3 | cut -c1-200 | sed 's/^/DEMO_ERR: /'; echo DEMO_UPGRADE_FAILED; exit 1; }
+  systemctl restart odoo20.service      # workers reload the upgraded registry
+  wait_main || { echo DEMO_UPGRADE_MAIN_UNHEALTHY; exit 1; }
+}
+
 # ----------------------------------------------------------------------------- restore
 restore_into() {  # restore_into <database>: only demo or the scratch check database
   local target=$1
@@ -291,15 +303,7 @@ case "$action" in
   upgrade)
     [[ -z "${arg:-}" ]] || { echo DEMO_BAD_ARGS; exit 1; }
     db_exists "$DB" || { echo DEMO_DB_MISSING; exit 1; }
-    # add-ons that newer revisions depend on are installed first, so the upgrade loads cleanly
-    timeout 1800 runuser -u odoo20 -- env HOME=/var/lib/odoo20 "$PY" "$BIN" module install -c "$CONF" -d "$DB" drvo_branding \
-      >/dev/null 2>"$tmp/install.err" || {
-      tail -n 5 "$tmp/install.err" | grep -iE 'error|exception' | head -n 3 | cut -c1-200 | sed 's/^/DEMO_ERR: /'; echo DEMO_UPGRADE_FAILED; exit 1; }
-    timeout 1800 runuser -u odoo20 -- env HOME=/var/lib/odoo20 "$PY" "$BIN" module upgrade -c "$CONF" -d "$DB" \
-      drvo_branding drvo_project_finance drvo_finance_workspace drvo_finance_demo >/dev/null 2>"$tmp/upgrade.err" || {
-      tail -n 5 "$tmp/upgrade.err" | grep -iE 'error|exception' | head -n 3 | cut -c1-200 | sed 's/^/DEMO_ERR: /'; echo DEMO_UPGRADE_FAILED; exit 1; }
-    systemctl restart odoo20.service      # workers reload the upgraded registry
-    wait_main || { echo DEMO_UPGRADE_MAIN_UNHEALTHY; exit 1; }
+    upgrade_addons
     echo "DEMO_UPGRADED modules=$(psql_ro "SELECT string_agg(name||':'||latest_version, ',') FROM ir_module_module WHERE name LIKE 'drvo%'" "$DB")"
     if scenario_check "$DB"; then save_baseline; else echo DEMO_BASELINE_KEPT_DEMO_IN_USE; fi
     status
@@ -318,9 +322,9 @@ case "$action" in
   reset)
     [[ "${arg:-}" == CONFIRM-DEMO ]] || { echo DEMO_RESET_NEEDS_CONFIRMATION; exit 1; }
     restore_into "$DB"
-    systemctl restart odoo20.service      # drop the demo registry cached by the workers
-    wait_main || { echo DEMO_RESET_MAIN_UNHEALTHY; exit 1; }
+    upgrade_addons                          # bring the restored database to the deployed add-on versions (restarts odoo20)
     scenario_check "$DB" || { echo DEMO_RESET_SCENARIO_MISMATCH; exit 1; }
+    save_baseline                           # the baseline now carries the current add-on versions
     echo "DEMO_RESET_OK login=$(code_local "$HOST" /web/login)"
     ;;
   *) echo DEMO_UNKNOWN_ACTION; exit 1 ;;

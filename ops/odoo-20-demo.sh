@@ -10,7 +10,7 @@
 #                         and configure nginx + TLS when DNS is ready. Idempotent.
 #   domain                nginx + TLS for demo.drvotech.com only (run once DNS points here).
 #   passwords             new random passwords for the demo users (encrypted output).
-#   upgrade               upgrade the DRVO add-ons in database demo after a code deploy; refreshes the baseline
+#   upgrade               install new / upgrade the DRVO add-ons in database demo after a code deploy; refreshes the baseline
 #                         only while the demo is still in its seeded state.
 #   status                read-only health of erp, /intel/ and the demo.
 #   verify-restore        restore the baseline into a scratch database, check the scenario, drop the scratch copy.
@@ -291,8 +291,12 @@ case "$action" in
   upgrade)
     [[ -z "${arg:-}" ]] || { echo DEMO_BAD_ARGS; exit 1; }
     db_exists "$DB" || { echo DEMO_DB_MISSING; exit 1; }
+    # add-ons that newer revisions depend on are installed first, so the upgrade loads cleanly
+    timeout 1800 runuser -u odoo20 -- env HOME=/var/lib/odoo20 "$PY" "$BIN" module install -c "$CONF" -d "$DB" drvo_branding \
+      >/dev/null 2>"$tmp/install.err" || {
+      tail -n 5 "$tmp/install.err" | grep -iE 'error|exception' | head -n 3 | cut -c1-200 | sed 's/^/DEMO_ERR: /'; echo DEMO_UPGRADE_FAILED; exit 1; }
     timeout 1800 runuser -u odoo20 -- env HOME=/var/lib/odoo20 "$PY" "$BIN" module upgrade -c "$CONF" -d "$DB" \
-      drvo_project_finance drvo_finance_workspace drvo_finance_demo >/dev/null 2>"$tmp/upgrade.err" || {
+      drvo_branding drvo_project_finance drvo_finance_workspace drvo_finance_demo >/dev/null 2>"$tmp/upgrade.err" || {
       tail -n 5 "$tmp/upgrade.err" | grep -iE 'error|exception' | head -n 3 | cut -c1-200 | sed 's/^/DEMO_ERR: /'; echo DEMO_UPGRADE_FAILED; exit 1; }
     systemctl restart odoo20.service      # workers reload the upgraded registry
     wait_main || { echo DEMO_UPGRADE_MAIN_UNHEALTHY; exit 1; }
